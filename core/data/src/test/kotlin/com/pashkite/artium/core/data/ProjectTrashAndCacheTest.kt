@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.nio.file.Files
 import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
@@ -120,5 +121,38 @@ class ProjectTrashAndCacheTest {
         assertThat(repo.observeActiveProjects().first().map { it.id })
             .containsExactly("p-active", "p-recent-trash")
         assertThat(repo.observeTrashedProjects().first()).isEmpty()
+    }
+
+    @Test
+    fun clearCache_neverDeletesProtectedArtworkWhenCacheOverlapsOrContainsSymlink() = runTest {
+        val protectedArtwork = File(storagePaths.artworksDir, "precious.artium").apply {
+            writeText("precious-artwork-content")
+        }
+        val normalCacheFile = File(storagePaths.appCacheDir, "preview.tmp").apply {
+            writeBytes(ByteArray(512) { 3 })
+        }
+        val symlinkInCache = File(storagePaths.appCacheDir, "linked_artwork.artium").toPath()
+        Files.createSymbolicLink(symlinkInCache, protectedArtwork.toPath())
+
+        val freed = repo.clearCache()
+        assertThat(freed).isEqualTo(512L)
+        assertThat(normalCacheFile.exists()).isFalse()
+        assertThat(protectedArtwork.exists()).isTrue()
+        assertThat(protectedArtwork.readText()).isEqualTo("precious-artwork-content")
+
+        // Also verify overlapping root configuration never deletes protected artwork directory
+        val overlappingPaths = ArtiumStoragePaths(
+            filesRoot = storagePaths.filesRoot,
+            cacheRoot = storagePaths.filesRoot,
+            noBackupRoot = storagePaths.noBackupRoot,
+        )
+        val clock = object : ClockProvider {
+            override fun nowMillis(): Long = nowMs
+            override fun zoneId(): ZoneId = ZoneId.of("UTC")
+        }
+        val overlappingRepo = ProjectRepositoryImpl(db.projectDao(), overlappingPaths, clock)
+        assertThat(overlappingRepo.clearCache()).isEqualTo(0L)
+        assertThat(protectedArtwork.exists()).isTrue()
+        assertThat(protectedArtwork.readText()).isEqualTo("precious-artwork-content")
     }
 }

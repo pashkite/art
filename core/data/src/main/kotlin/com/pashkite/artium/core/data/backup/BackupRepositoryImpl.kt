@@ -111,9 +111,9 @@ class BackupRepositoryImpl(
 
             var totalUncompressedBytes = snapshotBytes.size.toLong()
             filesToInclude.forEach { (entryName, file) ->
-                val bytes = file.readBytes()
-                entryChecksums[entryName] = sha256Hex(bytes)
-                totalUncompressedBytes += bytes.size.toLong()
+                val (hash, size) = sha256AndSize(file)
+                entryChecksums[entryName] = hash
+                totalUncompressedBytes += size
             }
 
             val manifest = BackupManifest(
@@ -135,7 +135,7 @@ class BackupRepositoryImpl(
                 writeZipEntry(zos, MANIFEST_ENTRY, manifestBytes)
                 writeZipEntry(zos, DB_SNAPSHOT_ENTRY, snapshotBytes)
                 filesToInclude.forEach { (entryName, file) ->
-                    writeZipEntry(zos, entryName, file.readBytes())
+                    writeZipFileEntry(zos, entryName, file)
                 }
             }
 
@@ -166,7 +166,7 @@ class BackupRepositoryImpl(
                     .map { it.id }
                     .filterTo(mutableSetOf()) { it in existingAssetIds }
 
-                val requiredBytes = validated.manifest.totalUncompressedBytes * 2L
+                val requiredBytes = validated.requiredBytes
                 val availableBytes = diskSpaceProvider.availableBytes(storagePaths.filesRoot)
 
                 Result.success(
@@ -265,20 +265,26 @@ class BackupRepositoryImpl(
                         val existingFeedbackIds = database.feedbackDao().getAllOnce().map { it.id }.toSet()
                         val existingEventIds = database.curriculumDao().getAllStudyEventsOnce().map { it.id }.toSet()
                         val existingBoardIds = database.referenceBoardDao().getAllOnce().map { it.id }.toSet()
+                        val existingSkillProgressById = database.curriculumDao().getAllSkillProgressOnce().associateBy { it.skillId }
 
                         val assetIdMap = mutableMapOf<String, String>()
                         val collectionIdMap = mutableMapOf<String, String>()
                         val sessionIdMap = mutableMapOf<String, String>()
                         val attemptIdMap = mutableMapOf<String, String>()
 
-                        val remappedProjectFiles = mutableListOf<Pair<String, String>>()
+                        val remappedProjectFiles = mutableListOf<RemappedProjectFile>()
                         val remappedProjects = validated.snapshot.projects.map { project ->
                             if (project.id in existingProjectIds) {
                                 val newId = ArtiumId.newUuid()
                                 remappedProjectIds[project.id] = newId
-                                val newFilePath = remapFilePathForKeepBoth(project.filePath, newId)
+                                val isTrashed = project.deletedAtMs != null
+                                val newFilePath = remapFilePathForKeepBoth(project.filePath, newId, isTrashed)
                                 if (project.filePath.isNotBlank() && newFilePath != project.filePath) {
-                                    remappedProjectFiles += project.filePath to newFilePath
+                                    remappedProjectFiles += RemappedProjectFile(
+                                        oldPath = project.filePath,
+                                        newPath = newFilePath,
+                                        isTrashed = isTrashed,
+                                    )
                                 }
                                 project.copy(id = newId, filePath = newFilePath)
                             } else {
@@ -370,7 +376,11 @@ class BackupRepositoryImpl(
                         database.assetDao().upsertCollections(remappedCollections)
                         database.assetDao().upsertCrossRefs(remappedCrossRefs)
                         database.curriculumDao().upsertAttempts(remappedAttempts)
-                        database.curriculumDao().upsertSkillProgressList(validated.snapshot.skillProgress)
+                        val skillProgressToUpsert = validated.snapshot.skillProgress.filter { incoming ->
+                            val existing = existingSkillProgressById[incoming.skillId]
+                            existing == null || incoming.updatedAtMs > existing.updatedAtMs
+                        }
+                        database.curriculumDao().upsertSkillProgressList(skillProgressToUpsert)
                         database.practiceDao().upsertSessions(remappedSessions)
                         database.practiceDao().upsertSessionItems(remappedSessionItems)
                         database.feedbackDao().upsertAll(remappedFeedbacks)
@@ -378,13 +388,30 @@ class BackupRepositoryImpl(
                         database.referenceBoardDao().upsertAll(remappedBoards)
 
                         copyStagedFilesToLive(stagingDir, overwriteExisting = false)
-                        remappedProjectFiles.forEach { (oldPath, newPath) ->
-                            val oldFileName = File(oldPath).name
-                            val stagedCandidate = File(stagingDir, "files/artworks/$oldFileName")
-                                .takeIf { it.exists() }
-                                ?: File(stagingDir, "files/trash/$oldFileName").takeIf { it.exists() }
+                        val canonicalStaging = stagingDir.canonicalPath + File.separator
+                        remappedProjectFiles.forEach { remapped ->
+                            val oldFileName = File(remapped.oldPath).name
+                            if (oldFileName.isEmpty() || oldFileName == "." || oldFileName == ".." ||
+                                oldFileName.contains('/') || oldFileName.contains('\\')
+                            ) {
+                                return@forEach
+                            }
+                            val primarySubdir = if (remapped.isTrashed) "files/trash" else "files/artworks"
+                            val fallbackSubdir = if (remapped.isTrashed) "files/artworks" else "files/trash"
+                            val stagedCandidate = File(stagingDir, "$primarySubdir/$oldFileName")
+                                .takeIf { it.isFile && it.canonicalPath.startsWith(canonicalStaging) }
+                                ?: File(stagingDir, "$fallbackSubdir/$oldFileName")
+                                    .takeIf { it.isFile && it.canonicalPath.startsWith(canonicalStaging) }
                             if (stagedCandidate != null) {
-                                val dest = File(newPath)
+                                val targetDir = if (remapped.isTrashed) storagePaths.trashDir else storagePaths.artworksDir
+                                val canonicalTarget = targetDir.canonicalPath + File.separator
+                                val dest = File(remapped.newPath)
+                                if (!dest.canonicalPath.startsWith(canonicalTarget)) {
+                                    throw BackupValidationException(
+                                        RestoreErrorCode.ZIP_SLIP_DETECTED,
+                                        "Remapped project file destination escapes protected directory: ${remapped.newPath}",
+                                    )
+                                }
                                 dest.parentFile?.mkdirs()
                                 stagedCandidate.copyTo(dest, overwrite = true)
                             }
@@ -430,9 +457,16 @@ class BackupRepositoryImpl(
         }
     }
 
+    private data class RemappedProjectFile(
+        val oldPath: String,
+        val newPath: String,
+        val isTrashed: Boolean,
+    )
+
     private data class ValidatedBackup(
         val manifest: BackupManifest,
         val snapshot: DatabaseSnapshot,
+        val requiredBytes: Long,
     )
 
     private fun extractAndValidate(inputStream: InputStream, stagingDir: File): ValidatedBackup {
@@ -441,6 +475,7 @@ class BackupRepositoryImpl(
 
         var entryCount = 0
         var totalBytes = 0L
+        val extractedFileEntries = linkedSetOf<String>()
 
         ZipInputStream(inputStream).use { zis ->
             var entry = zis.nextEntry
@@ -473,6 +508,12 @@ class BackupRepositoryImpl(
                 if (entry.isDirectory) {
                     destFile.mkdirs()
                 } else {
+                    if (!extractedFileEntries.add(entryName)) {
+                        throw BackupValidationException(
+                            RestoreErrorCode.INVALID_ARCHIVE,
+                            "Duplicate archive entry detected: $entryName",
+                        )
+                    }
                     destFile.parentFile?.mkdirs()
                     destFile.outputStream().use { out ->
                         val buffer = ByteArray(8192)
@@ -513,6 +554,12 @@ class BackupRepositoryImpl(
             )
         }
 
+        if (manifest.schemaVersion <= 0) {
+            throw BackupValidationException(
+                RestoreErrorCode.INVALID_ARCHIVE,
+                "Invalid backup schema version: ${manifest.schemaVersion}",
+            )
+        }
         if (manifest.schemaVersion > ArtiumDatabase.CURRENT_SCHEMA_VERSION) {
             throw BackupValidationException(
                 RestoreErrorCode.FUTURE_SCHEMA_UNSUPPORTED,
@@ -520,25 +567,53 @@ class BackupRepositoryImpl(
             )
         }
 
-        val requiredBytes = manifest.totalUncompressedBytes * 2L
+        if (manifest.totalUncompressedBytes < 0L) {
+            throw BackupValidationException(
+                RestoreErrorCode.INVALID_ARCHIVE,
+                "Invalid negative totalUncompressedBytes: ${manifest.totalUncompressedBytes}",
+            )
+        }
+        val effectiveBytes = maxOf(totalBytes, manifest.totalUncompressedBytes)
         val availableBytes = diskSpaceProvider.availableBytes(storagePaths.filesRoot)
-        if (availableBytes < requiredBytes) {
+        if (effectiveBytes > Long.MAX_VALUE / 2L || availableBytes / 2L < effectiveBytes) {
             throw BackupValidationException(
                 RestoreErrorCode.INSUFFICIENT_DISK_SPACE,
-                "Insufficient disk space: required=$requiredBytes, available=$availableBytes",
+                "Insufficient disk space: required=${if (effectiveBytes > Long.MAX_VALUE / 2L) Long.MAX_VALUE else effectiveBytes * 2L}, available=$availableBytes",
+            )
+        }
+        if (manifest.totalUncompressedBytes == 0L) {
+            throw BackupValidationException(
+                RestoreErrorCode.INVALID_ARCHIVE,
+                "Backup manifest totalUncompressedBytes must be > 0",
+            )
+        }
+        val requiredBytes = effectiveBytes * 2L
+
+        if (DB_SNAPSHOT_ENTRY !in manifest.entryChecksums) {
+            throw BackupValidationException(
+                RestoreErrorCode.CHECKSUM_MISMATCH,
+                "Manifest entryChecksums is missing required entry $DB_SNAPSHOT_ENTRY",
+            )
+        }
+        val extractedNonManifestEntries = extractedFileEntries - MANIFEST_ENTRY
+        val unverifiedEntries = extractedNonManifestEntries - manifest.entryChecksums.keys
+        if (unverifiedEntries.isNotEmpty()) {
+            throw BackupValidationException(
+                RestoreErrorCode.CHECKSUM_MISMATCH,
+                "Archive contains unverified entries not listed in manifest: ${unverifiedEntries.joinToString()}",
             )
         }
 
         // Verify SHA-256 checksums for every entry in manifest
         manifest.entryChecksums.forEach { (entryName, expectedHash) ->
             val file = File(stagingDir, entryName)
-            if (!file.exists() || !file.canonicalPath.startsWith(canonicalStaging)) {
+            if (!file.exists() || !file.isFile || !file.canonicalPath.startsWith(canonicalStaging)) {
                 throw BackupValidationException(
                     RestoreErrorCode.CHECKSUM_MISMATCH,
                     "Missing entry listed in manifest: $entryName",
                 )
             }
-            val actualHash = sha256Hex(file.readBytes())
+            val (actualHash, _) = sha256AndSize(file)
             if (!actualHash.equals(expectedHash, ignoreCase = true)) {
                 throw BackupValidationException(
                     RestoreErrorCode.CHECKSUM_MISMATCH,
@@ -565,7 +640,24 @@ class BackupRepositoryImpl(
             )
         }
 
-        return ValidatedBackup(manifest = manifest, snapshot = snapshot)
+        if (snapshot.schemaVersion > ArtiumDatabase.CURRENT_SCHEMA_VERSION) {
+            throw BackupValidationException(
+                RestoreErrorCode.FUTURE_SCHEMA_UNSUPPORTED,
+                "Snapshot schema version ${snapshot.schemaVersion} is newer than supported version ${ArtiumDatabase.CURRENT_SCHEMA_VERSION}",
+            )
+        }
+        if (snapshot.schemaVersion <= 0 || snapshot.schemaVersion != manifest.schemaVersion) {
+            throw BackupValidationException(
+                RestoreErrorCode.INVALID_ARCHIVE,
+                "Snapshot schema version (${snapshot.schemaVersion}) does not match manifest schema version (${manifest.schemaVersion})",
+            )
+        }
+
+        return ValidatedBackup(
+            manifest = manifest,
+            snapshot = snapshot,
+            requiredBytes = requiredBytes,
+        )
     }
 
     private suspend fun clearAllTablesInFkSafeOrder() {
@@ -671,12 +763,25 @@ class BackupRepositoryImpl(
         }
     }
 
-    private fun remapFilePathForKeepBoth(originalPath: String, newProjectId: String): String {
+    private fun remapFilePathForKeepBoth(
+        originalPath: String,
+        newProjectId: String,
+        isTrashed: Boolean,
+    ): String {
         if (originalPath.isBlank()) return originalPath
-        val file = File(originalPath)
-        val ext = file.extension
-        val newName = if (ext.isNotEmpty()) "$newProjectId.$ext" else newProjectId
-        return File(file.parentFile ?: storagePaths.artworksDir, newName).absolutePath
+        val targetDir = if (isTrashed) storagePaths.trashDir else storagePaths.artworksDir
+        val rawExt = File(originalPath).extension
+        val safeExt = rawExt.takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() } }
+        val newName = if (safeExt != null) "$newProjectId.$safeExt" else newProjectId
+        val dest = File(targetDir, newName)
+        val canonicalTarget = targetDir.canonicalPath + File.separator
+        if (!dest.canonicalPath.startsWith(canonicalTarget)) {
+            throw BackupValidationException(
+                RestoreErrorCode.ZIP_SLIP_DETECTED,
+                "Remapped project file path escapes protected directory: ${dest.canonicalPath}",
+            )
+        }
+        return dest.absolutePath
     }
 
     private fun writeZipEntry(zos: ZipOutputStream, name: String, data: ByteArray) {
@@ -685,9 +790,38 @@ class BackupRepositoryImpl(
         zos.closeEntry()
     }
 
+    private fun writeZipFileEntry(zos: ZipOutputStream, name: String, file: File) {
+        zos.putNextEntry(ZipEntry(name))
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                zos.write(buffer, 0, read)
+            }
+        }
+        zos.closeEntry()
+    }
+
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256AndSize(file: File): Pair<String, Long> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+                total += read
+            }
+        }
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        return hex to total
     }
 
     private class CountingOutputStream(private val delegate: OutputStream) : OutputStream() {
