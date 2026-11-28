@@ -1,0 +1,213 @@
+package com.pashkite.artium.core.drawing
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.google.common.truth.Truth.assertThat
+import com.pashkite.artium.core.drawing.brush.DefaultBrushes
+import com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec
+import com.pashkite.artium.core.drawing.codec.ExportImageFormat
+import com.pashkite.artium.core.drawing.codec.ImageExchangeCodec
+import com.pashkite.artium.core.drawing.engine.DrawingEngineController
+import com.pashkite.artium.core.drawing.media.AnimationTimelineController
+import com.pashkite.artium.core.drawing.media.ScreentonePattern
+import com.pashkite.artium.core.drawing.media.SpeechBubble
+import com.pashkite.artium.core.drawing.media.WebtoonDocument
+import com.pashkite.artium.core.drawing.media.WebtoonEngine
+import com.pashkite.artium.core.drawing.media.WebtoonPanel
+import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
+import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
+import com.pashkite.artium.core.drawing.timelapse.TimelapsePlayer
+import com.pashkite.artium.core.drawing.timelapse.TimelapseRecorder
+import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
+import com.pashkite.artium.core.drawing.timelapse.VideoFrameSink
+import com.pashkite.artium.core.model.BrushType
+import com.pashkite.artium.core.model.DocumentCommand
+import com.pashkite.artium.core.model.LayerProps
+import com.pashkite.artium.core.model.LayerType
+import com.pashkite.artium.core.model.RectFModel
+import com.pashkite.artium.core.model.StrokeRecord
+import com.pashkite.artium.core.model.Vec2
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@RunWith(RobolectricTestRunner::class)
+class CodecTimelapseAndMediaTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun artiumCodec_roundTrip_and_rejectsZipSlip() {
+        val controller = DrawingEngineController(projectName = "테스트 작품", widthPx = 48, heightPx = 48)
+        val file = File(tempFolder.root, "sample.artium")
+        controller.saveAtomic(file, nowMs = 123456L)
+
+        val loaded = ArtiumDocumentCodec.load(file)
+        assertThat(loaded.manifest.name).isEqualTo("테스트 작품")
+        assertThat(loaded.manifest.widthPx).isEqualTo(48)
+        assertThat(loaded.layers).hasSize(1)
+
+        // Zip-Slip archive must be rejected
+        val evilZip = File(tempFolder.root, "evil.artium")
+        ZipOutputStream(FileOutputStream(evilZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("../escaped.txt"))
+            zos.write("bad".toByteArray())
+            zos.closeEntry()
+        }
+        val thrown = runCatching { ArtiumDocumentCodec.load(evilZip) }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun psdAndImageExchange_roundTripWorks() {
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(40, 120, 200))
+        }
+        val pngFile = File(tempFolder.root, "out.png")
+        ImageExchangeCodec.exportImage(bmp, pngFile, ExportImageFormat.PNG)
+        assertThat(pngFile.length()).isGreaterThan(0L)
+
+        val psdFile = File(tempFolder.root, "out.psd")
+        ImageExchangeCodec.exportBasicPsd(bmp, psdFile)
+        val imported = ImageExchangeCodec.importBasicPsd(psdFile)
+        assertThat(imported.widthPx).isEqualTo(16)
+        assertThat(imported.heightPx).isEqualTo(16)
+        val px = imported.compositeBitmap.getPixel(8, 8)
+        assertThat(Color.red(px)).isEqualTo(40)
+        assertThat(Color.green(px)).isEqualTo(120)
+        assertThat(Color.blue(px)).isEqualTo(200)
+    }
+
+    @Test
+    fun timelapse_enforcesPrivacy_storageBudget_and_finalHold() {
+        val logFile = File(tempFolder.root, "timelapse.jsonl")
+        val recorder = TimelapseRecorder(logFile = logFile, storageBudgetBytes = 4096L)
+        val controller = DrawingEngineController(widthPx = 64, heightPx = 64, timelapseRecorder = recorder)
+
+        // Add a private reference layer with bright green stroke -> MUST NOT appear in timelapse!
+        val refLayerId = "ref_layer_1"
+        controller.execute(
+            DocumentCommand.AddLayer(
+                sequenceId = controller.nextSeq(),
+                timestampMs = 10L,
+                layerId = refLayerId,
+                isPrivateOrReference = true,
+                layerType = LayerType.REFERENCE,
+                props = LayerProps(name = "참고 이미지", isReferenceLayer = true),
+                insertIndex = 1,
+            ),
+        )
+        val greenStroke = StrokeRecord(
+            strokeId = "ref_s",
+            layerId = refLayerId,
+            rawPoints = emptyList(),
+            renderedPoints = listOf(Vec2(10f, 10f), Vec2(50f, 50f)),
+            style = DefaultBrushes.byType(BrushType.ROUND_BRUSH).toStrokeStyle(0xFF00FF00, sizePx = 20f),
+            createdAtMs = 11L,
+        )
+        controller.execute(
+            DocumentCommand.AddStroke(
+                sequenceId = controller.nextSeq(),
+                timestampMs = 11L,
+                layerId = refLayerId,
+                isPrivateOrReference = true,
+                stroke = greenStroke,
+            ),
+        )
+
+        // Normal black stroke on canvas layer
+        val baseLayerId = controller.state.value.layers.first().id
+        val blackStroke = greenStroke.copy(
+            strokeId = "draw_s",
+            layerId = baseLayerId,
+            renderedPoints = listOf(Vec2(5f, 32f), Vec2(58f, 32f)),
+            style = DefaultBrushes.byType(BrushType.INK_PEN).toStrokeStyle(0xFF000000, sizePx = 8f),
+        )
+        controller.execute(
+            DocumentCommand.AddStroke(
+                sequenceId = controller.nextSeq(),
+                timestampMs = 12L,
+                layerId = baseLayerId,
+                isPrivateOrReference = false,
+                stroke = blackStroke,
+            ),
+        )
+
+        val recorded = recorder.loadCommands()
+        assertThat(recorded.none { it.isPrivateOrReference }).isTrue()
+
+        val replayed = TimelapsePlayer.renderFrameAtStep(64, 64, controller.getCommandHistory(), 100)
+        // Green reference stroke at (10,10) must NOT appear (white background)
+        assertThat(replayed.getPixel(10, 10)).isEqualTo(Color.WHITE)
+
+        // Streaming export test with fake VideoFrameSink verifying >=1s final hold
+        var capturedFrames = 0
+        val fakeSinkFactory: (File, Int, Int, Int) -> VideoFrameSink = { _, _, _, _ ->
+            object : VideoFrameSink {
+                override fun writeFrame(frameBitmap: Bitmap, presentationTimeUs: Long) {
+                    capturedFrames++
+                }
+                override fun finish() = Unit
+                override fun close() = Unit
+            }
+        }
+        val outMp4 = File(tempFolder.root, "timelapse.mp4")
+        val exportRes = TimelapseMp4Exporter.export(
+            canvasWidthPx = 64,
+            canvasHeightPx = 64,
+            commands = controller.getCommandHistory(),
+            config = TimelapseExportConfig(
+                resolution = TimelapseResolution.HD_720P,
+                fps = 24,
+                targetDurationSeconds = 5,
+                finalHoldSeconds = 1.5f,
+            ),
+            outputFile = outMp4,
+            sinkFactory = fakeSinkFactory,
+        )
+        assertThat(exportRes.finalHoldFrames).isAtLeast(24) // >= 1s at 24fps
+        assertThat(exportRes.renderedFrames).isEqualTo(capturedFrames)
+    }
+
+    @Test
+    fun webtoonAndAnimation_exportSlicesAndGif89a() {
+        val doc = WebtoonDocument(
+            widthPx = 200,
+            heightPx = 500,
+            sliceHeightPx = 200,
+            panels = listOf(
+                WebtoonPanel(bounds = RectFModel(10f, 10f, 190f, 220f), screentone = ScreentonePattern.DOT_GRID),
+                WebtoonPanel(bounds = RectFModel(10f, 240f, 190f, 480f), screentone = ScreentonePattern.DIAGONAL_HATCH),
+            ),
+            bubbles = listOf(
+                SpeechBubble(bounds = RectFModel(30f, 40f, 160f, 110f), tailTip = Vec2(120f, 140f), textKo = "안녕하세요!"),
+            ),
+        )
+        val rendered = WebtoonEngine.renderOverlayToBitmap(doc)
+        val slices = WebtoonEngine.exportVerticalSlices(rendered, tempFolder.newFolder("webtoon"), sliceHeightPx = 200)
+        assertThat(slices).hasSize(3) // 200 + 200 + 100
+
+        // Animation timeline (strictly separate from Timelapse)
+        val anim = AnimationTimelineController(widthPx = 32, heightPx = 32, initialFrameCount = 1)
+        repeat(24) { anim.addFrame() }
+        assertThat(anim.state.value.frames).hasSize(25) // >= 24 frames supported
+        anim.setFps(12)
+        val onionBmp = anim.renderCurrentWithOnionSkin()
+        assertThat(onionBmp.width).isEqualTo(32)
+
+        val pngs = anim.exportPngSequence(tempFolder.newFolder("anim_pngs"))
+        assertThat(pngs).hasSize(25)
+
+        val gifFile = File(tempFolder.root, "anim.gif")
+        anim.exportAnimatedGif(gifFile)
+        val header = gifFile.readBytes().copyOfRange(0, 6).toString(Charsets.US_ASCII)
+        assertThat(header).isEqualTo("GIF89a")
+    }
+}
