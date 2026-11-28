@@ -1,0 +1,31 @@
+# Teamwork / Agent metadata (NEVER commit)
+.agents/
+
+# Gradle & Build outputs
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local IDE & SDK configs
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+
+# Signing keys & secrets (NEVER commit)
+*.keystore
+*.jks
+.env
+.env.*
+keystore.properties
+
+# Captures, logs & build artifacts
+captures/
+*.apk
+*.aab
+*.ap_
+*.hprof
+.DS_Store
+Thumbs.db

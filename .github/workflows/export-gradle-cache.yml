@@ -1,0 +1,67 @@
+name: Export Gradle Offline Cache / Download Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe = tiny artifact to test gh run download reachability; full-cache = export Gradle offline cache'
+        required: true
+        default: 'probe'
+        type: choice
+        options:
+          - probe
+          - full-cache
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create tiny reachability probe
+        if: ${{ inputs.mode == 'probe' }}
+        run: |
+          mkdir -p probe-out
+          printf 'artium-probe\nsha=%s\ntime=%s\n' "${{ github.sha }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > probe-out/probe.txt
+
+      - name: Upload reachability probe
+        if: ${{ inputs.mode == 'probe' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: devbox-download-probe
+          path: probe-out/probe.txt
+          retention-days: 1
+
+      - name: Set up JDK 21 (Temurin)
+        if: ${{ inputs.mode == 'full-cache' }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        if: ${{ inputs.mode == 'full-cache' }}
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Warm Gradle cache
+        if: ${{ inputs.mode == 'full-cache' }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+
+      - name: Archive Gradle wrapper & module caches
+        if: ${{ inputs.mode == 'full-cache' }}
+        run: |
+          tar -czf gradle-offline-cache.tar.gz -C "$HOME/.gradle" wrapper/dists caches/modules-2
+          ls -lh gradle-offline-cache.tar.gz
+
+      - name: Upload Gradle offline cache
+        if: ${{ inputs.mode == 'full-cache' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-offline-cache
+          path: gradle-offline-cache.tar.gz
+          retention-days: 3

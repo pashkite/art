@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Artium</string>
+    <string name="app_subtitle">Artium (아르티움) · v1.0.0-rc · Learn. Practice. Create. · 오프라인 우선</string>
+
+    <string name="tab_home">홈</string>
+    <string name="tab_learning">학습</string>
+    <string name="tab_practice">연습</string>
+    <string name="tab_library">자료</string>
+    <string name="tab_review">기록</string>
+    <string name="screen_settings">설정</string>
+
+    <string name="cd_open_settings">설정 열기</string>
+    <string name="cd_navigate_back">뒤로 가기</string>
+
+    <string name="status_under_construction">준비 중 · M1 기반 골격</string>
+    <string name="desc_home">일일 학습 루틴과 최근 작업 대시보드는 M3/M6에서 연결됩니다. 현재 단계는 11개 모듈 골격, 로컬 데이터베이스(14테이블), 설정 저장소, 암호화 키 저장소 및 SAF 백업 엔진을 검증하는 M1 기반 단계입니다.</string>
+    <string name="desc_learning">300개 정규 단원(20트랙 × 15단원), 600개 실습 과제, 벡터 시연 플레이어 및 객관적 기하 평가 엔진은 M3에서 구현됩니다.</string>
+    <string name="desc_practice">크로키 타이머, 모작(분할/오버레이), 종이 스케치 촬영 보정 및 3D 관절 마네킹은 M4에서 구현됩니다.</string>
+    <string name="desc_library">Wikimedia Commons·큐레이션 참고 링크(100+개)·SAF/공유 가져오기 및 멀티 레퍼런스 보드는 M5에서 구현됩니다.</string>
+    <string name="desc_review">로컬 체크리스트 크리틱, 선택형 AI 피드백(기본 OFF) 및 학습 기록 통계는 M5에서 구현됩니다.</string>
+    <string name="desc_settings">입력·제스처·타임랩스·캐시·휴지통·SAF 백업/복원 UI는 M5에서 구현됩니다. 내부 저장소와 백업 엔진 계약은 M1에서 검증 완료되었습니다.</string>
+</resources>
