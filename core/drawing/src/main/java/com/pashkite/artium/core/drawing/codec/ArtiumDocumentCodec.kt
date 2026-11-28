@@ -130,8 +130,11 @@ object ArtiumDocumentCodec {
                     zos.putNextEntry(ZipEntry("checksums.json"))
                     zos.write(checksumBytes)
                     zos.closeEntry()
+                    zos.finish()
+                    zos.flush()
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
                 }
-                fos.fd.sync()
             }
 
             if (targetFile.exists() && !targetFile.delete()) {
@@ -255,7 +258,8 @@ object ImageExchangeCodec {
         }
         FileOutputStream(targetFile).use { fos ->
             bitmap.compress(compressFormat, quality.coerceIn(1, 100), fos)
-            fos.fd.sync()
+            fos.flush()
+            runCatching { fos.fd.sync() }
         }
     }
 
