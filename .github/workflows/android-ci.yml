@@ -1,0 +1,71 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - '**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build-and-test:
+    name: Lint, Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Run Lint, Unit Tests, and Assemble Debug APK
+        run: ./gradlew --no-daemon --stacktrace lintDebug testDebugUnitTest :core:model:test assembleDebug
+
+      - name: Compute Debug APK SHA-256
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          sha256sum "$APK_PATH" | tee app-debug.apk.sha256
+          ls -lh "$APK_PATH"
+
+      - name: Upload Debug APK & SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: artium-debug-apk-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Lint & Unit Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: artium-reports-${{ github.run_number }}
+          path: |
+            **/build/reports/lint-results-debug.*
+            **/build/reports/tests/testDebugUnitTest/**
+            **/build/test-results/testDebugUnitTest/**
+            **/build/reports/tests/test/**
+            **/build/test-results/test/**
+          if-no-files-found: ignore
+          retention-days: 14

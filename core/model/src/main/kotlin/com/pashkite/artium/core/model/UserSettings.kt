@@ -1,0 +1,49 @@
+package com.pashkite.artium.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class HandMode {
+    RIGHT,
+    LEFT,
+}
+
+@Serializable
+enum class InputMode {
+    STYLUS_AND_TOUCH,
+    STYLUS_ONLY,
+    TOUCH_ONLY,
+}
+
+@Serializable
+enum class StudioMode {
+    BEGINNER,
+    ADVANCED,
+}
+
+@Serializable
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
+@Serializable
+data class UserSettings(
+    val dailyStudyMinutes: Int = 15,
+    val handMode: HandMode = HandMode.RIGHT,
+    val inputMode: InputMode = InputMode.STYLUS_AND_TOUCH,
+    val sPenOnly: Boolean = false,
+    val twoFingerUndoEnabled: Boolean = true,
+    val threeFingerRedoEnabled: Boolean = true,
+    val timelapseFreeDrawingDefaultOn: Boolean = true,
+    val timelapseLearningDefaultOn: Boolean = false,
+    val timelapseStorageBudgetMb: Int = 512,
+    val aiCritiqueEnabled: Boolean = false,
+    val aiDailyLimit: Int = 10,
+    val cacheLimitMb: Int = 500,
+    val onboardingCompleted: Boolean = false,
+    val studioMode: StudioMode = StudioMode.BEGINNER,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val selectedGoalTracks: Set<String> = emptySet(),
+)
