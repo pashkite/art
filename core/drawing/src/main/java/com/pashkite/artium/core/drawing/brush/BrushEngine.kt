@@ -13,6 +13,7 @@ import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StrokeStyle
 import com.pashkite.artium.core.model.Vec2
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max

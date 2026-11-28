@@ -37,7 +37,14 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Lint, Unit Tests, and Assemble Debug APK
-        run: ./gradlew --no-daemon --stacktrace lintDebug testDebugUnitTest :core:model:test assembleDebug
+        run: |
+          set -o pipefail
+          if ! ./gradlew --no-daemon --stacktrace lintDebug testDebugUnitTest :core:model:test assembleDebug 2>&1 | tee gradle-build.log; then
+            grep -E "^(e: |FAILURE:|> Task |.*FAILED|.*Exception|Error:)" gradle-build.log | tail -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
 
       - name: Compute Debug APK SHA-256
         run: |

@@ -11,6 +11,7 @@ import com.pashkite.artium.core.model.LayerProps
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.StrokeRecord
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
