@@ -73,9 +73,31 @@ class ProjectRepositoryImpl @Inject constructor(
     override suspend fun clearCache(): Long = withContext(Dispatchers.IO) {
         val cacheDir = storagePaths.appCacheDir
         if (!cacheDir.exists()) return@withContext 0L
+        val canonicalCache = runCatching { cacheDir.canonicalPath }.getOrNull() ?: return@withContext 0L
+        val canonicalCachePrefix = canonicalCache + File.separator
+        val canonicalArtworks = runCatching { storagePaths.artworksDir.canonicalPath }.getOrNull()
+        val canonicalTrash = runCatching { storagePaths.trashDir.canonicalPath }.getOrNull()
+
+        if (canonicalCache == canonicalArtworks ||
+            canonicalCache == canonicalTrash ||
+            storagePaths.isInsideProtectedArtworkDirs(cacheDir)
+        ) {
+            return@withContext 0L
+        }
+
         var freedBytes = 0L
         cacheDir.walkBottomUp().forEach { file ->
             if (file != cacheDir) {
+                val canonicalFile = runCatching { file.canonicalPath }.getOrNull() ?: return@forEach
+                val isProtected = storagePaths.isInsideProtectedArtworkDirs(file) ||
+                    canonicalFile == canonicalArtworks ||
+                    canonicalFile == canonicalTrash ||
+                    (canonicalArtworks != null && canonicalArtworks.startsWith(canonicalFile + File.separator)) ||
+                    (canonicalTrash != null && canonicalTrash.startsWith(canonicalFile + File.separator))
+                val escapesCache = !canonicalFile.startsWith(canonicalCachePrefix)
+                if (isProtected || escapesCache) {
+                    return@forEach
+                }
                 if (file.isFile) {
                     val size = file.length()
                     if (file.delete()) {
