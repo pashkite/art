@@ -33,6 +33,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Validate 300-Lesson / 600-Exercise Curriculum Bundle
+        run: python3 tools/content_validator/validate_curriculum.py
+
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 

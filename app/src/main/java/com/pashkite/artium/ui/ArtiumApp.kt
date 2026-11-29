@@ -1,11 +1,13 @@
 package com.pashkite.artium.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,18 +33,39 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.pashkite.artium.R
+import com.pashkite.artium.feature.learning.HomeDashboardScreen
+import com.pashkite.artium.feature.learning.LearningHubScreen
+import com.pashkite.artium.feature.library.LibraryScreen
+import com.pashkite.artium.feature.practice.PracticeHubScreen
+import com.pashkite.artium.feature.review.ReviewScreen
+import com.pashkite.artium.feature.settings.SettingsScreen
+import com.pashkite.artium.feature.studio.StudioScreen
 import com.pashkite.artium.ui.navigation.ArtiumTab
 import com.pashkite.artium.ui.navigation.ROUTE_SETTINGS
+import com.pashkite.artium.ui.navigation.ROUTE_STUDIO
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArtiumApp(
     windowWidthSizeClass: WindowWidthSizeClass,
     navController: NavHostController = rememberNavController(),
+    homeContent: @Composable (onOpenLearning: () -> Unit, onOpenStudio: () -> Unit, onOpenPractice: () -> Unit) -> Unit = { onLearning, onStudio, onPractice ->
+        HomeDashboardScreen(
+            onOpenLessonTab = onLearning,
+            onOpenStudio = onStudio,
+            onOpenPractice = onPractice,
+        )
+    },
+    learningContent: @Composable () -> Unit = { LearningHubScreen() },
+    practiceContent: @Composable () -> Unit = { PracticeHubScreen() },
+    libraryContent: @Composable () -> Unit = { LibraryScreen() },
+    reviewContent: @Composable () -> Unit = { ReviewScreen() },
+    studioContent: @Composable () -> Unit = { StudioScreen() },
+    settingsContent: @Composable () -> Unit = { SettingsScreen() },
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ArtiumTab.HOME.route
-    val isSettingsRoute = currentRoute == ROUTE_SETTINGS
+    val isSubRoute = currentRoute == ROUTE_SETTINGS || currentRoute == ROUTE_STUDIO
     val useNavRail = windowWidthSizeClass != WindowWidthSizeClass.Compact
 
     val currentTab = ArtiumTab.entries.firstOrNull { it.route == currentRoute }
@@ -59,9 +82,17 @@ fun ArtiumApp(
 
     Scaffold(
         topBar = {
-            if (isSettingsRoute) {
+            if (isSubRoute) {
                 TopAppBar(
-                    title = { Text(text = stringResource(R.string.screen_settings)) },
+                    title = {
+                        Text(
+                            text = if (currentRoute == ROUTE_SETTINGS) {
+                                stringResource(R.string.screen_settings)
+                            } else {
+                                "Artium 스튜디오"
+                            },
+                        )
+                    },
                     navigationIcon = {
                         IconButton(
                             onClick = { navController.popBackStack() },
@@ -83,6 +114,17 @@ fun ArtiumApp(
                         Text(text = stringResource(titleRes))
                     },
                     actions = {
+                        IconButton(
+                            onClick = { navController.navigate(ROUTE_STUDIO) },
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("open_studio_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Draw,
+                                contentDescription = "드로잉 스튜디오 열기",
+                            )
+                        }
                         if (currentRoute == ArtiumTab.HOME.route) {
                             IconButton(
                                 onClick = { navController.navigate(ROUTE_SETTINGS) },
@@ -101,7 +143,7 @@ fun ArtiumApp(
             }
         },
         bottomBar = {
-            if (!isSettingsRoute && !useNavRail) {
+            if (!isSubRoute && !useNavRail) {
                 NavigationBar(modifier = Modifier.testTag("bottom_nav_bar")) {
                     ArtiumTab.entries.forEach { tab ->
                         val selected = currentRoute == tab.route
@@ -127,7 +169,7 @@ fun ArtiumApp(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (!isSettingsRoute && useNavRail) {
+            if (!isSubRoute && useNavRail) {
                 NavigationRail(modifier = Modifier.testTag("nav_rail")) {
                     ArtiumTab.entries.forEach { tab ->
                         val selected = currentRoute == tab.route
@@ -152,27 +194,44 @@ fun ArtiumApp(
                 startDestination = ArtiumTab.HOME.route,
                 modifier = Modifier.weight(1f),
             ) {
-                ArtiumTab.entries.forEach { tab ->
-                    composable(tab.route) {
-                        PlaceholderModuleScreen(
-                            title = stringResource(tab.labelRes),
-                            description = stringResource(tab.descriptionRes),
-                            screenTag = tab.route,
-                            subtitle = if (tab == ArtiumTab.HOME) {
-                                stringResource(R.string.app_subtitle)
-                            } else {
-                                null
-                            },
+                composable(ArtiumTab.HOME.route) {
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_${ArtiumTab.HOME.route}")) {
+                        homeContent(
+                            { navigateToTab(ArtiumTab.LEARNING) },
+                            { navController.navigate(ROUTE_STUDIO) },
+                            { navigateToTab(ArtiumTab.PRACTICE) },
                         )
                     }
                 }
-
+                composable(ArtiumTab.LEARNING.route) {
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_${ArtiumTab.LEARNING.route}")) {
+                        learningContent()
+                    }
+                }
+                composable(ArtiumTab.PRACTICE.route) {
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_${ArtiumTab.PRACTICE.route}")) {
+                        practiceContent()
+                    }
+                }
+                composable(ArtiumTab.LIBRARY.route) {
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_${ArtiumTab.LIBRARY.route}")) {
+                        libraryContent()
+                    }
+                }
+                composable(ArtiumTab.REVIEW.route) {
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_${ArtiumTab.REVIEW.route}")) {
+                        reviewContent()
+                    }
+                }
+                composable(ROUTE_STUDIO) {
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_$ROUTE_STUDIO")) {
+                        studioContent()
+                    }
+                }
                 composable(ROUTE_SETTINGS) {
-                    PlaceholderModuleScreen(
-                        title = stringResource(R.string.screen_settings),
-                        description = stringResource(R.string.desc_settings),
-                        screenTag = ROUTE_SETTINGS,
-                    )
+                    Box(modifier = Modifier.fillMaxSize().testTag("screen_$ROUTE_SETTINGS")) {
+                        settingsContent()
+                    }
                 }
             }
         }

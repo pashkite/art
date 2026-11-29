@@ -60,3 +60,4 @@ enum class ArtiumTab(
 }
 
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_STUDIO = "studio"

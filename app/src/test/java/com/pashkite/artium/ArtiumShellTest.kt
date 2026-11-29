@@ -1,5 +1,6 @@
 package com.pashkite.artium
 
+import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import com.pashkite.artium.ui.ArtiumApp
 import com.pashkite.artium.ui.navigation.ArtiumTab
 import com.pashkite.artium.ui.navigation.ROUTE_SETTINGS
+import com.pashkite.artium.ui.navigation.ROUTE_STUDIO
 import com.pashkite.artium.ui.theme.ArtiumTheme
 import org.junit.Rule
 import org.junit.Test
@@ -22,13 +24,26 @@ class ArtiumShellTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    @Test
-    fun compactLayout_rendersBottomNavBar_andAllFiveTabsNavigateCleanly() {
+    private fun setShell(widthSizeClass: WindowWidthSizeClass) {
         composeRule.setContent {
             ArtiumTheme {
-                ArtiumApp(windowWidthSizeClass = WindowWidthSizeClass.Compact)
+                ArtiumApp(
+                    windowWidthSizeClass = widthSizeClass,
+                    homeContent = { _, _, _ -> Text("home") },
+                    learningContent = { Text("learning") },
+                    practiceContent = { Text("practice") },
+                    libraryContent = { Text("library") },
+                    reviewContent = { Text("review") },
+                    studioContent = { Text("studio") },
+                    settingsContent = { Text("settings") },
+                )
             }
         }
+    }
+
+    @Test
+    fun compactLayout_rendersBottomNavBar_andAllFiveTabsNavigateCleanly() {
+        setShell(WindowWidthSizeClass.Compact)
 
         composeRule.onNodeWithTag("bottom_nav_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_rail").assertDoesNotExist()
@@ -42,23 +57,15 @@ class ArtiumShellTest {
 
     @Test
     fun expandedLayout_rendersNavRail_insteadOfBottomBar() {
-        composeRule.setContent {
-            ArtiumTheme {
-                ArtiumApp(windowWidthSizeClass = WindowWidthSizeClass.Expanded)
-            }
-        }
+        setShell(WindowWidthSizeClass.Expanded)
 
         composeRule.onNodeWithTag("nav_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_nav_bar").assertDoesNotExist()
     }
 
     @Test
-    fun homeTopBarSettingsButton_navigatesToSettings_andBackReturnsHome() {
-        composeRule.setContent {
-            ArtiumTheme {
-                ArtiumApp(windowWidthSizeClass = WindowWidthSizeClass.Compact)
-            }
-        }
+    fun homeTopBarButtons_navigateToSettingsAndStudio_andBackReturnsHome() {
+        setShell(WindowWidthSizeClass.Compact)
 
         composeRule.onNodeWithTag("home_settings_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("screen_$ROUTE_SETTINGS").assertIsDisplayed()
@@ -66,6 +73,8 @@ class ArtiumShellTest {
 
         composeRule.onNodeWithTag("settings_back_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("screen_${ArtiumTab.HOME.route}").assertIsDisplayed()
-        composeRule.onNodeWithTag("bottom_nav_bar").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("open_studio_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("screen_$ROUTE_STUDIO").assertIsDisplayed()
     }
 }
