@@ -407,7 +407,7 @@ class DrawingEngineController(
         redoStack.clear()
 
         val working = cloneLayers(current.layers).toMutableList()
-        DocumentCommandApplier.applyInPlace(working, command, widthPx, heightPx)
+        DocumentCommandApplier.applyInPlace(working, command, current.widthPx, current.heightPx)
 
         commandHistory += command
         timelapseRecorder?.record(command)
@@ -559,41 +559,191 @@ class DrawingEngineController(
 
     fun getCommandHistory(): List<DocumentCommand> = commandHistory.toList()
 
-    fun renderComposite(excludePrivateAndRef: Boolean = false): Bitmap {
+    fun renameProject(newName: String) {
+        val cleaned = newName.trim().ifBlank { "새 작품" }
+        _state.value = _state.value.copy(projectName = cleaned, isDirty = true)
+    }
+
+    fun resetNewDocument(
+        projectId: String = ArtiumId.newUuid(),
+        projectName: String = "새 작품",
+        newWidthPx: Int = 1080,
+        newHeightPx: Int = 1080,
+    ) {
+        undoStack.clear()
+        redoStack.clear()
+        commandHistory.clear()
+        recordedStrokes.clear()
+        nextSequenceId = 1L
+
+        val baseId = ArtiumId.newUuid()
+        val baseLayer = DrawingLayer(
+            id = baseId,
+            type = LayerType.RASTER,
+            props = LayerProps(name = "레이어 1"),
+            rasterBitmap = Bitmap.createBitmap(newWidthPx, newHeightPx, Bitmap.Config.ARGB_8888),
+        )
+        val initCmd = DocumentCommand.AddLayer(
+            sequenceId = nextSequenceId++,
+            timestampMs = System.currentTimeMillis(),
+            layerId = baseId,
+            layerType = LayerType.RASTER,
+            props = LayerProps(name = "레이어 1"),
+            insertIndex = 0,
+        )
+        commandHistory += initCmd
+        timelapseRecorder?.record(initCmd)
+
+        _state.value = _state.value.copy(
+            projectId = projectId,
+            projectName = projectName,
+            widthPx = newWidthPx,
+            heightPx = newHeightPx,
+            layers = listOf(baseLayer),
+            activeLayerId = baseId,
+            viewport = ViewportTransform(),
+            canUndo = false,
+            canRedo = false,
+            undoDepth = 0,
+            redoDepth = 0,
+            isDirty = false,
+            commandCount = commandHistory.size,
+            revision = _state.value.revision + 1,
+        )
+    }
+
+    fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
+        undoStack.clear()
+        redoStack.clear()
+        commandHistory.clear()
+        recordedStrokes.clear()
+
+        commandHistory.addAll(data.commands)
+        nextSequenceId = (data.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
+        data.commands.filterIsInstance<DocumentCommand.AddStroke>().forEach { recordedStrokes += it.stroke }
+
+        val loadedLayers = if (data.layers.isNotEmpty()) {
+            data.layers
+        } else {
+            listOf(
+                DrawingLayer(
+                    id = ArtiumId.newUuid(),
+                    type = LayerType.RASTER,
+                    props = LayerProps(name = "레이어 1"),
+                    rasterBitmap = Bitmap.createBitmap(data.manifest.widthPx, data.manifest.heightPx, Bitmap.Config.ARGB_8888),
+                ),
+            )
+        }
+
+        _state.value = _state.value.copy(
+            projectId = data.manifest.projectId,
+            projectName = data.manifest.name,
+            widthPx = data.manifest.widthPx,
+            heightPx = data.manifest.heightPx,
+            layers = loadedLayers,
+            activeLayerId = loadedLayers.last().id,
+            viewport = ViewportTransform(),
+            canUndo = false,
+            canRedo = false,
+            undoDepth = 0,
+            redoDepth = 0,
+            isDirty = false,
+            lastSavedAtMs = data.manifest.updatedAtMs,
+            commandCount = commandHistory.size,
+            revision = _state.value.revision + 1,
+        )
+    }
+
+    fun renderComposite(
+        excludePrivateAndRef: Boolean = false,
+        transparentBackground: Boolean = false,
+    ): Bitmap {
         val s = _state.value
         return LayerCompositor.composite(
             widthPx = s.widthPx,
             heightPx = s.heightPx,
             layers = s.layers,
-            backgroundColorArgb = Color.WHITE,
+            backgroundColorArgb = if (transparentBackground) Color.TRANSPARENT else Color.WHITE,
             excludePrivateAndRef = excludePrivateAndRef,
         )
     }
 
-    fun saveAtomic(targetFile: File, nowMs: Long = System.currentTimeMillis()) {
+    fun exportThumbnail(targetFile: File, maxDimPx: Int = 360) {
+        targetFile.parentFile?.mkdirs()
+        val full = renderComposite(excludePrivateAndRef = true, transparentBackground = false)
+        val scale = minOf(maxDimPx.toFloat() / full.width, maxDimPx.toFloat() / full.height, 1f)
+        val tw = (full.width * scale).toInt().coerceAtLeast(1)
+        val th = (full.height * scale).toInt().coerceAtLeast(1)
+        val thumb = if (tw != full.width || th != full.height) {
+            Bitmap.createScaledBitmap(full, tw, th, true)
+        } else {
+            full
+        }
+        val tmp = File(targetFile.parentFile, "${targetFile.name}.tmp.${System.nanoTime()}")
+        try {
+            java.io.FileOutputStream(tmp).use { fos ->
+                thumb.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                fos.flush()
+            }
+            if (!tmp.renameTo(targetFile)) {
+                tmp.copyTo(targetFile, overwrite = true)
+                tmp.delete()
+            }
+        } finally {
+            if (thumb !== full) thumb.recycle()
+            full.recycle()
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    fun saveAtomic(
+        targetFile: File,
+        nowMs: Long = System.currentTimeMillis(),
+        overrideProjectId: String? = null,
+        overrideProjectName: String? = null,
+    ) {
         val s = _state.value
-        val preview = renderComposite(excludePrivateAndRef = true)
+        val layersSnapshot = cloneLayers(s.layers)
+        val commandsSnapshot = commandHistory.toList()
+        val effectiveId = overrideProjectId ?: s.projectId
+        val effectiveName = overrideProjectName ?: s.projectName
+        val preview = LayerCompositor.composite(
+            widthPx = s.widthPx,
+            heightPx = s.heightPx,
+            layers = layersSnapshot,
+            backgroundColorArgb = Color.WHITE,
+            excludePrivateAndRef = true,
+        )
         try {
             val manifest = ArtiumArchiveManifest(
-                projectId = s.projectId,
-                name = s.projectName,
+                projectId = effectiveId,
+                name = effectiveName,
                 widthPx = s.widthPx,
                 heightPx = s.heightPx,
                 createdAtMs = nowMs,
                 updatedAtMs = nowMs,
-                layerCount = s.layers.size,
-                commandCount = commandHistory.size,
+                layerCount = layersSnapshot.size,
+                commandCount = commandsSnapshot.size,
             )
             ArtiumDocumentCodec.saveAtomic(
                 targetFile = targetFile,
                 manifest = manifest,
-                layers = s.layers,
-                commands = commandHistory.toList(),
+                layers = layersSnapshot,
+                commands = commandsSnapshot,
                 previewBitmap = preview,
             )
-            _state.value = s.copy(isDirty = false, lastSavedAtMs = nowMs)
+            if (overrideProjectId == null && _state.value.projectId == s.projectId) {
+                _state.value = _state.value.copy(
+                    isDirty = _state.value.revision != s.revision,
+                    lastSavedAtMs = nowMs,
+                )
+            }
         } finally {
             preview.recycle()
+            layersSnapshot.forEach {
+                it.rasterBitmap?.recycle()
+                it.maskBitmap?.recycle()
+            }
         }
     }
 
