@@ -97,8 +97,9 @@ object Mannequin3DEngine {
             val sign = side.second
             val sideKo = if (s == "L") "왼" else "오른"
 
-            // Arms
-            add(ArticulatedJoint("shoulder_$s", "${sideKo}어깨", "chest", Vec3(sign * 0.22f, 0.14f, 0f), limits = JointLimits(-170f, 170f, -90f, 90f, -150f, 150f), radius = 0.08f))
+            // Arms (with anatomical clavicle for shoulder elevation/shrug)
+            add(ArticulatedJoint("clavicle_$s", "${sideKo}쇄골", "chest", Vec3(sign * 0.08f, 0.14f, 0f), limits = JointLimits(-20f, 20f, -25f, 25f, -25f, 30f), radius = 0.06f))
+            add(ArticulatedJoint("shoulder_$s", "${sideKo}어깨", "clavicle_$s", Vec3(sign * 0.14f, 0f, 0f), limits = JointLimits(-170f, 170f, -90f, 90f, -150f, 150f), radius = 0.08f))
             add(ArticulatedJoint("elbow_$s", "${sideKo}팔꿈치", "shoulder_$s", Vec3(sign * 0.04f, -0.28f, 0f), limits = JointLimits(0f, 145f, -20f, 20f, -10f, 10f), radius = 0.06f))
             add(ArticulatedJoint("wrist_$s", "${sideKo}손목", "elbow_$s", Vec3(0f, -0.26f, 0f), limits = JointLimits(-70f, 70f, -45f, 45f, -35f, 35f), radius = 0.045f))
 
