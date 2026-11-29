@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-rc2] - 2026-11-29
+### Fixed (갤럭시 탭 + S펜 실기기 테스트 기반 결함 수정)
+- **작품 저장·불러오기·자동 저장·PNG 내보내기**:
+  - `filesDir/artworks/<id>.artium` 경로에 다중 레이어·메타데이터·썸네일을 원자적으로 저장하고 다시 열어 편집할 수 있도록 `DrawingEngineController`·`StudioViewModel`·`StudioScreen` 연동 완료(SAF ZIP 백업/복원과 100% 호환).
+  - 편집 후 3.5초 디바운스 Mutex 백그라운드 자동 저장, `ON_STOP` 백그라운드 플러시, 앱 재실행 시 최근 작품 자동 복원 구현.
+  - Android 10+ `MediaStore.Images`(`Pictures/Artium`, `IS_PENDING`, 실패 시 정리) 기반 PNG 내보내기(흰 배경/투명 배경 선택, 갤러리 보기·공유 지원) 구현.
+- **S펜 기울기 및 방향 브러시 표현**:
+  - `StylusMotionExtractor`에 `InputDevice.getMotionRange()` 축 지원 판별, 히스토리컬+현재 `AXIS_TILT`/`AXIS_ORIENTATION` 수집, `NaN`/무한대 방어, 캔버스 회전 보정 추가.
+  - `BrushTiltDynamics` 및 `StrokeRasterizer` 확장으로 연필·목탄·마커·붓·수채·유화 브러시에서 기울기·방향에 따른 타원형 측면 자국 및 농도/질감 변화 구현(기존 `ACTION_UP` 종료 처리 및 팜 리젝션 로직 보호).
+  - 디버그 빌드 전용(`BuildConfig.DEBUG`) S펜 실시간 기울기·방향·필압 진단 HUD 추가.
+- **타임랩스 녹화 및 H.264 MP4 갤러리 저장**:
+  - `Mp4VideoEncoder`를 기기 호환성이 높은 `COLOR_FormatSurface` + `createInputSurface()` + 16px 정렬 + `BUFFER_FLAG_CODEC_CONFIG` 필터링 방식으로 안정화.
+  - `Mp4VideoValidator`(`MediaExtractor`/`MediaMetadataRetriever`) 유효성 검증 후 `MediaStore.Video`(`Movies/Artium`)에 MP4 등록 및 즉시 재생/공유 버튼 제공.
+
 ## [1.0.0-rc] - 2026-11-28
 ### Added
 - **M1 기반·데이터**: 11개 멀티모듈 Android 프로젝트(`com.pashkite.artium`), GitHub Actions CI, `:core:model` 16종 `DocumentCommand` 및 이중 `StrokeRecord`, `:core:data` Room v1(14 엔티티), DataStore, Android Keystore AES-256-GCM 비밀 저장소, 30일 휴지통, Anti-Zip-Slip/SHA-256/원자적 롤백 지원 SAF ZIP 백업·복원.
