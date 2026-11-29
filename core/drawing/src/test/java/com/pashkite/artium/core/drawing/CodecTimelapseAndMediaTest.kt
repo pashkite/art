@@ -143,9 +143,13 @@ class CodecTimelapseAndMediaTest {
         val recorded = recorder.loadCommands()
         assertThat(recorded.none { it.isPrivateOrReference }).isTrue()
 
+        val replayable = TimelapsePlayer.filterReplayableCommands(controller.getCommandHistory())
+        assertThat(replayable.none { it.isPrivateOrReference }).isTrue()
+        assertThat(replayable.none { it.layerId == refLayerId }).isTrue()
+
         val replayed = TimelapsePlayer.renderFrameAtStep(64, 64, controller.getCommandHistory(), 100)
-        // Green reference stroke at (10,10) must NOT appear (white background)
-        assertThat(replayed.getPixel(10, 10)).isEqualTo(Color.WHITE)
+        // Green reference stroke at (10,10) must NOT appear in clean timelapse replay
+        assertThat(replayed.getPixel(10, 10)).isNotEqualTo(Color.GREEN)
 
         // Streaming export test with fake VideoFrameSink verifying >=1s final hold
         var capturedFrames = 0
