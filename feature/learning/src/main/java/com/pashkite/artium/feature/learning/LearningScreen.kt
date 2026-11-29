@@ -1,0 +1,494 @@
+package com.pashkite.artium.feature.learning
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.pashkite.artium.core.content.DemoStrokeSequence
+import com.pashkite.artium.core.content.DiagramSpec
+import com.pashkite.artium.core.model.GuideLevel
+import com.pashkite.artium.core.model.Lesson
+import kotlinx.coroutines.delay
+
+/**
+ * UI01 Home Screen: Today's daily routine, spaced-repetition review queue,
+ * quick access to free-nav learning & studio, zero streak-penalty messaging.
+ */
+@Composable
+fun HomeDashboardScreen(
+    onOpenLessonTab: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onOpenPractice: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: LearningViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.uiState.collectAsState()
+    val progress by viewModel.allSkillProgress.collectAsState()
+    val recommended = remember(ui.isLoaded, progress) { viewModel.getDailyRecommendedLessons() }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Text("Artium · 오늘의 학습 루틴", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Learn. Practice. Create. · 목표 ${ui.dailyStudyMinutes}분 · 스트릭 끊김 패널티 없음",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpenLessonTab) { Text("300개 단원 탐색") }
+                OutlinedButton(onClick = onOpenStudio) { Text("자유 드로잉 스튜디오") }
+                OutlinedButton(onClick = onOpenPractice) { Text("크로키 · 3D") }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("숙련도 현황 (오프라인 저장)", style = MaterialTheme.typography.titleMedium)
+                    val proficientCount = progress.count { it.level.name == "PROFICIENT" }
+                    val practicingCount = progress.count { it.level.name == "PRACTICING" }
+                    Text("숙달 완료: ${proficientCount}개 · 연습 중: ${practicingCount}개 · 전체 커리큘럼: 300단원 / 600실습")
+                }
+            }
+        }
+
+        item {
+            Text("오늘 추천 단원", style = MaterialTheme.typography.titleMedium)
+        }
+
+        items(recommended, key = { it.id }) { lesson ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.openLesson(lesson)
+                        onOpenLessonTab()
+                    },
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${lesson.id} · ${lesson.title}", style = MaterialTheme.typography.titleSmall)
+                    Text(lesson.summary, style = MaterialTheme.typography.bodySmall)
+                    Text("예상 ${lesson.estimatedMinutes}분 · ${lesson.difficulty.name}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * UI02–UI04 Learning Hub:
+ * - UI02: Free-navigation searchable 20-track map (NO locks!)
+ * - UI03: Lesson detail with Korean theory, 3+ step diagrams, 1+ mistake diagram, playable vector stroke demo (B04)
+ * - UI04: 3-level Guided / Independent exercise practice with honest Objective Evaluator / Self-Rubric
+ */
+@Composable
+fun LearningHubScreen(
+    modifier: Modifier = Modifier,
+    viewModel: LearningViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.uiState.collectAsState()
+
+    when (ui.subScreen) {
+        LearningSubScreen.TRACK_MAP -> TrackMapView(ui = ui, viewModel = viewModel, modifier = modifier)
+        LearningSubScreen.LESSON_DETAIL -> LessonDetailView(ui = ui, viewModel = viewModel, modifier = modifier)
+        LearningSubScreen.EXERCISE_PRACTICE -> ExercisePracticeView(ui = ui, viewModel = viewModel, modifier = modifier)
+        LearningSubScreen.DIAGNOSIS -> DiagnosisView(ui = ui, viewModel = viewModel, modifier = modifier)
+    }
+}
+
+@Composable
+private fun TrackMapView(
+    ui: LearningUiState,
+    viewModel: LearningViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val tracks = viewModel.getAllTracks()
+    val lessons = viewModel.getLessonsForCurrentFilter()
+
+    Column(modifier = modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("정규 커리큘럼 (300단원 · 자유 이동)", style = MaterialTheme.typography.titleLarge)
+            AssistChip(onClick = viewModel::openDiagnosis, label = { Text("선택 진단") })
+        }
+
+        OutlinedTextField(
+            value = ui.searchQuery,
+            onValueChange = viewModel::updateSearchQuery,
+            label = { Text("단원 ID 또는 주제 검색 (예: F01-08, 원근법, 손)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(tracks) { tid ->
+                FilterChip(
+                    selected = ui.selectedTrackId == tid && ui.searchQuery.isBlank(),
+                    onClick = {
+                        viewModel.updateSearchQuery("")
+                        viewModel.selectTrack(tid)
+                    },
+                    label = { Text(tid) },
+                )
+            }
+        }
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(lessons, key = { it.id }) { lesson ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.openLesson(lesson) },
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${lesson.id}  ${lesson.title}", style = MaterialTheme.typography.titleSmall)
+                        Text(lesson.summary, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "난이도: ${lesson.difficulty.name} · 약 ${lesson.estimatedMinutes}분 · 추천 선행: ${
+                                lesson.prerequisiteLessonIds.ifEmpty { listOf("없음") }.joinToString(", ")
+                            }",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LessonDetailView(
+    ui: LearningUiState,
+    viewModel: LearningViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val lesson = ui.selectedLesson ?: return
+    val exercises = remember(lesson.id) { viewModel.getExercisesForLesson(lesson.id) }
+    val demo = remember(lesson.id) { viewModel.getDemoForLesson(lesson) }
+    val diagrams = remember(lesson.id) { viewModel.getDiagramsForLesson(lesson) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = viewModel::navigateBackToMap) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "커리큘럼 목록으로")
+                }
+                Text("${lesson.id} · ${lesson.title}", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("핵심 이론", style = MaterialTheme.typography.titleMedium)
+                    Text(lesson.theoryMarkdown, style = MaterialTheme.typography.bodyMedium)
+                    Text("왜 중요한가", style = MaterialTheme.typography.titleSmall)
+                    Text(lesson.whyItMatters, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        if (demo != null) {
+            item {
+                StrokeDemoPlayerCard(demo = demo)
+            }
+        }
+
+        item {
+            Text("단계 도해 (${lesson.stepDiagramAssetIds.size}) 및 흔한 실수 (${lesson.mistakeDiagramAssetIds.size})", style = MaterialTheme.typography.titleMedium)
+        }
+
+        items(diagrams, key = { it.assetId }) { diag ->
+            VectorDiagramCard(diagram = diag)
+        }
+
+        item {
+            Text("실습 과제 (가이드 G · 독립 응용 I)", style = MaterialTheme.typography.titleMedium)
+        }
+
+        items(exercises, key = { it.id }) { ex ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${ex.id} · ${ex.title}", style = MaterialTheme.typography.titleSmall)
+                    Text(ex.instructions, style = MaterialTheme.typography.bodySmall)
+                    Text("평가 방식: ${ex.evaluationPolicy.name}", style = MaterialTheme.typography.labelSmall)
+                    Button(onClick = { viewModel.startExercise(ex) }) {
+                        Text("실습 시작")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("복습 질문", style = MaterialTheme.typography.titleSmall)
+                    Text(lesson.reviewPrompt, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Playable Vector Stroke Demonstration Player (BENCHMARK B04).
+ */
+@Composable
+private fun StrokeDemoPlayerCard(demo: DemoStrokeSequence) {
+    var isPlaying by remember(demo.assetId) { mutableStateOf(false) }
+    var progress by remember(demo.assetId) { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(isPlaying, demo.assetId) {
+        if (isPlaying) {
+            progress = 0f
+            while (progress < 1f && isPlaying) {
+                delay(32L)
+                progress = (progress + 0.025f).coerceAtMost(1f)
+            }
+            isPlaying = false
+        }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("벡터 획 시연 플레이어", style = MaterialTheme.typography.titleMedium)
+                Row {
+                    IconButton(onClick = { isPlaying = !isPlaying }) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "시연 재생")
+                    }
+                    IconButton(onClick = { isPlaying = false; progress = 0f; isPlaying = true }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "다시 재생")
+                    }
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .background(Color(0xFFF8FAFC), RoundedCornerShape(10.dp)),
+            ) {
+                val sx = size.width / demo.canvasSize.toFloat()
+                val sy = size.height / demo.canvasSize.toFloat()
+                val totalPoints = demo.strokes.sumOf { it.points.size }.coerceAtLeast(1)
+                var budget = (totalPoints * progress).toInt().coerceAtLeast(1)
+
+                for (stroke in demo.strokes) {
+                    if (budget <= 0) break
+                    val takeCount = minOf(stroke.points.size, budget)
+                    if (takeCount >= 2) {
+                        val path = Path().apply {
+                            moveTo(stroke.points[0].x * sx, stroke.points[0].y * sy)
+                            for (i in 1 until takeCount) {
+                                lineTo(stroke.points[i].x * sx, stroke.points[i].y * sy)
+                            }
+                        }
+                        drawPath(path, color = Color(0xFF4F46E5), style = Stroke(width = 4f))
+                    }
+                    budget -= takeCount
+                }
+            }
+            demo.strokes.forEach { s ->
+                Text("• ${s.labelKo}", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VectorDiagramCard(diagram: DiagramSpec) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(diagram.captionKo, style = MaterialTheme.typography.bodySmall)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp)),
+            ) {
+                val sx = size.width / 800f
+                val sy = size.height / 640f
+                for (p in diagram.primitives) {
+                    val c = runCatching { Color(android.graphics.Color.parseColor(p.color)) }.getOrDefault(Color(0xFF4F46E5))
+                    when (p.shape) {
+                        "LINE" -> drawLine(c, Offset(p.x1 * sx, p.y1 * sy), Offset(p.x2 * sx, p.y2 * sy), strokeWidth = 3f)
+                        "RECT" -> drawRect(c, Offset(p.x1 * sx, p.y1 * sy), Size((p.x2 - p.x1) * sx, (p.y2 - p.y1) * sy), style = Stroke(width = 3f))
+                        "OVAL" -> drawOval(c, Offset(p.x1 * sx, p.y1 * sy), Size((p.x2 - p.x1) * sx, (p.y2 - p.y1) * sy), style = Stroke(width = 3f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExercisePracticeView(
+    ui: LearningUiState,
+    viewModel: LearningViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val ex = ui.selectedExercise ?: return
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = viewModel::navigateBackToMap) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
+            }
+            Text("${ex.id} · ${ex.title}", style = MaterialTheme.typography.titleMedium)
+        }
+        Text(ex.instructions, style = MaterialTheme.typography.bodySmall)
+
+        // 3-level guide selector (FULL / KEY_POINTS / NONE)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GuideLevel.entries.forEach { level ->
+                FilterChip(
+                    selected = ui.activeGuideLevel == level,
+                    onClick = { viewModel.setGuideLevel(level) },
+                    label = {
+                        Text(
+                            when (level) {
+                                GuideLevel.FULL -> "전체 가이드"
+                                GuideLevel.KEY_POINTS -> "핵심 점만"
+                                GuideLevel.NONE -> "무가이드"
+                            },
+                        )
+                    },
+                )
+            }
+        }
+
+        Button(onClick = viewModel::submitCurrentExercise) {
+            Text("제출 및 평가 확인")
+        }
+
+        ui.lastEvaluation?.let { eval ->
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (eval.score != null) "기하 평가 점수: ${eval.score}점" else "자가 점검 루브릭 평가 (단일 점수 없음)",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(eval.rubricSummaryKo, style = MaterialTheme.typography.bodySmall)
+                    eval.detailsKo.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosisView(
+    ui: LearningUiState,
+    viewModel: LearningViewModel,
+    modifier: Modifier = Modifier,
+) {
+    var confidence by remember { mutableIntStateOf(3) }
+    var goalTrack by remember { mutableStateOf("A01") }
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = viewModel::navigateBackToMap) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
+            }
+            Text("선택형 수준 진단 (잠금 없음)", style = MaterialTheme.typography.titleLarge)
+        }
+        Text("목표 분야와 현재 자신감을 선택하면 추천 시작 트랙을 안내합니다. 모든 300개 단원은 잠금 없이 열려 있습니다.")
+
+        Text("현재 드로잉 자신감 (1~5): $confidence")
+        Slider(value = confidence.toFloat(), onValueChange = { confidence = it.toInt() }, valueRange = 1f..5f, steps = 3)
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf("F01", "H01", "S03", "A01", "A02", "A03", "A04", "A05")) { t ->
+                FilterChip(selected = goalTrack == t, onClick = { goalTrack = t }, label = { Text(t) })
+            }
+        }
+
+        Button(onClick = { viewModel.runDiagnosis(confidence, goalTrack) }) {
+            Text("추천 경로 확인")
+        }
+
+        ui.diagnosisResult?.let { rec ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("추천 트랙: ${rec.recommendedTrackIds.joinToString(", ")}", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(rec.rationaleKo, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}

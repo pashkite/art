@@ -1,0 +1,109 @@
+package com.pashkite.artium.core.content
+
+import android.content.Context
+import com.pashkite.artium.core.model.ArtiumJson
+import com.pashkite.artium.core.model.Exercise
+import com.pashkite.artium.core.model.Lesson
+import com.pashkite.artium.core.model.Skill
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.serialization.Serializable
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Serializable
+data class DemoPoint(
+    val x: Float,
+    val y: Float,
+    val t: Long,
+)
+
+@Serializable
+data class DemoStroke(
+    val labelKo: String,
+    val points: List<DemoPoint>,
+)
+
+@Serializable
+data class DemoStrokeSequence(
+    val assetId: String,
+    val lessonId: String,
+    val canvasSize: Int = 1080,
+    val strokes: List<DemoStroke>,
+)
+
+@Serializable
+data class DiagramPrimitive(
+    val shape: String,
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val color: String,
+)
+
+@Serializable
+data class DiagramSpec(
+    val assetId: String,
+    val lessonId: String,
+    val kind: String,
+    val captionKo: String,
+    val primitives: List<DiagramPrimitive>,
+)
+
+@Serializable
+data class ContentAssetManifestEntry(
+    val assetId: String,
+    val type: String,
+    val path: String,
+    val sha256: String,
+    val author: String,
+    val sourceUrl: String,
+    val license: String,
+    val modificationNote: String,
+)
+
+data class BundledCurriculum(
+    val lessons: List<Lesson>,
+    val exercises: List<Exercise>,
+    val skills: List<Skill>,
+    val demosByAssetId: Map<String, DemoStrokeSequence>,
+    val diagramsByAssetId: Map<String, DiagramSpec>,
+    val manifestEntries: List<ContentAssetManifestEntry>,
+)
+
+/**
+ * Loads all 300 offline Korean lessons, 600 exercises, 320 skills, 300 playable stroke demos,
+ * 1,200 vector step/mistake diagrams, and SHA-256 asset manifest from APK assets.
+ */
+@Singleton
+class CurriculumLoader @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    @Volatile
+    private var cached: BundledCurriculum? = null
+
+    fun load(): BundledCurriculum {
+        cached?.let { return it }
+        synchronized(this) {
+            cached?.let { return it }
+            val lessons = ArtiumJson.decodeFromString<List<Lesson>>(readAsset("curriculum/lessons.json"))
+            val exercises = ArtiumJson.decodeFromString<List<Exercise>>(readAsset("curriculum/exercises.json"))
+            val skills = ArtiumJson.decodeFromString<List<Skill>>(readAsset("curriculum/skills.json"))
+            val demos = ArtiumJson.decodeFromString<List<DemoStrokeSequence>>(readAsset("curriculum/demos.json"))
+            val diagrams = ArtiumJson.decodeFromString<List<DiagramSpec>>(readAsset("curriculum/diagrams.json"))
+            val manifest = ArtiumJson.decodeFromString<List<ContentAssetManifestEntry>>(readAsset("curriculum/assets_manifest.json"))
+
+            return BundledCurriculum(
+                lessons = lessons,
+                exercises = exercises,
+                skills = skills,
+                demosByAssetId = demos.associateBy { it.assetId },
+                diagramsByAssetId = diagrams.associateBy { it.assetId },
+                manifestEntries = manifest,
+            ).also { cached = it }
+        }
+    }
+
+    private fun readAsset(path: String): String =
+        context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+}

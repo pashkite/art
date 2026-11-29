@@ -1,31 +1,47 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
-- **최종 갱신**: 2026-11-28 (Milestone 1 구현, Iteration 2 보안·안정성 강화 및 CI 녹색 검증 완료)
-- **현재 버전 표기**: `1.0.0-rc` (실기기 S펜 검증 전까지 RC 유지)
+- **최종 갱신**: 2026-11-28 (M1~M6 전체 코드·300단원/600실습 콘텐츠·통합 연동 완료)
+- **현재 버전 표기**: `1.0.0-rc` (실기기 S펜·MediaCodec·SAF 검증 완료 전까지 정직한 RC 표기 유지)
 
-## 완료된 마일스톤 및 작업
-### Milestone 1 — 기반, CI, 11모듈 골격 및 핵심 계약
-- [x] `.gitignore` 구성 (`.agents/`, 빌드 산출물, 키스토어/비밀값 제외 확인)
-- [x] Gradle Wrapper `8.11.1` 오프라인 생성 (`gradlew`, `gradlew.bat`, `gradle-wrapper.jar`)
-- [x] GitHub Actions CI 워크플로 구성 (`.github/workflows/android-ci.yml`, `.github/workflows/export-gradle-cache.yml`)
-- [x] 11개 Gradle 모듈 골격 및 단방향 의존성 경계 구축 (`gradle/libs.versions.toml`, `settings.gradle.kts`, `build.gradle.kts`)
-- [x] `:core:model` 구현 (순수 Kotlin JVM):
-  - UUID 및 고정 커리큘럼 ID 검증기 (`F01-01`..`A05-15`, `-G`/`-I`)
-  - UTC `epochMillis` 및 로컬 날짜 그룹화 (`TimeUtils`, `ClockProvider`)
-  - 이중 `StrokeRecord` (`rawPoints` + `renderedPoints` 분리 보존)
-  - 16종 `@Serializable` 통합 `DocumentCommand` 봉인 계층
-  - `ExerciseSessionContract`, `UserSettings`, `BackupModels`, `SecretStore`, 8개 Repository 인터페이스
-  - 단위 테스트 (`DocumentCommandSerializationTest`, `StrokeRecordAndCurriculumIdTest`)
-- [x] `:core:data` 구현 (Android Library):
-  - `ArtiumDatabase` (Room v1, `exportSchema = true`, 14개 엔티티, FK, 인덱스, 6개 DAO, `@Upsert` 적용)
-  - `SettingsRepositoryImpl` (DataStore Preferences, 명세 기본값 일치)
-  - `SecretStoreImpl` (Android Keystore AES-256-GCM + 테스트용 `JvmAesGcmSecretCipher`, `noBackupFilesDir` 격리)
-  - 30일 소프트 삭제 휴지통 및 작품/휴지통 무손실 `clearCache()` (보호 디렉터리·심볼릭 링크 이탈 방지 가드 포함)
-  - `BackupRepositoryImpl` (비밀값 제외 SAF ZIP 백업, 8 KB 스트리밍 해시·압축 I/O, Anti-Zip-Slip, `KEEP_BOTH` 보호 디렉터리 경로 격리 및 최신 `SkillProgress` 보존, 전 엔트리 1:1 SHA-256 검증·중복 엔트리 거부, 오버플로 안전 용량 검사 및 매니페스트/스냅샷 `schemaVersion` 교차 검증, 실패 시 원자적 롤백)
-  - Hilt `DataModule` 바인딩 및 5개 Robolectric/JVM 테스트 스위트 (적대적 보안·회귀 테스트 5건 추가)
-- [x] `:app` 5탭 Material 3 적응형 셸 구현:
-  - `ArtiumApplication`, `MainActivity`, `ArtiumTheme` (Light/Dark, 중립 배경, Indigo 포인트, 14–16sp, 48dp 터치 영역)
-  - `app/build.gradle.kts` 릴리스 린트 활성화 (`checkReleaseBuilds = true`, `abortOnError = true`)
-  - 5개 탭(`홈`/`학습`/`연습`/`자료`/`기록`) + 홈 상단 `설정` 버튼, `WindowWidthSizeClass` 기반 하단 바 / 네비게이션 레일 전환
-  - 정직한 M1 준비 중 화면 (가짜 버튼/더미 통계 없음) 및 `ArtiumShellTest`
-- [x] GitHub Actions CI (`lintDebug`, `testDebugUnitTest`, `:core:model:test`, `assembleDebug`) 녹색 통과 확인 (`m1-iter2-hardening` Run `46151243493` 및 `main` 병합 CI 검증 완료)
+## 완료된 마일스톤
+### Milestone 1 — 기반, CI, 11모듈 골격 및 핵심 계약 (`main` `94304e6`, CI PASS)
+- [x] `.gitignore`, Gradle Wrapper `8.11.1`, GitHub Actions CI, 11개 모듈 골격
+- [x] `:core:model` (고정 ID 검증, 이중 `StrokeRecord`, 16종 `DocumentCommand`, 8개 Repository 인터페이스)
+- [x] `:core:data` (Room v1 14엔티티, DataStore, Keystore AES-256-GCM, 30일 휴지통, Anti-Zip-Slip/SHA-256/롤백 지원 SAF ZIP 백업·복원)
+- [x] `:app` 5탭 Material 3 적응형 셸 및 단위 테스트
+
+### Milestone 2 — 전문 드로잉 엔진, 스튜디오, 타임랩스, 웹툰·애니메이션 (`:core:drawing`, `:feature:studio`)
+- [x] 스타일러스 파이프라인(`ViewportTransform`, `PressureCurve`, `InputFilterPolicy` S펜전용/팜리젝션, `StrokeStabilizer` 원본 보존)
+- [x] 5종 타입 레이어(`RASTER`/`VECTOR`/`REFERENCE`/`TEXT`/`GROUP`), 5종 블렌드 모드, 알파잠금, 클리핑, 마스크, 256px `TileGrid`
+- [x] 벡터 선화 제어점 편집 및 교차점 지우개(`WHOLE`/`PARTIAL`/`INTERSECTION`), 1탭 채색 레이어 추가
+- [x] 12종 프로 브러시, 수채화/유화/블렌더, 팔레트, 스포이트
+- [x] 참조 레이어 스마트 채색(허용치·틈 닫기·확장·올가미 채색), 선택/변형/리퀴파이/메시/HSB·레벨
+- [x] 도형 자동 보정(원본 보존), 대칭/원근/격자 가이드, 확장 스케치보드
+- [x] 200단계 Undo/Redo, 원자적 `.artium` 저장, 5+ 복구 체크포인트·수동 고정·복사 복원(B07)
+- [x] `.artium` ZIP(Anti-Zip-Slip/SHA-256), PNG/JPEG/WebP, 기본 PSD 8BPS 입출력(미지원 요소 경고 포함)
+- [x] 편집 로그 타임랩스(T01-T08: 512MB 예산 안전 일시정지, 참고/비공개 제외 프라이버시, 스트리밍 H.264 MP4 720p/1080p/조건부4K, 1.5초 정지, 무워터마크)
+- [x] 웹툰(컷/스크린톤/한국어 말풍선/세로 분할 PNG) & 독립 프레임 애니메이션(24+프레임, 1-24fps, 어니언 스킨, PNG/GIF89a/MP4)
+- [x] `:feature:studio` UI(UI06/UI17/UI20, 초보자/전문가 즉시 전환, 집중 모드, 왼손 미러) 및 단위 테스트
+
+### Milestone 3 — 300단원 커리큘럼, 600실습, 검증기 및 학습 UI (`:core:content`, `:feature:learning`, `tools/content_validator`)
+- [x] 20트랙 × 15단원 = 300개 정규 한국어 단원 & 600개 고유 실습 과제(`-G`/`-I`), 300개 벡터 획 시연, 1,200개 단계/오답 도해, 1,500개 SHA-256 자산 매니페스트
+- [x] `tools/content_validator/validate_curriculum.py` 자동 검증기 (CI 연동)
+- [x] `ObjectiveEvaluator` (원본 획 균일 호길이 샘플링, 안티치트, `RUBRIC_ONLY` null 점수) & 선택형 수준 진단
+- [x] `MasteryScheduler` (5단계 숙련도, 1/3/7/14일 간격 복습, 스트릭 패널티 없음)
+- [x] `:feature:learning` UI01-UI04 (홈 대시보드, 잠금 없는 20트랙 검색 맵, 벡터 시연 플레이어, 3단계 가이드 실습)
+
+### Milestone 4 — 크로키, 모작, 3D 인체 마네킹 및 종이 스케치 (`:feature:practice`)
+- [x] 108종 오프라인 착의 크로키 풀 & 15분 단계 수업(`30s×6+60s×4+120s×4`), 단조 시계, 백그라운드 일시정지(참고 이미지 유지)
+- [x] 모작(분할/오버레이/트레이싱 분리 기록) & 종이 스케치 4점 원근 보정(B03)
+- [x] 52관절(양손 5손가락 마디 리깅 포함 B09) 3D 인체 마네킹, 관절 가동 한계, 20개 프리셋, OpenGL ES 3.0 렌더러, PNG 출력
+
+### Milestone 5 — 외부 자료실, 멀티 레퍼런스 보드, AI/기록, 설정 (`:feature:library`, `:feature:review`, `:feature:settings`)
+- [x] 105개 검증된 라이선스 명시 큐레이션 링크, Wikimedia Commons API, SSRF/MIME/용량/라이선스 보안 검증, PureRef형 멀티 레퍼런스 보드(B11)
+- [x] 오프라인 자가 점검 루브릭, 선택형 AI(기본 OFF, 10회/일 한도, Keystore, EXIF 제거 다운스케일, 로컬 폴백), 학습 기록(UI15-16)
+- [x] 전체 설정 및 SAF ZIP 백업/복원 UI(UI18-19)
+
+### Milestone 6 — 최종 통합, CI 전체 검증 및 릴리스 문서
+- [x] `:app` 5탭 + 스튜디오 + 설정 전체 실구현 연동 (임시 화면 제거)
+- [x] `REQUIREMENTS_TRACEABILITY.md`, `TEST_REPORT.md`, `CONTENT_SOURCES.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md` 작성
+- [ ] GitHub Actions 최종 통합 PR CI 통과 및 `main` 병합
+- [ ] Galaxy S26 Ultra / Galaxy Tab S9 Ultra 실기기 검증 (`docs/KNOWN_ISSUES.md` 참조)

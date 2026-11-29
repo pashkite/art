@@ -1,0 +1,35 @@
+# Artium 요구사항 추적표 (`REQUIREMENTS_TRACEABILITY.md`)
+
+최종 갱신: 2026-11-28 (v1.0.0-rc 통합 빌드 기준)
+원칙: 실제 구현 파일, 자동 검증 결과, 실기기 필수 검증 항목을 정직하게 구분하여 기록합니다.
+
+| ID | 요구사항 영역 | 구현 모듈 및 핵심 파일 | 자동 테스트 검증 | 완료 상태 |
+|---|---|---|---|---|
+| F01 | 앱 정체성·패키지(`com.pashkite.artium`)·정직한 RC 표기 | `app/build.gradle.kts`, `app/src/main/res/values/strings.xml`, `docs/KNOWN_ISSUES.md` | `assembleDebug`, `ArtiumShellTest` | 완료 (`1.0.0-rc`) |
+| F02 | 멀티모듈(11모듈) Gradle 및 GitHub Actions CI | `settings.gradle.kts`, `gradle/libs.versions.toml`, `.github/workflows/android-ci.yml` | GitHub Actions CI (`lintDebug`, `testDebugUnitTest`, `:core:model:test`, `assembleDebug`) | 완료 |
+| F03 | 핵심 도메인 모델·16종 `DocumentCommand`·이중 `StrokeRecord` | `core/model/src/main/kotlin/com/pashkite/artium/core/model/*` | `DocumentCommandSerializationTest`, `StrokeRecordAndCurriculumIdTest` | 완료 |
+| F04 | 로컬 Room v1(14 엔티티)·DataStore·Keystore·30일 휴지통 | `core/data/src/main/kotlin/com/pashkite/artium/core/data/*` | `ArtiumDatabaseTest`, `SettingsRepositoryImplTest`, `SecretStoreImplTest`, `ProjectTrashAndCacheTest` | 완료 |
+| F05 | 5탭 Material 3 적응형 셸 및 전체 화면 연동 | `app/src/main/java/com/pashkite/artium/ui/ArtiumApp.kt`, `ArtiumDestination.kt` | `ArtiumShellTest` | 완료 |
+| F06 | 하이브리드 스타일러스 파이프라인·필압·기울기·호버·팜리젝션 | `core/drawing/.../input/StylusInputPipeline.kt`, `feature/studio/.../StudioCanvasView.kt` | `DrawingEngineAndVectorTest` (JVM/Robolectric) | 코드 완료 / 실기기 S펜 검증 대기 |
+| F07 | 5종 타입 레이어·5종 블렌드·알파잠금·클리핑·마스크·타일 | `core/drawing/.../layer/LayerEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F08 | 벡터 선화 제어점 편집 및 교차점 지우개(S07-S08, B14) | `core/drawing/.../vector/VectorLineartEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F09 | 12종 프로 브러시·수채/유화/블렌더·팔레트·스포이트 | `core/drawing/.../brush/BrushEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F10 | 참조 레이어 스마트 채색·틈 닫기·선택·변형·리퀴파이·메시·HSB | `core/drawing/.../tools/SmartFillEngine.kt`, `SelectionAndDeformEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F11 | 도형 자동 보정(원본 보존)·대칭/원근 자·격자·확장 스케치보드 | `core/drawing/.../assist/DrawingAssistants.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F12 | 200단계 Undo/Redo·원자적 저장·5+ 복구 체크포인트(B07) | `core/drawing/.../engine/DrawingEngineController.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F13 | `.artium` ZIP(Anti-Zip-Slip/SHA-256)·PNG/JPEG/WebP/PSD | `core/drawing/.../codec/ArtiumDocumentCodec.kt` | `CodecTimelapseAndMediaTest` | 완료 |
+| F14 | 편집 로그 타임랩스(T01-T08)·프라이버시 제외·H.264 MP4 | `core/drawing/.../timelapse/TimelapseEngine.kt` | `CodecTimelapseAndMediaTest` (JVM 스트리밍 파이프라인) | 코드 완료 / 실기기 MediaCodec 검증 대기 |
+| F15 | 웹툰(컷/스크린톤/말풍선/세로분할)·프레임 애니메이션(GIF89a/PNG/MP4) | `core/drawing/.../media/WebtoonAndAnimationEngine.kt`, `feature/studio/.../StudioScreen.kt` | `CodecTimelapseAndMediaTest`, `StudioViewModelTest` | 완료 |
+| F16 | 스튜디오 UX(초보자/전문가 즉시 전환·집중 모드·왼손 미러) | `feature/studio/.../StudioScreen.kt`, `StudioViewModel.kt` | `StudioViewModelTest` | 완료 |
+| F17 | 300개 정규 한국어 단원·600개 실습·1500개 오프라인 시각 자산 | `core/content/src/main/assets/curriculum/*`, `CurriculumLoader.kt` | `CurriculumAndEvaluatorTest`, `validate_curriculum.py` | 완료 |
+| F18 | 자동 콘텐츠 검증기 (300단원/600실습/DAG/SHA-256/중복) | `tools/content_validator/validate_curriculum.py` | CI 자동 실행 | 완료 |
+| F19 | 객관 기하 평가(원본 획 균일 호길이 샘플링)·안티치트·진단 | `core/content/.../ObjectiveEvaluator.kt` | `CurriculumAndEvaluatorTest` | 완료 |
+| F20 | 5단계 숙련도·1/3/7/14일 간격 복습(패널티 없음)·UI01-UI04 | `core/content/.../MasteryAndSpacedRepetition.kt`, `feature/learning/*` | `CurriculumAndEvaluatorTest` | 완료 |
+| F21 | 크로키 15분 단계 수업(`30×6+60×4+120×4`)·108종 오프라인 풀 | `feature/practice/.../CroquisEngine.kt` | `PracticeEngineTest` | 완료 |
+| F22 | 모작(트레이싱 분리 기록)·종이 스케치 4점 원근 보정(B03) | `feature/practice/.../CopyStudyAndPaperSketchEngine.kt` | `PracticeEngineTest` | 완료 |
+| F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·OpenGL ES 3.0) | `feature/practice/.../Mannequin3DEngine.kt` | `PracticeEngineTest` | 완료 |
+| F24 | 연습 허브(UI05/07-10/14) | `feature/practice/.../PracticeHubScreen.kt`, `PracticeViewModel.kt` | `PracticeEngineTest` | 완료 |
+| F25 | 외부 자료실(105개 검증 링크·Wikimedia·SSRF/MIME/라이선스 보안) | `feature/library/.../ExternalSecurityAndCuratedLibrary.kt` | `LibrarySecurityTest` | 완료 |
+| F26 | 멀티 레퍼런스 보드(PureRef형 B11·오프라인 저장) | `feature/library/.../LibraryScreen.kt` | `LibrarySecurityTest` | 완료 |
+| F27 | 로컬 루브릭·선택형 AI(기본 OFF·10회/일·Keystore·폴백)·기록 | `feature/review/.../CritiqueAndAiEngine.kt`, `ReviewScreen.kt` | `CritiqueAndAiTest` | 완료 |
+| F28 | 설정 및 SAF ZIP 백업/복원(비밀값 제외·원자적 롤백·UI18-19) | `feature/settings/.../SettingsScreen.kt`, `core/data/.../BackupRepositoryImpl.kt` | `BackupRepositoryImplTest` | 완료 (실기기 SAF 문서 선택기 검증 대기) |

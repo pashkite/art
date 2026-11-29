@@ -87,12 +87,12 @@ Every Survey feature from `PRODUCT_SPEC.md`, `STUDIO_SPEC.md` (S01–S19, T01–
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Foundation, CI, Skeleton & Core Contracts | `.gitignore`, GitHub Actions CI, 11 Gradle modules, `com.pashkite.artium`, `:core:model`, `:core:data` (Room 14 tables, DataStore, Keystore, SAF backup engine), `:app` 5-tab M3 shell, initial `docs/` | none | IN_PROGRESS |
-| M2 | Professional Drawing Engine, Studio, Timelapse & Webtoon/Anim | `:core:drawing` + `:feature:studio` (S01–S19, T01–T08, B06–B08, B13–B20, UI06/17/20) | M1 | PLANNED |
-| M3 | 300-Lesson Curriculum, 600 Exercises, Validator & Learning | `:core:content` + `:feature:learning` (C01–C08, B01–B02, B04–B05, UI01–UI04, Content Validator, Objective Eval) | M1 | PLANNED |
-| M4 | Practice Modes — Croquis, Copy Study, 3D Mannequin & Paper Sketch | `:feature:practice` (B03, B09, B10, UI05/07–10/14) | M1 | PLANNED |
-| M5 | External Library, Multi-Ref Board, AI/Critique, Records & Settings | `:feature:library` + `:feature:review` + `:feature:settings` (B11–B12, UI11–13/15–16/18–19) | M1 | PLANNED |
-| E2E | E2E Testing Track (Opaque-Box Suite, Tiers 1–4) | `TEST_INFRA.md`, Tiers 1–4 opaque-box tests covering F01–F29, `TEST_READY.md` | M1 | PLANNED |
+| M1 | Foundation, CI, Skeleton & Core Contracts | `.gitignore`, GitHub Actions CI, 11 Gradle modules, `com.pashkite.artium`, `:core:model`, `:core:data` (Room 14 tables, DataStore, Keystore, SAF backup engine), `:app` 5-tab M3 shell, initial `docs/` | none | DONE (`94304e6`, CI `46151534752`) |
+| M2 | Professional Drawing Engine, Studio, Timelapse & Webtoon/Anim | `:core:drawing` + `:feature:studio` (S01–S19, T01–T08, B06–B08, B13–B20, UI06/17/20) | M1 | IN_PROGRESS |
+| M3 | 300-Lesson Curriculum, 600 Exercises, Validator & Learning | `:core:content` + `:feature:learning` (C01–C08, B01–B02, B04–B05, UI01–UI04, Content Validator, Objective Eval) | M1 | IN_PROGRESS |
+| M4 | Practice Modes — Croquis, Copy Study, 3D Mannequin & Paper Sketch | `:feature:practice` (B03, B09, B10, UI05/07–10/14) | M1 | IN_PROGRESS |
+| M5 | External Library, Multi-Ref Board, AI/Critique, Records & Settings | `:feature:library` + `:feature:review` + `:feature:settings` (B11–B12, UI11–13/15–16/18–19) | M1 | IN_PROGRESS |
+| E2E | E2E Testing Track (Opaque-Box Suite, Tiers 1–4) | `TEST_INFRA.md`, Tiers 1–4 opaque-box tests covering F01–F29, `TEST_READY.md` | M1 | IN_PROGRESS |
 | M6 | Final Integration, E2E Pass (Tiers 1–4), Tier 5 Hardening & Release | `:app` final wiring, E2E Tiers 1–4 pass, Tier 5 adversarial hardening, 12 docs, `1.0.0-rc` APK + SHA256 + GitHub push | M2, M3, M4, M5, E2E | PLANNED |
 
 ## Interface Contracts
