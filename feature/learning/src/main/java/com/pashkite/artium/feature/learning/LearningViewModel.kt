@@ -163,7 +163,7 @@ class LearningViewModel @Inject constructor(
                     relatedId = lesson.id,
                     durationSeconds = 60,
                     timestampMs = now,
-                    localDateKey = TimeUtils.localDateKey(now),
+                    localDateKey = TimeUtils.toLocalDateKey(now),
                 ),
             )
         }
@@ -220,7 +220,7 @@ class LearningViewModel @Inject constructor(
                     relatedId = exercise.id,
                     durationSeconds = 120,
                     timestampMs = now,
-                    localDateKey = TimeUtils.localDateKey(now),
+                    localDateKey = TimeUtils.toLocalDateKey(now),
                 ),
             )
         }
