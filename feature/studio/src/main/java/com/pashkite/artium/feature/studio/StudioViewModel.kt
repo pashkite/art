@@ -119,11 +119,19 @@ data class StudioUiState(
 )
 
 @HiltViewModel
-class StudioViewModel @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+class StudioViewModel(
+    private val appContext: Context,
     private val projectRepository: ProjectRepository,
     private val settingsRepository: SettingsRepository,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        @ApplicationContext appContext: Context,
+        projectRepository: ProjectRepository,
+        settingsRepository: SettingsRepository,
+    ) : this(appContext, projectRepository, settingsRepository, Dispatchers.IO)
 
     val drawingController = DrawingEngineController(
         projectId = ArtiumId.newUuid(),
@@ -305,7 +313,7 @@ class StudioViewModel @Inject constructor(
         viewModelScope.launch {
             saveMutex.withLock {
                 _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext(ioDispatcher) {
                     runCatching {
                         val s = drawingController.state.value
                         val now = System.currentTimeMillis()
@@ -353,7 +361,7 @@ class StudioViewModel @Inject constructor(
         viewModelScope.launch {
             saveMutex.withLock {
                 _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext(ioDispatcher) {
                     runCatching {
                         val s = drawingController.state.value
                         val now = System.currentTimeMillis()
@@ -406,7 +414,7 @@ class StudioViewModel @Inject constructor(
     fun openProject(project: Project) {
         viewModelScope.launch {
             saveMutex.withLock {
-                val res = withContext(Dispatchers.IO) {
+                val res = withContext(ioDispatcher) {
                     runCatching {
                         val file = File(project.filePath)
                         require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
@@ -439,7 +447,7 @@ class StudioViewModel @Inject constructor(
                 projectRepository.upsert(project.copy(name = cleaned, updatedAtMs = now))
                 if (drawingController.state.value.projectId == project.id) {
                     drawingController.renameProject(cleaned)
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         runCatching { drawingController.saveAtomic(File(project.filePath), nowMs = now) }
                     }
                 }
@@ -468,7 +476,7 @@ class StudioViewModel @Inject constructor(
                     newHeightPx = heightPx,
                 )
 
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     drawingController.saveAtomic(artiumFile, nowMs = now)
                     drawingController.exportThumbnail(thumbFile)
                 }
@@ -524,7 +532,7 @@ class StudioViewModel @Inject constructor(
         viewModelScope.launch {
             val transparent = _uiState.value.exportTransparentBg
             val projectName = drawingController.state.value.projectName
-            val res = withContext(Dispatchers.IO) {
+            val res = withContext(ioDispatcher) {
                 val bmp = drawingController.renderComposite(
                     excludePrivateAndRef = true,
                     transparentBackground = transparent,
@@ -617,7 +625,7 @@ class StudioViewModel @Inject constructor(
             val config = buildTimelapseConfig()
             val tempMp4 = File(timelapseTempDir, "artium_tl_${System.currentTimeMillis()}.mp4")
 
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(ioDispatcher) {
                 runCatching {
                     val exportRes = if (sinkFactory != null) {
                         TimelapseMp4Exporter.export(
@@ -661,7 +669,7 @@ class StudioViewModel @Inject constructor(
             }
 
             // Always clean up internal temp MP4
-            withContext(Dispatchers.IO) { runCatching { if (tempMp4.exists()) tempMp4.delete() } }
+            withContext(ioDispatcher) { runCatching { if (tempMp4.exists()) tempMp4.delete() } }
 
             if (timelapseCancelFlag.get()) {
                 _uiState.value = _uiState.value.copy(

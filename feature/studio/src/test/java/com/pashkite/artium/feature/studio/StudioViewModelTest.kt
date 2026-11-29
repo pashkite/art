@@ -48,7 +48,7 @@ class StudioViewModelTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val fakeSettings = FakeSettingsRepository()
         val fakeProjects = FakeProjectRepository()
-        val vm = StudioViewModel(ctx, fakeProjects, fakeSettings)
+        val vm = StudioViewModel(ctx, fakeProjects, fakeSettings, testDispatcher)
         advanceUntilIdle()
 
         vm.addLayer(LayerType.VECTOR)
@@ -76,7 +76,7 @@ class StudioViewModelTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val fakeSettings = FakeSettingsRepository()
         val fakeProjects = FakeProjectRepository()
-        val vm = StudioViewModel(ctx, fakeProjects, fakeSettings)
+        val vm = StudioViewModel(ctx, fakeProjects, fakeSettings, testDispatcher)
         advanceUntilIdle()
 
         // Create new project & add 2 layers (total 3 layers)
