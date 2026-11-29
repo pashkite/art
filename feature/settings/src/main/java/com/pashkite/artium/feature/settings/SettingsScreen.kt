@@ -127,27 +127,25 @@ class SettingsViewModel @Inject constructor(
 
     fun exportSafBackup(outputStream: OutputStream, includeTimelapse: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = backupRepository.createBackup(outputStream, includeTimelapse)
-            _uiState.value = _uiState.value.copy(
-                statusMessageKo = if (res.success) {
-                    "SAF 백업 완료 (${res.fileCount}개 파일, ${res.totalBytes / 1024}KB · API 키 제외됨)"
-                } else {
-                    "백업 실패: ${res.errorMessage}"
-                },
-            )
+            val msg = when (val res = backupRepository.createBackup(outputStream, includeTimelapse)) {
+                is com.pashkite.artium.core.model.BackupResult.Success ->
+                    "SAF 백업 완료 (프로젝트 ${res.manifest.projectCount}건, ${res.archiveBytes / 1024}KB · API 키 제외됨)"
+                is com.pashkite.artium.core.model.BackupResult.Failure ->
+                    "백업 실패: ${res.message}"
+            }
+            _uiState.value = _uiState.value.copy(statusMessageKo = msg)
         }
     }
 
     fun importSafBackup(inputStream: InputStream) {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = backupRepository.restoreBackup(inputStream, _uiState.value.selectedRestoreStrategy)
-            _uiState.value = _uiState.value.copy(
-                statusMessageKo = if (res.success) {
-                    "복원 완료 (프로젝트 ${res.restoredProjects}건 · 전략: ${res.strategyUsed.name})"
-                } else {
-                    "복원 실패 (원자적 롤백 완료): ${res.errorMessage}"
-                },
-            )
+            val msg = when (val res = backupRepository.restoreBackup(inputStream, _uiState.value.selectedRestoreStrategy)) {
+                is com.pashkite.artium.core.model.RestoreResult.Success ->
+                    "복원 완료 (프로젝트 ${res.restoredProjects}건, 자료 ${res.restoredAssets}건 · 전략: ${res.strategy.name})"
+                is com.pashkite.artium.core.model.RestoreResult.Failure ->
+                    "복원 실패 (${res.errorCode.name}, 롤백=${res.rolledBack}): ${res.message}"
+            }
+            _uiState.value = _uiState.value.copy(statusMessageKo = msg)
         }
     }
 }
