@@ -254,7 +254,12 @@ object ImageExchangeCodec {
         val compressFormat = when (format) {
             ExportImageFormat.PNG -> Bitmap.CompressFormat.PNG
             ExportImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
-            ExportImageFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSLESS
+            ExportImageFormat.WEBP -> if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSLESS
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
         }
         FileOutputStream(targetFile).use { fos ->
             bitmap.compress(compressFormat, quality.coerceIn(1, 100), fos)
