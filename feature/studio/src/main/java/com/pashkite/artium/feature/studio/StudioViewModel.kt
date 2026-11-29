@@ -1,5 +1,7 @@
 package com.pashkite.artium.feature.studio
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pashkite.artium.core.drawing.assist.GridMode
@@ -7,18 +9,26 @@ import com.pashkite.artium.core.drawing.assist.SymmetryMode
 import com.pashkite.artium.core.drawing.brush.BrushPreset
 import com.pashkite.artium.core.drawing.brush.ColorPalette
 import com.pashkite.artium.core.drawing.brush.DefaultBrushes
+import com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec
+import com.pashkite.artium.core.drawing.codec.GalleryExportResult
+import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import com.pashkite.artium.core.drawing.engine.DrawingEngineController
+import com.pashkite.artium.core.drawing.input.StylusDebugTelemetry
 import com.pashkite.artium.core.drawing.media.AnimationTimelineController
 import com.pashkite.artium.core.drawing.media.ScreentonePattern
 import com.pashkite.artium.core.drawing.media.SpeechBubble
 import com.pashkite.artium.core.drawing.media.WebtoonDocument
 import com.pashkite.artium.core.drawing.media.WebtoonPanel
+import com.pashkite.artium.core.drawing.timelapse.Mp4VideoValidator
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
+import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
 import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
+import com.pashkite.artium.core.drawing.timelapse.VideoFrameSink
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.BlendModeType
 import com.pashkite.artium.core.model.DocumentCommand
 import com.pashkite.artium.core.model.HandMode
+import com.pashkite.artium.core.model.InputMode
 import com.pashkite.artium.core.model.LayerProps
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.Project
@@ -29,12 +39,22 @@ import com.pashkite.artium.core.model.Vec2
 import com.pashkite.artium.core.model.repository.ProjectRepository
 import com.pashkite.artium.core.model.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 enum class StudioWorkspaceTab {
@@ -44,11 +64,32 @@ enum class StudioWorkspaceTab {
     ANIMATION,
 }
 
+enum class SaveStatus {
+    IDLE,
+    SAVING,
+    SAVED,
+    FAILED,
+}
+
+enum class TimelapseRecordingState(val labelKo: String) {
+    IDLE("녹화 대기"),
+    RECORDING("녹화 중"),
+    PAUSED("일시정지"),
+    ENCODING("MP4 영상 생성 중..."),
+    SAVED("갤러리 저장 완료"),
+    FAILED("저장 실패"),
+    CANCELLED("녹화 취소됨"),
+}
+
 data class StudioUiState(
     val workspaceTab: StudioWorkspaceTab = StudioWorkspaceTab.CANVAS,
     val studioMode: StudioMode = StudioMode.BEGINNER,
     val focusMode: Boolean = false,
     val handMode: HandMode = HandMode.RIGHT,
+    val inputMode: InputMode = InputMode.STYLUS_AND_TOUCH,
+    val sPenOnly: Boolean = false,
+    val twoFingerUndoEnabled: Boolean = true,
+    val threeFingerRedoEnabled: Boolean = true,
     val activeTool: StudioTool = StudioTool.BRUSH,
     val brushes: List<BrushPreset> = DefaultBrushes.ALL,
     val palettes: List<ColorPalette> = DefaultBrushes.DEFAULT_PALETTES,
@@ -56,7 +97,18 @@ data class StudioUiState(
     val showBrushPanel: Boolean = false,
     val showColorPanel: Boolean = false,
     val showTimelapsePanel: Boolean = false,
+    val showFilePanel: Boolean = false,
+    val saveStatus: SaveStatus = SaveStatus.IDLE,
+    val lastSavedTimeMs: Long = 0L,
+    val exportTransparentBg: Boolean = false,
+    val lastExportedPng: GalleryExportResult? = null,
     val timelapseResolution: TimelapseResolution = TimelapseResolution.FHD_1080P,
+    val timelapseState: TimelapseRecordingState = TimelapseRecordingState.IDLE,
+    val timelapseProgress: Float = 0f,
+    val timelapseStartCommandIndex: Int = 0,
+    val lastExportedMp4: GalleryExportResult? = null,
+    val showStylusDebugHud: Boolean = false,
+    val stylusTelemetry: StylusDebugTelemetry = StylusDebugTelemetry(),
     val webtoonDoc: WebtoonDocument = WebtoonDocument(
         panels = listOf(
             WebtoonPanel(bounds = RectFModel(24f, 24f, 776f, 520f)),
@@ -68,6 +120,7 @@ data class StudioUiState(
 
 @HiltViewModel
 class StudioViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val projectRepository: ProjectRepository,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
@@ -94,18 +147,42 @@ class StudioViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
+    // Canonical artworks directory matching ArtiumStoragePaths.artworksDir for 100% SAF ZIP compatibility
+    private val artworksDir: File get() = File(appContext.filesDir, "artworks").apply { mkdirs() }
+    private val timelapseTempDir: File get() = File(appContext.cacheDir, "artium_timelapse_tmp").apply { mkdirs() }
+
+    private val saveMutex = Mutex()
+    private var autoSaveDebounceJob: Job? = null
+    private var timelapseExportJob: Job? = null
+    private val timelapseCancelFlag = AtomicBoolean(false)
+
     init {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.value = _uiState.value.copy(
                     studioMode = settings.studioMode,
                     handMode = settings.handMode,
+                    inputMode = settings.inputMode,
+                    sPenOnly = settings.sPenOnly,
+                    twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
+                    threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
                 )
+            }
+        }
+        // Automatically restore the most recently saved project on startup if available
+        viewModelScope.launch {
+            val latest = projectRepository.observeActiveProjects().firstOrNull()
+                ?.maxByOrNull { it.updatedAtMs }
+            if (latest != null && File(latest.filePath).exists()) {
+                openProject(latest)
             }
         }
     }
 
     fun selectWorkspaceTab(tab: StudioWorkspaceTab) {
+        if (tab == StudioWorkspaceTab.GALLERY && drawingController.state.value.isDirty) {
+            saveCurrentProject(isAutoSave = true)
+        }
         _uiState.value = _uiState.value.copy(workspaceTab = tab)
     }
 
@@ -127,6 +204,8 @@ class StudioViewModel @Inject constructor(
             showLayerPanel = false,
             showBrushPanel = false,
             showColorPanel = false,
+            showTimelapsePanel = false,
+            showFilePanel = false,
         )
     }
 
@@ -136,23 +215,480 @@ class StudioViewModel @Inject constructor(
 
     fun toggleLayerPanel() {
         val show = !_uiState.value.showLayerPanel
-        _uiState.value = _uiState.value.copy(showLayerPanel = show, showBrushPanel = false, showColorPanel = false, showTimelapsePanel = false)
+        _uiState.value = _uiState.value.copy(
+            showLayerPanel = show,
+            showBrushPanel = false,
+            showColorPanel = false,
+            showTimelapsePanel = false,
+            showFilePanel = false,
+        )
     }
 
     fun toggleBrushPanel() {
         val show = !_uiState.value.showBrushPanel
-        _uiState.value = _uiState.value.copy(showBrushPanel = show, showLayerPanel = false, showColorPanel = false, showTimelapsePanel = false)
+        _uiState.value = _uiState.value.copy(
+            showBrushPanel = show,
+            showLayerPanel = false,
+            showColorPanel = false,
+            showTimelapsePanel = false,
+            showFilePanel = false,
+        )
     }
 
     fun toggleColorPanel() {
         val show = !_uiState.value.showColorPanel
-        _uiState.value = _uiState.value.copy(showColorPanel = show, showLayerPanel = false, showBrushPanel = false, showTimelapsePanel = false)
+        _uiState.value = _uiState.value.copy(
+            showColorPanel = show,
+            showLayerPanel = false,
+            showBrushPanel = false,
+            showTimelapsePanel = false,
+            showFilePanel = false,
+        )
     }
 
     fun toggleTimelapsePanel() {
         val show = !_uiState.value.showTimelapsePanel
-        _uiState.value = _uiState.value.copy(showTimelapsePanel = show, showLayerPanel = false, showBrushPanel = false, showColorPanel = false)
+        _uiState.value = _uiState.value.copy(
+            showTimelapsePanel = show,
+            showLayerPanel = false,
+            showBrushPanel = false,
+            showColorPanel = false,
+            showFilePanel = false,
+        )
     }
+
+    fun toggleFilePanel() {
+        val show = !_uiState.value.showFilePanel
+        _uiState.value = _uiState.value.copy(
+            showFilePanel = show,
+            showLayerPanel = false,
+            showBrushPanel = false,
+            showColorPanel = false,
+            showTimelapsePanel = false,
+        )
+    }
+
+    fun toggleStylusDebugHud() {
+        if (!BuildConfig.DEBUG) return
+        _uiState.value = _uiState.value.copy(showStylusDebugHud = !_uiState.value.showStylusDebugHud)
+    }
+
+    fun updateStylusTelemetry(telemetry: StylusDebugTelemetry) {
+        if (!_uiState.value.showStylusDebugHud) return
+        _uiState.value = _uiState.value.copy(stylusTelemetry = telemetry)
+    }
+
+    // ==================== SAVE / AUTO-SAVE / LOAD / RENAME / SAVE AS ====================
+
+    /**
+     * Schedules a debounced (3.5s) background auto-save after any canvas edit.
+     * Never blocks the main thread or stylus input.
+     */
+    fun notifyCanvasEdited() {
+        autoSaveDebounceJob?.cancel()
+        autoSaveDebounceJob = viewModelScope.launch {
+            delay(3_500L)
+            if (drawingController.state.value.isDirty) {
+                saveCurrentProject(isAutoSave = true)
+            }
+        }
+    }
+
+    fun flushAutoSaveOnBackground() {
+        autoSaveDebounceJob?.cancel()
+        if (drawingController.state.value.isDirty) {
+            saveCurrentProject(isAutoSave = true)
+        }
+    }
+
+    fun saveCurrentProject(isAutoSave: Boolean = false) {
+        viewModelScope.launch {
+            saveMutex.withLock {
+                _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val s = drawingController.state.value
+                        val now = System.currentTimeMillis()
+                        val artiumFile = File(artworksDir, "${s.projectId}.artium")
+                        val thumbFile = File(artworksDir, "${s.projectId}.thumb.png")
+
+                        drawingController.saveAtomic(artiumFile, nowMs = now)
+                        drawingController.exportThumbnail(thumbFile)
+
+                        val existing = projectRepository.getById(s.projectId)
+                        val project = Project(
+                            id = s.projectId,
+                            name = s.projectName,
+                            type = existing?.type ?: ProjectType.FREE_DRAWING,
+                            widthPx = s.widthPx,
+                            heightPx = s.heightPx,
+                            filePath = artiumFile.absolutePath,
+                            thumbnailPath = thumbFile.absolutePath,
+                            timelapseEnabled = true,
+                            createdAtMs = existing?.createdAtMs ?: now,
+                            updatedAtMs = now,
+                        )
+                        projectRepository.upsert(project)
+                        now
+                    }
+                }
+                result.onSuccess { savedAt ->
+                    _uiState.value = _uiState.value.copy(
+                        saveStatus = SaveStatus.SAVED,
+                        lastSavedTimeMs = savedAt,
+                        statusBannerKo = if (isAutoSave) null else "'${drawingController.state.value.projectName}' 저장 완료",
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        saveStatus = SaveStatus.FAILED,
+                        statusBannerKo = "작품 저장 실패: ${err.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveProjectAs(newName: String) {
+        val cleaned = newName.trim().ifBlank { "${drawingController.state.value.projectName} 사본" }
+        viewModelScope.launch {
+            saveMutex.withLock {
+                _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val s = drawingController.state.value
+                        val now = System.currentTimeMillis()
+                        val newId = ArtiumId.newUuid()
+                        val artiumFile = File(artworksDir, "$newId.artium")
+                        val thumbFile = File(artworksDir, "$newId.thumb.png")
+
+                        drawingController.saveAtomic(
+                            targetFile = artiumFile,
+                            nowMs = now,
+                            overrideProjectId = newId,
+                            overrideProjectName = cleaned,
+                        )
+                        drawingController.exportThumbnail(thumbFile)
+
+                        val project = Project(
+                            id = newId,
+                            name = cleaned,
+                            type = ProjectType.FREE_DRAWING,
+                            widthPx = s.widthPx,
+                            heightPx = s.heightPx,
+                            filePath = artiumFile.absolutePath,
+                            thumbnailPath = thumbFile.absolutePath,
+                            timelapseEnabled = true,
+                            createdAtMs = now,
+                            updatedAtMs = now,
+                        )
+                        projectRepository.upsert(project)
+                        val loaded = ArtiumDocumentCodec.load(artiumFile)
+                        drawingController.loadDocument(loaded)
+                        now
+                    }
+                }
+                result.onSuccess { savedAt ->
+                    _uiState.value = _uiState.value.copy(
+                        saveStatus = SaveStatus.SAVED,
+                        lastSavedTimeMs = savedAt,
+                        statusBannerKo = "'$cleaned'(으)로 다른 이름으로 저장 완료",
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        saveStatus = SaveStatus.FAILED,
+                        statusBannerKo = "다른 이름으로 저장 실패: ${err.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openProject(project: Project) {
+        viewModelScope.launch {
+            saveMutex.withLock {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val file = File(project.filePath)
+                        require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
+                        ArtiumDocumentCodec.load(file)
+                    }
+                }
+                res.onSuccess { doc ->
+                    drawingController.loadDocument(doc)
+                    _uiState.value = _uiState.value.copy(
+                        workspaceTab = StudioWorkspaceTab.CANVAS,
+                        saveStatus = SaveStatus.SAVED,
+                        lastSavedTimeMs = doc.manifest.updatedAtMs,
+                        statusBannerKo = "'${doc.manifest.name}' 작품을 불러왔습니다 (레이어 ${doc.layers.size}개).",
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        statusBannerKo = "작품 불러오기 실패: ${err.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun renameProject(project: Project, newName: String) {
+        val cleaned = newName.trim()
+        if (cleaned.isBlank()) return
+        viewModelScope.launch {
+            saveMutex.withLock {
+                val now = System.currentTimeMillis()
+                projectRepository.upsert(project.copy(name = cleaned, updatedAtMs = now))
+                if (drawingController.state.value.projectId == project.id) {
+                    drawingController.renameProject(cleaned)
+                    withContext(Dispatchers.IO) {
+                        runCatching { drawingController.saveAtomic(File(project.filePath), nowMs = now) }
+                    }
+                }
+                _uiState.value = _uiState.value.copy(statusBannerKo = "작품 이름을 '$cleaned'(으)로 변경했습니다.")
+            }
+        }
+    }
+
+    fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int) {
+        viewModelScope.launch {
+            // Flush current dirty work before switching to a new project
+            if (drawingController.state.value.isDirty) {
+                saveCurrentProject(isAutoSave = true)
+            }
+            saveMutex.withLock {
+                val now = System.currentTimeMillis()
+                val id = ArtiumId.newUuid()
+                val title = name.trim().ifBlank { "새 작품" }
+                val artiumFile = File(artworksDir, "$id.artium")
+                val thumbFile = File(artworksDir, "$id.thumb.png")
+
+                drawingController.resetNewDocument(
+                    projectId = id,
+                    projectName = title,
+                    newWidthPx = widthPx,
+                    newHeightPx = heightPx,
+                )
+
+                withContext(Dispatchers.IO) {
+                    drawingController.saveAtomic(artiumFile, nowMs = now)
+                    drawingController.exportThumbnail(thumbFile)
+                }
+
+                val project = Project(
+                    id = id,
+                    name = title,
+                    type = type,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    filePath = artiumFile.absolutePath,
+                    thumbnailPath = thumbFile.absolutePath,
+                    timelapseEnabled = type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON,
+                    createdAtMs = now,
+                    updatedAtMs = now,
+                )
+                projectRepository.upsert(project)
+                _uiState.value = _uiState.value.copy(
+                    workspaceTab = when (type) {
+                        ProjectType.WEBTOON -> StudioWorkspaceTab.WEBTOON
+                        ProjectType.ANIMATION -> StudioWorkspaceTab.ANIMATION
+                        else -> StudioWorkspaceTab.CANVAS
+                    },
+                    saveStatus = SaveStatus.SAVED,
+                    lastSavedTimeMs = now,
+                    statusBannerKo = "'${project.name}' 새 작품이 생성·저장되었습니다.",
+                )
+            }
+        }
+    }
+
+    fun moveProjectToTrash(projectId: String) {
+        viewModelScope.launch {
+            projectRepository.softDelete(projectId, System.currentTimeMillis())
+            _uiState.value = _uiState.value.copy(statusBannerKo = "작품을 휴지통(30일 보관)으로 이동했습니다.")
+        }
+    }
+
+    fun restoreProjectFromTrash(projectId: String) {
+        viewModelScope.launch {
+            projectRepository.restoreFromTrash(projectId)
+            _uiState.value = _uiState.value.copy(statusBannerKo = "휴지통에서 작품을 복원했습니다.")
+        }
+    }
+
+    // ==================== PNG GALLERY EXPORT (MediaStore) ====================
+
+    fun setExportTransparentBg(transparent: Boolean) {
+        _uiState.value = _uiState.value.copy(exportTransparentBg = transparent)
+    }
+
+    fun exportPngToGallery() {
+        viewModelScope.launch {
+            val transparent = _uiState.value.exportTransparentBg
+            val projectName = drawingController.state.value.projectName
+            val res = withContext(Dispatchers.IO) {
+                val bmp = drawingController.renderComposite(
+                    excludePrivateAndRef = true,
+                    transparentBackground = transparent,
+                )
+                try {
+                    GalleryMediaStoreExporter.exportPngToGallery(
+                        context = appContext,
+                        bitmap = bmp,
+                        projectName = projectName,
+                    )
+                } finally {
+                    bmp.recycle()
+                }
+            }
+            res.onSuccess { exported ->
+                _uiState.value = _uiState.value.copy(
+                    lastExportedPng = exported,
+                    statusBannerKo = "갤러리에 PNG 저장 완료: ${exported.relativePath}/${exported.displayName} (${exported.bytesWritten / 1024}KB)",
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    statusBannerKo = "PNG 내보내기 실패: ${err.message}",
+                )
+            }
+        }
+    }
+
+    // ==================== TIMELAPSE RECORDING & MP4 GALLERY EXPORT ====================
+
+    fun startTimelapseRecording() {
+        val cur = _uiState.value.timelapseState
+        if (cur == TimelapseRecordingState.RECORDING || cur == TimelapseRecordingState.ENCODING) return
+        val startIdx = (drawingController.getCommandHistory().size - 1).coerceAtLeast(0)
+        _uiState.value = _uiState.value.copy(
+            timelapseState = TimelapseRecordingState.RECORDING,
+            timelapseStartCommandIndex = startIdx,
+            timelapseProgress = 0f,
+            statusBannerKo = "타임랩스 녹화를 시작했습니다. 그림을 그린 뒤 '녹화 종료 및 MP4 저장'을 누르세요.",
+        )
+    }
+
+    fun toggleTimelapsePause() {
+        val cur = _uiState.value.timelapseState
+        when (cur) {
+            TimelapseRecordingState.RECORDING -> _uiState.value = _uiState.value.copy(
+                timelapseState = TimelapseRecordingState.PAUSED,
+                statusBannerKo = "타임랩스 녹화가 일시정지되었습니다.",
+            )
+            TimelapseRecordingState.PAUSED -> _uiState.value = _uiState.value.copy(
+                timelapseState = TimelapseRecordingState.RECORDING,
+                statusBannerKo = "타임랩스 녹화를 재개했습니다.",
+            )
+            else -> Unit
+        }
+    }
+
+    fun cancelTimelapseRecording() {
+        timelapseCancelFlag.set(true)
+        timelapseExportJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            timelapseState = TimelapseRecordingState.CANCELLED,
+            timelapseProgress = 0f,
+            statusBannerKo = "타임랩스 녹화/생성이 취소되었습니다.",
+        )
+    }
+
+    fun stopAndExportTimelapseMp4(
+        sinkFactory: ((File, Int, Int, Int) -> VideoFrameSink)? = null,
+    ) {
+        if (_uiState.value.timelapseState == TimelapseRecordingState.ENCODING) return
+        val history = drawingController.getCommandHistory()
+        val replayableCount = history.count { !it.isPrivateOrReference }
+        if (replayableCount <= 1) {
+            _uiState.value = _uiState.value.copy(
+                timelapseState = TimelapseRecordingState.FAILED,
+                statusBannerKo = "녹화된 그리기 과정이 부족합니다. 먼저 캔버스에 획을 그린 뒤 MP4를 생성하세요.",
+            )
+            return
+        }
+
+        timelapseCancelFlag.set(false)
+        _uiState.value = _uiState.value.copy(
+            timelapseState = TimelapseRecordingState.ENCODING,
+            timelapseProgress = 0f,
+            statusBannerKo = "H.264 MP4 타임랩스 영상을 생성하고 있습니다...",
+        )
+
+        timelapseExportJob = viewModelScope.launch {
+            val s = drawingController.state.value
+            val config = buildTimelapseConfig()
+            val tempMp4 = File(timelapseTempDir, "artium_tl_${System.currentTimeMillis()}.mp4")
+
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val exportRes = if (sinkFactory != null) {
+                        TimelapseMp4Exporter.export(
+                            canvasWidthPx = s.widthPx,
+                            canvasHeightPx = s.heightPx,
+                            commands = history,
+                            config = config,
+                            outputFile = tempMp4,
+                            onProgress = { p -> _uiState.value = _uiState.value.copy(timelapseProgress = p) },
+                            isCancelled = { timelapseCancelFlag.get() },
+                            sinkFactory = sinkFactory,
+                        )
+                    } else {
+                        TimelapseMp4Exporter.export(
+                            canvasWidthPx = s.widthPx,
+                            canvasHeightPx = s.heightPx,
+                            commands = history,
+                            config = config,
+                            outputFile = tempMp4,
+                            onProgress = { p -> _uiState.value = _uiState.value.copy(timelapseProgress = p) },
+                            isCancelled = { timelapseCancelFlag.get() },
+                        )
+                    }
+                    require(!timelapseCancelFlag.get()) { "사용자가 영상 생성을 취소했습니다." }
+                    require(exportRes.renderedFrames > 0) { "인코딩된 프레임이 없습니다." }
+
+                    // Validate real MP4 container/track/duration before publishing to Gallery (skip on mock sink tests)
+                    if (sinkFactory == null) {
+                        val report = Mp4VideoValidator.validate(tempMp4)
+                        require(report.isValid) {
+                            report.errorMessage ?: "생성된 MP4 파일이 유효하지 않습니다."
+                        }
+                    }
+
+                    GalleryMediaStoreExporter.exportMp4ToGallery(
+                        context = appContext,
+                        sourceMp4File = tempMp4,
+                        projectName = s.projectName,
+                    ).getOrThrow()
+                }
+            }
+
+            // Always clean up internal temp MP4
+            withContext(Dispatchers.IO) { runCatching { if (tempMp4.exists()) tempMp4.delete() } }
+
+            if (timelapseCancelFlag.get()) {
+                _uiState.value = _uiState.value.copy(
+                    timelapseState = TimelapseRecordingState.CANCELLED,
+                    timelapseProgress = 0f,
+                )
+                return@launch
+            }
+
+            result.onSuccess { exported ->
+                _uiState.value = _uiState.value.copy(
+                    timelapseState = TimelapseRecordingState.SAVED,
+                    timelapseProgress = 1f,
+                    lastExportedMp4 = exported,
+                    statusBannerKo = "MP4 타임랩스 갤러리 저장 완료: ${exported.relativePath}/${exported.displayName} (${exported.bytesWritten / 1024}KB)",
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    timelapseState = TimelapseRecordingState.FAILED,
+                    timelapseProgress = 0f,
+                    statusBannerKo = "타임랩스 MP4 생성 실패: ${err.message}",
+                )
+            }
+        }
+    }
+
+    // ==================== LAYERS / GUIDES / WEBTOON ====================
 
     fun addLayer(type: LayerType) {
         val layers = drawingController.state.value.layers
@@ -177,10 +713,12 @@ class StudioViewModel @Inject constructor(
             ),
         )
         drawingController.selectLayer(newId)
+        notifyCanvasEdited()
     }
 
     fun addOneTapColoringLayer() {
         drawingController.addRasterLayerForColoring()
+        notifyCanvasEdited()
         _uiState.value = _uiState.value.copy(statusBannerKo = "선화 아래에 채색용 래스터 레이어를 추가했습니다.")
     }
 
@@ -194,6 +732,7 @@ class StudioViewModel @Inject constructor(
                 props = layer.props.copy(visible = !layer.props.visible),
             ),
         )
+        notifyCanvasEdited()
     }
 
     fun cycleLayerBlendMode(layerId: String) {
@@ -208,6 +747,7 @@ class StudioViewModel @Inject constructor(
                 props = layer.props.copy(blendMode = next),
             ),
         )
+        notifyCanvasEdited()
     }
 
     fun toggleLayerAlphaLock(layerId: String) {
@@ -220,6 +760,7 @@ class StudioViewModel @Inject constructor(
                 props = layer.props.copy(alphaLock = !layer.props.alphaLock),
             ),
         )
+        notifyCanvasEdited()
     }
 
     fun toggleLayerClipping(layerId: String) {
@@ -232,6 +773,7 @@ class StudioViewModel @Inject constructor(
                 props = layer.props.copy(clippingMask = !layer.props.clippingMask),
             ),
         )
+        notifyCanvasEdited()
     }
 
     fun cycleSymmetryGuide() {
@@ -274,45 +816,6 @@ class StudioViewModel @Inject constructor(
         )
     }
 
-    fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int) {
-        val now = System.currentTimeMillis()
-        val id = ArtiumId.newUuid()
-        val project = Project(
-            id = id,
-            name = name.ifBlank { "새 작품" },
-            type = type,
-            widthPx = widthPx,
-            heightPx = heightPx,
-            filePath = "projects/$id.artium",
-            timelapseEnabled = type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON,
-            createdAtMs = now,
-            updatedAtMs = now,
-        )
-        viewModelScope.launch {
-            projectRepository.upsert(project)
-            _uiState.value = _uiState.value.copy(
-                workspaceTab = when (type) {
-                    ProjectType.WEBTOON -> StudioWorkspaceTab.WEBTOON
-                    ProjectType.ANIMATION -> StudioWorkspaceTab.ANIMATION
-                    else -> StudioWorkspaceTab.CANVAS
-                },
-                statusBannerKo = "'${project.name}' 프로젝트가 생성되었습니다.",
-            )
-        }
-    }
-
-    fun moveProjectToTrash(projectId: String) {
-        viewModelScope.launch {
-            projectRepository.softDelete(projectId, System.currentTimeMillis())
-        }
-    }
-
-    fun restoreProjectFromTrash(projectId: String) {
-        viewModelScope.launch {
-            projectRepository.restoreFromTrash(projectId)
-        }
-    }
-
     fun selectTimelapseResolution(res: TimelapseResolution) {
         _uiState.value = _uiState.value.copy(timelapseResolution = res)
     }
@@ -320,7 +823,7 @@ class StudioViewModel @Inject constructor(
     fun buildTimelapseConfig(): TimelapseExportConfig = TimelapseExportConfig(
         resolution = _uiState.value.timelapseResolution,
         fps = 30,
-        targetDurationSeconds = 30,
+        targetDurationSeconds = 15,
         finalHoldSeconds = 1.5f,
         includeWatermark = false,
     )

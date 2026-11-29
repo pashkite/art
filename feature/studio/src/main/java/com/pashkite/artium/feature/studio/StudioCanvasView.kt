@@ -70,6 +70,8 @@ fun StudioCanvasView(
     sPenOnly: Boolean = false,
     twoFingerUndoEnabled: Boolean = true,
     threeFingerRedoEnabled: Boolean = true,
+    debugTelemetryEnabled: Boolean = false,
+    onStylusTelemetry: (com.pashkite.artium.core.drawing.input.StylusDebugTelemetry) -> Unit = {},
     onColorPicked: (Long) -> Unit = {},
     onStrokeCommitted: (StrokeRecord) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -85,6 +87,34 @@ fun StudioCanvasView(
 
     val compositeBitmap = remember(state.revision) {
         controller.renderComposite(excludePrivateAndRef = false)
+    }
+
+    fun emitTelemetryIfEnabled(event: MotionEvent, lastPt: RawStylusPoint) {
+        if (!debugTelemetryEnabled) return
+        val baseRadius = (state.brushSizePx * 0.5f).coerceAtLeast(0.5f)
+        val fp = com.pashkite.artium.core.drawing.brush.BrushTiltDynamics.computeFootprint(
+            baseRadiusPx = baseRadius,
+            tiltRad = lastPt.tilt,
+            orientationRad = lastPt.orientation,
+            tiltAxisSupported = lastPt.tiltSupported,
+            preset = state.selectedBrush,
+        )
+        onStylusTelemetry(
+            com.pashkite.artium.core.drawing.input.StylusDebugTelemetry(
+                isStylus = lastPt.toolType == StylusToolType.STYLUS || lastPt.toolType == StylusToolType.ERASER,
+                toolType = lastPt.toolType,
+                pressure = lastPt.pressure,
+                tiltRadians = lastPt.tilt,
+                tiltDegrees = Math.toDegrees(lastPt.tilt.toDouble()).toFloat(),
+                orientationRadians = lastPt.orientation,
+                historySize = event.historySize,
+                tiltAxisSupported = lastPt.tiltSupported,
+                orientationAxisSupported = lastPt.orientationSupported,
+                brushTiltEnabled = state.selectedBrush.tiltSupported,
+                effectiveMajorPx = fp.majorRadiusPx * 2f,
+                effectiveMinorPx = fp.minorRadiusPx * 2f,
+            ),
+        )
     }
 
     Box(
@@ -139,6 +169,7 @@ fun StudioCanvasView(
                         activeRawPoints.clear()
                         val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, 0, state.viewport)
                         activeRawPoints.addAll(pts)
+                        pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
 
                         val docPt = Vec2(pts.last().x, pts.last().y)
                         when (activeTool) {
@@ -184,9 +215,9 @@ fun StudioCanvasView(
                         if (activePointerId != -1) {
                             val idx = event.findPointerIndex(activePointerId)
                             if (idx >= 0) {
-                                activeRawPoints.addAll(
-                                    StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, state.viewport),
-                                )
+                                val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, state.viewport)
+                                activeRawPoints.addAll(pts)
+                                pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
                             }
                         }
                         true
@@ -266,7 +297,7 @@ fun StudioCanvasView(
                 drawLine(Color(0x994F46E5), Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = 2f)
             }
 
-            // Live stroke preview while stylus is down
+            // Live stroke preview while stylus is down (reflects active tilt footprint)
             if (activeRawPoints.size >= 2) {
                 val path = Path()
                 val first = vp.documentToScreen(activeRawPoints[0].x, activeRawPoints[0].y)
@@ -275,10 +306,23 @@ fun StudioCanvasView(
                     val p = vp.documentToScreen(activeRawPoints[i].x, activeRawPoints[i].y)
                     path.lineTo(p.x, p.y)
                 }
+                val latest = activeRawPoints.last()
+                val fp = com.pashkite.artium.core.drawing.brush.BrushTiltDynamics.computeFootprint(
+                    baseRadiusPx = state.brushSizePx * 0.5f,
+                    tiltRad = latest.tilt,
+                    orientationRad = latest.orientation,
+                    tiltAxisSupported = latest.tiltSupported,
+                    preset = state.selectedBrush,
+                )
+                val previewWidth = (fp.majorRadiusPx * 2f * vp.scale).coerceAtLeast(2f)
                 drawPath(
                     path = path,
-                    color = if (activeTool == StudioTool.ERASER) Color(0x88EF4444) else Color(state.selectedColorArgb),
-                    style = Stroke(width = (state.brushSizePx * vp.scale).coerceAtLeast(2f)),
+                    color = if (activeTool == StudioTool.ERASER) {
+                        Color(0x88EF4444)
+                    } else {
+                        Color(state.selectedColorArgb).copy(alpha = (state.brushOpacity * fp.opacityMultiplier).coerceIn(0.2f, 1f))
+                    },
+                    style = Stroke(width = previewWidth),
                 )
             }
 
