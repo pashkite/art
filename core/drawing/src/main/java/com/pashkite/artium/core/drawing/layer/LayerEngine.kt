@@ -113,10 +113,10 @@ object LayerCompositor {
         excludePrivateAndRef: Boolean = false,
     ): Bitmap {
         val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
         if (backgroundColorArgb != Color.TRANSPARENT) {
-            canvas.drawColor(backgroundColorArgb)
+            out.eraseColor(backgroundColorArgb)
         }
+        val canvas = Canvas(out)
 
         val groupMap = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
 

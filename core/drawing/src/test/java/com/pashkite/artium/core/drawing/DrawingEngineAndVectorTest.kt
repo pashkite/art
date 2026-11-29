@@ -138,18 +138,15 @@ class DrawingEngineAndVectorTest {
     @Test
     fun smartFillEngine_closesSmallGapAndFillsInsideBox() {
         val ref = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(ref)
-        val paint = Paint().apply {
-            color = Color.BLACK
-            strokeWidth = 2f
-            style = Paint.Style.STROKE
+        // Draw box from (10,10) to (50,50) with a 2px gap at x=29,30 on the top edge
+        for (x in 10..50) {
+            if (x != 29 && x != 30) ref.setPixel(x, 10, Color.BLACK)
+            ref.setPixel(x, 50, Color.BLACK)
         }
-        // Draw box from (10,10) to (50,50) with a 2px gap on top edge
-        canvas.drawLine(10f, 10f, 28f, 10f, paint)
-        canvas.drawLine(31f, 10f, 50f, 10f, paint) // 2-3px gap
-        canvas.drawLine(50f, 10f, 50f, 50f, paint)
-        canvas.drawLine(50f, 50f, 10f, 50f, paint)
-        canvas.drawLine(10f, 50f, 10f, 10f, paint)
+        for (y in 10..50) {
+            ref.setPixel(10, y, Color.BLACK)
+            ref.setPixel(50, y, Color.BLACK)
+        }
 
         val target = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val filledPixels = SmartFillEngine.floodFill(
