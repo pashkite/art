@@ -38,6 +38,10 @@ data class BrushPreset(
     val pressureSizeInfluence: Float = 0.75f,
     val pressureOpacityInfluence: Float = 0.2f,
     val tiltWidthInfluence: Float = 0.35f,
+    val tiltSupported: Boolean = false,
+    val tiltSizeScale: Float = 2.6f,
+    val tiltAspectRatio: Float = 0.42f,
+    val tiltOpacityReduction: Float = 0.35f,
     val textureGrain: Float = 0f,
     val wetness: Float = 0f,
     val pigmentLoad: Float = 1f,
@@ -64,6 +68,68 @@ data class BrushPreset(
     )
 }
 
+/**
+ * Computes elliptical brush contact footprint from stylus tilt (radians, 0 = vertical, pi/2 = flat)
+ * and orientation (radians) without interfering with pressure dynamics.
+ */
+data class TiltFootprint(
+    val majorRadiusPx: Float,
+    val minorRadiusPx: Float,
+    val rotationDegrees: Float,
+    val opacityMultiplier: Float,
+    val normalizedTilt: Float,
+)
+
+object BrushTiltDynamics {
+    private const val HALF_PI = 1.5707964f
+    private const val TILT_DEADZONE_RAD = 0.14f // ~8 degrees upright deadzone
+
+    fun computeFootprint(
+        baseRadiusPx: Float,
+        tiltRad: Float,
+        orientationRad: Float,
+        tiltAxisSupported: Boolean,
+        preset: BrushPreset,
+    ): TiltFootprint {
+        val safeBase = max(0.5f, baseRadiusPx)
+        if (!preset.tiltSupported || !tiltAxisSupported || !tiltRad.isFinite()) {
+            return TiltFootprint(
+                majorRadiusPx = safeBase,
+                minorRadiusPx = safeBase,
+                rotationDegrees = 0f,
+                opacityMultiplier = 1f,
+                normalizedTilt = 0f,
+            )
+        }
+        val clampedTilt = tiltRad.coerceIn(0f, HALF_PI)
+        val activeTilt = ((clampedTilt - TILT_DEADZONE_RAD) / (HALF_PI - TILT_DEADZONE_RAD)).coerceIn(0f, 1f)
+        if (activeTilt <= 0.001f) {
+            return TiltFootprint(
+                majorRadiusPx = safeBase,
+                minorRadiusPx = safeBase,
+                rotationDegrees = 0f,
+                opacityMultiplier = 1f,
+                normalizedTilt = 0f,
+            )
+        }
+        val strength = preset.tiltWidthInfluence.coerceIn(0f, 1f)
+        val effectiveFactor = activeTilt * strength
+        val major = safeBase * (1f + preset.tiltSizeScale * effectiveFactor)
+        val minorScale = 1f - (1f - preset.tiltAspectRatio.coerceIn(0.2f, 1f)) * effectiveFactor
+        val minor = max(0.5f, safeBase * (1f + 0.5f * effectiveFactor) * minorScale)
+        val opacityMult = (1f - preset.tiltOpacityReduction.coerceIn(0f, 0.7f) * effectiveFactor).coerceIn(0.25f, 1f)
+        val safeOrient = if (orientationRad.isFinite()) orientationRad else 0f
+        val angleDeg = Math.toDegrees(safeOrient.toDouble()).toFloat()
+        return TiltFootprint(
+            majorRadiusPx = major,
+            minorRadiusPx = minor,
+            rotationDegrees = angleDeg,
+            opacityMultiplier = opacityMult,
+            normalizedTilt = activeTilt,
+        )
+    }
+}
+
 @Serializable
 data class ColorPalette(
     val id: String,
@@ -81,13 +147,17 @@ object DefaultBrushes {
             id = "brush_pencil_hb",
             nameKo = "연필 (HB)",
             brushType = BrushType.PENCIL,
-            defaultSizePx = 8f,
-            defaultOpacity = 0.85f,
-            spacingRatio = 0.15f,
+            defaultSizePx = 10f,
+            defaultOpacity = 0.88f,
+            spacingRatio = 0.14f,
             hardness = 0.7f,
             pressureSizeInfluence = 0.45f,
-            pressureOpacityInfluence = 0.6f,
-            tiltWidthInfluence = 0.85f,
+            pressureOpacityInfluence = 0.55f,
+            tiltWidthInfluence = 0.95f,
+            tiltSupported = true,
+            tiltSizeScale = 3.2f,
+            tiltAspectRatio = 0.36f,
+            tiltOpacityReduction = 0.42f,
             textureGrain = 0.55f,
             defaultStabilization = 10,
         ),
@@ -101,7 +171,8 @@ object DefaultBrushes {
             hardness = 1.0f,
             pressureSizeInfluence = 0.9f,
             pressureOpacityInfluence = 0.05f,
-            tiltWidthInfluence = 0.15f,
+            tiltWidthInfluence = 0f,
+            tiltSupported = false,
             defaultStabilization = 35,
         ),
         BrushPreset(
@@ -114,7 +185,11 @@ object DefaultBrushes {
             hardness = 0.78f,
             pressureSizeInfluence = 0.7f,
             pressureOpacityInfluence = 0.35f,
-            tiltWidthInfluence = 0.4f,
+            tiltWidthInfluence = 0.65f,
+            tiltSupported = true,
+            tiltSizeScale = 2.0f,
+            tiltAspectRatio = 0.52f,
+            tiltOpacityReduction = 0.18f,
             defaultStabilization = 20,
         ),
         BrushPreset(
@@ -127,7 +202,11 @@ object DefaultBrushes {
             hardness = 0.9f,
             pressureSizeInfluence = 0.2f,
             pressureOpacityInfluence = 0.15f,
-            tiltWidthInfluence = 0.3f,
+            tiltWidthInfluence = 0.75f,
+            tiltSupported = true,
+            tiltSizeScale = 1.8f,
+            tiltAspectRatio = 0.35f,
+            tiltOpacityReduction = 0.10f,
             defaultStabilization = 25,
         ),
         BrushPreset(
@@ -140,6 +219,8 @@ object DefaultBrushes {
             hardness = 0.15f,
             pressureSizeInfluence = 0.25f,
             pressureOpacityInfluence = 0.75f,
+            tiltWidthInfluence = 0f,
+            tiltSupported = false,
             defaultStabilization = 15,
         ),
         BrushPreset(
@@ -148,11 +229,15 @@ object DefaultBrushes {
             brushType = BrushType.TEXTURE,
             defaultSizePx = 28f,
             defaultOpacity = 0.85f,
-            spacingRatio = 0.22f,
+            spacingRatio = 0.20f,
             hardness = 0.55f,
             pressureSizeInfluence = 0.5f,
             pressureOpacityInfluence = 0.5f,
-            tiltWidthInfluence = 0.75f,
+            tiltWidthInfluence = 1.0f,
+            tiltSupported = true,
+            tiltSizeScale = 3.0f,
+            tiltAspectRatio = 0.38f,
+            tiltOpacityReduction = 0.38f,
             textureGrain = 0.8f,
             defaultStabilization = 10,
         ),
@@ -166,6 +251,11 @@ object DefaultBrushes {
             hardness = 0.45f,
             pressureSizeInfluence = 0.6f,
             pressureOpacityInfluence = 0.45f,
+            tiltWidthInfluence = 0.55f,
+            tiltSupported = true,
+            tiltSizeScale = 1.6f,
+            tiltAspectRatio = 0.58f,
+            tiltOpacityReduction = 0.20f,
             wetness = 0.75f,
             pigmentLoad = 0.65f,
             defaultStabilization = 20,
@@ -180,6 +270,11 @@ object DefaultBrushes {
             hardness = 0.82f,
             pressureSizeInfluence = 0.55f,
             pressureOpacityInfluence = 0.2f,
+            tiltWidthInfluence = 0.60f,
+            tiltSupported = true,
+            tiltSizeScale = 1.7f,
+            tiltAspectRatio = 0.50f,
+            tiltOpacityReduction = 0.12f,
             wetness = 0.6f,
             pigmentLoad = 0.85f,
             textureGrain = 0.3f,
@@ -193,6 +288,8 @@ object DefaultBrushes {
             defaultOpacity = 0.7f,
             spacingRatio = 0.15f,
             hardness = 0.4f,
+            tiltWidthInfluence = 0f,
+            tiltSupported = false,
             wetness = 0.9f,
             pigmentLoad = 0.1f,
             defaultStabilization = 15,
@@ -205,6 +302,8 @@ object DefaultBrushes {
             defaultOpacity = 1f,
             spacingRatio = 0.15f,
             hardness = 0.9f,
+            tiltWidthInfluence = 0f,
+            tiltSupported = false,
             defaultStabilization = 10,
         ),
         BrushPreset(
@@ -213,6 +312,8 @@ object DefaultBrushes {
             brushType = BrushType.ERASER_STROKE,
             defaultSizePx = 18f,
             defaultOpacity = 1f,
+            tiltWidthInfluence = 0f,
+            tiltSupported = false,
             defaultStabilization = 0,
         ),
         BrushPreset(
@@ -221,6 +322,8 @@ object DefaultBrushes {
             brushType = BrushType.ERASER_INTERSECTION,
             defaultSizePx = 16f,
             defaultOpacity = 1f,
+            tiltWidthInfluence = 0f,
+            tiltSupported = false,
             defaultStabilization = 0,
         ),
     )
@@ -393,9 +496,38 @@ object StrokeRasterizer {
             return stroke.rawPoints[rawIdx].tilt
         }
 
-        fun stamp(x: Float, y: Float, radius: Float, alpha: Float, tilt: Float) {
-            val clampedAlpha = (alpha.coerceIn(0.01f, 1f) * 255f).roundToInt().coerceIn(1, 255)
-            val effectiveRadius = radius * (1f + preset.tiltWidthInfluence * (tilt / 1.57f).coerceIn(0f, 1f))
+        fun sampleOrientationAt(index: Int): Float {
+            if (stroke.rawPoints.isEmpty()) return 0f
+            val rawIdx = ((index.toFloat() / max(1, points.lastIndex)) * stroke.rawPoints.lastIndex)
+                .roundToInt()
+                .coerceIn(0, stroke.rawPoints.lastIndex)
+            return stroke.rawPoints[rawIdx].orientation
+        }
+
+        val strokeTiltSupported = stroke.rawPoints.any { it.tiltSupported }
+
+        fun drawOrientedOval(x: Float, y: Float, majorR: Float, minorR: Float, angleDeg: Float, p: Paint) {
+            if (kotlin.math.abs(majorR - minorR) < 0.25f) {
+                canvas.drawCircle(x, y, majorR, p)
+                return
+            }
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(angleDeg)
+            canvas.drawOval(-majorR, -minorR, majorR, minorR, p)
+            canvas.restore()
+        }
+
+        fun stamp(x: Float, y: Float, radius: Float, alpha: Float, tilt: Float, orientation: Float) {
+            val fp = BrushTiltDynamics.computeFootprint(
+                baseRadiusPx = radius,
+                tiltRad = tilt,
+                orientationRad = orientation,
+                tiltAxisSupported = strokeTiltSupported,
+                preset = preset,
+            )
+            val effectiveAlpha = (alpha * fp.opacityMultiplier).coerceIn(0.01f, 1f)
+            val clampedAlpha = (effectiveAlpha * 255f).roundToInt().coerceIn(1, 255)
             when (stroke.style.brushType) {
                 BrushType.SMUDGE -> {
                     val ix = x.roundToInt().coerceIn(0, target.width - 1)
@@ -403,7 +535,7 @@ object StrokeRasterizer {
                     val sampled = target.getPixel(ix, iy)
                     carryColor = ColorMixer.mixPigments(carryColor, sampled, 0.35f)
                     paint.color = Color.argb(clampedAlpha, Color.red(carryColor), Color.green(carryColor), Color.blue(carryColor))
-                    canvas.drawCircle(x, y, effectiveRadius, paint)
+                    drawOrientedOval(x, y, fp.majorRadiusPx, fp.minorRadiusPx, fp.rotationDegrees, paint)
                 }
                 BrushType.OIL_STYLE -> {
                     val ix = x.roundToInt().coerceIn(0, target.width - 1)
@@ -412,39 +544,47 @@ object StrokeRasterizer {
                     carryColor = ColorMixer.mixPigments(carryColor, under, preset.wetness * 0.25f)
                     carryColor = ColorMixer.mixPigments(carryColor, baseColor, preset.pigmentLoad * 0.45f)
                     paint.color = Color.argb(clampedAlpha, Color.red(carryColor), Color.green(carryColor), Color.blue(carryColor))
-                    canvas.drawCircle(x, y, effectiveRadius, paint)
+                    drawOrientedOval(x, y, fp.majorRadiusPx, fp.minorRadiusPx, fp.rotationDegrees, paint)
                 }
                 BrushType.WATERCOLOR_STYLE -> {
-                    // Soft translucent interior + subtle wet pigment edge ring
                     val innerAlpha = (clampedAlpha * 0.55f).roundToInt().coerceAtLeast(1)
                     paint.style = Paint.Style.FILL
                     paint.color = Color.argb(innerAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-                    canvas.drawCircle(x, y, effectiveRadius, paint)
+                    drawOrientedOval(x, y, fp.majorRadiusPx, fp.minorRadiusPx, fp.rotationDegrees, paint)
                     paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = max(1f, effectiveRadius * 0.14f)
+                    paint.strokeWidth = max(1f, fp.minorRadiusPx * 0.14f)
                     paint.color = Color.argb((clampedAlpha * 0.72f).roundToInt().coerceAtLeast(1), Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-                    canvas.drawCircle(x, y, effectiveRadius * 0.94f, paint)
+                    drawOrientedOval(x, y, fp.majorRadiusPx * 0.94f, fp.minorRadiusPx * 0.94f, fp.rotationDegrees, paint)
                     paint.style = Paint.Style.FILL
                 }
                 BrushType.PENCIL, BrushType.TEXTURE -> {
-                    val grainCount = max(2, (effectiveRadius * 0.8f).roundToInt().coerceAtMost(14))
+                    // Tilted side-of-lead shading: oriented elliptical core + textured graphite/charcoal grain
+                    val coreAlpha = (clampedAlpha * (0.62f - 0.24f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
+                    paint.color = Color.argb(coreAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+                    drawOrientedOval(x, y, fp.majorRadiusPx * 0.88f, fp.minorRadiusPx * 0.88f, fp.rotationDegrees, paint)
+
+                    val grainCount = max(3, ((fp.majorRadiusPx + fp.minorRadiusPx) * 0.65f).roundToInt().coerceAtMost(24))
+                    val rotRad = Math.toRadians(fp.rotationDegrees.toDouble()).toFloat()
+                    val cosR = cos(rotRad)
+                    val sinR = kotlin.math.sin(rotRad)
                     for (g in 0 until grainCount) {
-                        val angle = rng.nextFloat() * 6.283185f
-                        val dist = rng.nextFloat() * effectiveRadius
-                        val gx = x + cos(angle) * dist
-                        val gy = y + kotlin.math.sin(angle) * dist
-                        val dotA = (clampedAlpha * (0.4f + rng.nextFloat() * 0.6f)).roundToInt().coerceIn(1, 255)
+                        val a = rng.nextFloat() * 6.283185f
+                        val rNorm = kotlin.math.sqrt(rng.nextFloat())
+                        val localX = cos(a) * rNorm * fp.majorRadiusPx
+                        val localY = kotlin.math.sin(a) * rNorm * fp.minorRadiusPx
+                        val gx = x + localX * cosR - localY * sinR
+                        val gy = y + localX * sinR + localY * cosR
+                        val dotA = (clampedAlpha * (0.35f + rng.nextFloat() * 0.55f)).roundToInt().coerceIn(1, 255)
                         paint.color = Color.argb(dotA, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-                        canvas.drawCircle(gx, gy, max(0.8f, effectiveRadius * 0.28f), paint)
+                        canvas.drawCircle(gx, gy, max(0.8f, fp.minorRadiusPx * 0.26f), paint)
                     }
                 }
                 BrushType.AIRBRUSH -> {
-                    // Multi-ring soft falloff
                     for (ring in 3 downTo 1) {
                         val frac = ring / 3f
                         val ringA = (clampedAlpha * (0.18f / frac)).roundToInt().coerceIn(1, 255)
                         paint.color = Color.argb(ringA, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-                        canvas.drawCircle(x, y, effectiveRadius * frac, paint)
+                        canvas.drawCircle(x, y, fp.majorRadiusPx * frac, paint)
                     }
                 }
                 else -> {
@@ -454,7 +594,7 @@ object StrokeRasterizer {
                         Color.green(baseColor),
                         Color.blue(baseColor),
                     )
-                    canvas.drawCircle(x, y, effectiveRadius, paint)
+                    drawOrientedOval(x, y, fp.majorRadiusPx, fp.minorRadiusPx, fp.rotationDegrees, paint)
                 }
             }
         }
@@ -464,7 +604,7 @@ object StrokeRasterizer {
             val width = if (stroke.vectorWidths.isNotEmpty()) stroke.vectorWidths[0] else {
                 stroke.style.sizePx * (1f - preset.pressureSizeInfluence + preset.pressureSizeInfluence * p)
             }
-            stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), stroke.style.opacity, sampleTiltAt(0))
+            stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), stroke.style.opacity, sampleTiltAt(0), sampleOrientationAt(0))
             return
         }
 
@@ -482,6 +622,8 @@ object StrokeRasterizer {
             val steps = max(1, (dist / stepPx).roundToInt())
             val tiltA = sampleTiltAt(i)
             val tiltB = sampleTiltAt(i + 1)
+            val orientA = sampleOrientationAt(i)
+            val orientB = sampleOrientationAt(i + 1)
 
             for (s in 0..steps) {
                 val t = s.toFloat() / steps.toFloat()
@@ -490,7 +632,14 @@ object StrokeRasterizer {
                 val w = wA + (wB - wA) * t
                 val p = pA + (pB - pA) * t
                 val alpha = stroke.style.opacity * (1f - preset.pressureOpacityInfluence + preset.pressureOpacityInfluence * p)
-                stamp(x, y, max(0.5f, w * 0.5f), alpha, tiltA + (tiltB - tiltA) * t)
+                stamp(
+                    x = x,
+                    y = y,
+                    radius = max(0.5f, w * 0.5f),
+                    alpha = alpha,
+                    tilt = tiltA + (tiltB - tiltA) * t,
+                    orientation = orientA + (orientB - orientA) * t,
+                )
             }
         }
     }
