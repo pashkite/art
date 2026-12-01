@@ -189,6 +189,33 @@ class CurriculumAndEvaluatorTest {
     }
 
     @Test
+    fun f02AuthoredExercises_objectiveTargetsScoreHigh_rubricOnesCarryOwnChecklist() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f02 = bundle.exercises.filter { it.lessonId.startsWith("F02-") }
+        assertThat(f02).hasSize(30)
+        val objective = f02.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
+        val rubric = f02.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }
+        assertThat(objective.size).isAtLeast(24)
+        for (ex in objective) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            // Observation exercises must show something to observe.
+            assertWithMessage("${ex.id} has no reference model").that(spec["reference"]?.jsonArray?.size ?: 0).isAtLeast(1)
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+            assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+        }
+        for (ex in rubric) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            val checklist = spec["checklistKo"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertThat(checklist.size).isAtLeast(3)
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList())
+            assertThat(res.score).isNull()
+            assertThat(res.detailsKo).isEqualTo(checklist)
+        }
+        f02.groupBy { it.lessonId }.values.forEach { pair -> assertThat(pair.map { it.guideSpecJson }.toSet()).hasSize(2) }
+    }
+
+    @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
             [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],

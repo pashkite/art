@@ -150,3 +150,140 @@ def demo_points(pts, t0=0, dt=28):
 
 def lerp_pts(a, b, n=12):
     return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+
+
+# ---------- observation helpers (F02+) ----------
+
+def transform(pts, dx=0.0, dy=0.0, s=1.0, ox=0.0, oy=0.0):
+    """Scale about (ox, oy) then translate."""
+    return [(ox + (x - ox) * s + dx, oy + (y - oy) * s + dy) for x, y in pts]
+
+
+def mirror_x(pts, axis_x):
+    return [(2 * axis_x - x, y) for x, y in pts]
+
+
+def reflect(pts, a, b):
+    """Reflect points across the line through a and b."""
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    n = math.hypot(dx, dy)
+    ux, uy = dx / n, dy / n
+    out = []
+    for x, y in pts:
+        px, py = x - ax, y - ay
+        d = px * ux + py * uy
+        fx, fy = ax + d * ux, ay + d * uy
+        out.append((2 * fx - x, 2 * fy - y))
+    return out
+
+
+def convex_hull(points):
+    pts = sorted(set((round(x, 3), round(y, 3)) for x, y in points))
+    if len(pts) <= 2:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def simplify(pts, tol):
+    """Ramer-Douglas-Peucker on an open polyline."""
+    if len(pts) < 3:
+        return list(pts)
+    a, b = pts[0], pts[-1]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(dx, dy) or 1e-9
+    best, idx = -1.0, 0
+    for i in range(1, len(pts) - 1):
+        d = abs(dy * pts[i][0] - dx * pts[i][1] + b[0] * a[1] - b[1] * a[0]) / n
+        if d > best:
+            best, idx = d, i
+    if best <= tol:
+        return [a, b]
+    return simplify(pts[: idx + 1], tol)[:-1] + simplify(pts[idx:], tol)
+
+
+def simplify_closed(pts, tol):
+    """RDP on a closed loop: split at the vertex farthest from the first one, simplify both halves."""
+    pts = list(pts)
+    if len(pts) < 4:
+        return pts
+    far = max(range(len(pts)), key=lambda i: (pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2)
+    a = simplify(pts[: far + 1], tol)
+    b = simplify(pts[far:] + [pts[0]], tol)
+    return a[:-1] + b[:-1]
+
+
+def visible_runs(pts, occluders, closed=True):
+    """Splits a sampled outline into the runs not inside any occluder.
+
+    occluders: callables (x, y) -> True when the point is hidden behind that shape.
+    """
+    seq = list(pts) + ([pts[0]] if closed else [])
+    runs, cur = [], []
+    for p in seq:
+        if any(o(*p) for o in occluders):
+            if len(cur) >= 2:
+                runs.append(cur)
+            cur = []
+        else:
+            cur.append(p)
+    if len(cur) >= 2:
+        runs.append(cur)
+    if closed and len(runs) >= 2 and runs[0][0] == seq[0] and runs[-1][-1] == seq[-1]:
+        runs[0] = runs[-1][:-1] + runs[0]
+        runs.pop()
+    return runs
+
+
+def in_circle(cx, cy, r):
+    return lambda x, y: (x - cx) ** 2 + (y - cy) ** 2 < (r - 0.5) ** 2
+
+
+def in_rect(x1, y1, x2, y2):
+    return lambda x, y: x1 + 0.5 < x < x2 - 0.5 and y1 + 0.5 < y < y2 - 0.5
+
+
+def rect_pts(x1, y1, x2, y2, per_side=12):
+    out = []
+    for a, b in (((x1, y1), (x2, y1)), ((x2, y1), (x2, y2)), ((x2, y2), (x1, y2)), ((x1, y2), (x1, y1))):
+        out += lerp_pts(a, b, per_side)[:-1]
+    return out
+
+
+def flat(poly):
+    return [_r(c) for p in poly for c in p]
+
+
+def segments_of(polys, closed_flags=None):
+    segs = []
+    for i, p in enumerate(polys):
+        closed = closed_flags[i] if closed_flags else False
+        segs += polygon_segments(p, closed=closed)
+    return segs
+
+
+def fit_into(pts_list, box, pad=0.0):
+    """Uniformly scales/translates a set of polylines into box=(x1,y1,x2,y2)."""
+    xs = [x for p in pts_list for x, _ in p]
+    ys = [y for p in pts_list for _, y in p]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    bw, bh = box[2] - box[0] - 2 * pad, box[3] - box[1] - 2 * pad
+    s = min(bw / w if w > 1e-9 else float('inf'), bh / h if h > 1e-9 else float('inf'))
+    if s == float('inf'):
+        s = 1.0
+    ox = box[0] + pad + (bw - w * s) / 2 - min(xs) * s
+    oy = box[1] + pad + (bh - h * s) / 2 - min(ys) * s
+    return [[(ox + x * s, oy + y * s) for x, y in p] for p in pts_list]

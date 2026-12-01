@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -34,6 +35,7 @@ import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StylusToolType
 
 private val GuideColor = Color(0xFF60A5FA)
+private val ReferenceColor = Color(0xFF94A3B8)
 private val InkColor = Color(0xFF1E293B)
 
 /**
@@ -49,6 +51,8 @@ fun PracticeCanvas(
     guide: GuideOverlay,
     onStrokeFinished: (List<RawStylusPoint>) -> Unit,
     modifier: Modifier = Modifier,
+    /** View-only horizontal flip to check proportions (F02-13). Drawing is paused while flipped. */
+    mirrored: Boolean = false,
 ) {
     var viewSizePx by remember { mutableIntStateOf(0) }
     val active = remember { mutableStateListOf<RawStylusPoint>() }
@@ -69,7 +73,7 @@ fun PracticeCanvas(
             .onSizeChanged { viewSizePx = it.width }
             .testTag("practice_canvas")
             .pointerInteropFilter { event ->
-                if (viewSizePx <= 0) return@pointerInteropFilter false
+                if (viewSizePx <= 0 || mirrored) return@pointerInteropFilter false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
@@ -120,9 +124,23 @@ fun PracticeCanvas(
             },
     ) {
         val k = size.width / PRACTICE_CANVAS_PX
-        drawGuide(guide, k)
-        strokes.forEach { drawRawStroke(it.rawPoints, k) }
-        if (active.size >= 2) drawRawStroke(active, k)
+        val drawing = strokes.isNotEmpty() || active.isNotEmpty()
+        withTransform({ if (mirrored) scale(-1f, 1f, pivot = center) }) {
+            if (!(guide.hideReferenceWhileDrawing && drawing)) drawReference(guide.reference, k)
+            drawGuide(guide, k)
+            strokes.forEach { drawRawStroke(it.rawPoints, k) }
+            if (active.size >= 2) drawRawStroke(active, k)
+        }
+    }
+}
+
+private fun DrawScope.drawReference(reference: List<List<com.pashkite.artium.core.model.Vec2>>, k: Float) {
+    for (poly in reference) {
+        val p = Path().apply {
+            moveTo(poly[0].x * k, poly[0].y * k)
+            for (i in 1 until poly.size) lineTo(poly[i].x * k, poly[i].y * k)
+        }
+        drawPath(p, ReferenceColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 

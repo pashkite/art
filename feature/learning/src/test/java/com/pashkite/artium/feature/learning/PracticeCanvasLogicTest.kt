@@ -96,6 +96,21 @@ class PracticeCanvasLogicTest {
         assertThat(PracticeGuideGeometry.build("not json", GuideLevel.FULL).isEmpty).isTrue()
     }
 
+    @Test
+    fun referenceModel_isShownAtEveryLevel_authoredKeyPointsWin_andMemoryFlagIsRead() {
+        val spec = """{"targetType":"LINE_SEGMENTS","segments":[{"x1":600,"y1":100,"x2":900,"y2":100},{"x1":900,"y1":100,"x2":900,"y2":400}],
+            "reference":[[100,100,400,100,400,400]],"keyPoints":[{"x":600,"y":100}],"hideReferenceWhileDrawing":true}"""
+        for (level in GuideLevel.entries) {
+            val o = PracticeGuideGeometry.build(spec, level)
+            assertThat(o.reference.single()).containsExactly(Vec2(100f, 100f), Vec2(400f, 100f), Vec2(400f, 400f)).inOrder()
+            assertThat(o.hideReferenceWhileDrawing).isTrue()
+        }
+        assertThat(PracticeGuideGeometry.build(spec, GuideLevel.KEY_POINTS).keyPoints).containsExactly(Vec2(600f, 100f))
+        assertThat(PracticeGuideGeometry.build(spec, GuideLevel.FULL).paths).hasSize(1)
+        assertThat(PracticeGuideGeometry.build(spec, GuideLevel.NONE).paths).isEmpty()
+        assertThat(PracticeGuideGeometry.build(spec, GuideLevel.NONE).keyPoints).isEmpty()
+    }
+
     // ---------------- view model practice flow ----------------
 
     private val lineExercise = Exercise(

@@ -53,13 +53,20 @@ object ObjectiveEvaluator {
                 "strokeCount" to strokes.size.toString(),
                 "message" to "관찰·창작 과제는 단일 점수 대신 자가 점검 루브릭을 사용합니다.",
             )
+            // Exercise-specific checklist when the content provides one (spec "checklistKo").
+            val checklist = runCatching {
+                ArtiumJson.parseToJsonElement(guideSpecJson).jsonObject["checklistKo"]?.jsonArray
+                    ?.map { it.jsonPrimitive.content }
+            }.getOrNull().orEmpty()
             return EvaluationResult(
                 score = null,
-                rubricSummaryKo = "이 과제는 객관적 단일 점수 대신 단계별 자가 점검 루브릭으로 평가합니다.",
-                detailsKo = listOf(
-                    "전체 큰 실루엣과 기준축이 먼저 잡혔는지 확인하세요.",
-                    "좌우 반전 보기로 비례 치우침을 점검해 보세요.",
-                ),
+                rubricSummaryKo = "이 과제는 객관적 단일 점수 대신 아래 항목으로 스스로 점검합니다.",
+                detailsKo = checklist.ifEmpty {
+                    listOf(
+                        "전체 큰 실루엣과 기준축이 먼저 잡혔는지 확인하세요.",
+                        "좌우 반전 보기로 비례 치우침을 점검해 보세요.",
+                    )
+                },
                 rubricJson = ArtiumJson.encodeToString(rubric),
                 algorithmVersion = ALGORITHM_VERSION,
             )

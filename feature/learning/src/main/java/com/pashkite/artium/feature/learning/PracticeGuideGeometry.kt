@@ -28,18 +28,39 @@ const val PRACTICE_CANVAS_PX = 1080
 data class GuideOverlay(
     val paths: List<List<Vec2>> = emptyList(),
     val keyPoints: List<Vec2> = emptyList(),
+    /** The model to observe (spec "reference"); shown at every guide level, never evaluated. */
+    val reference: List<List<Vec2>> = emptyList(),
+    /** Memory exercises: the model disappears as soon as the learner starts drawing. */
+    val hideReferenceWhileDrawing: Boolean = false,
 ) {
+    /** True when there is no target guide to show (the reference model is separate). */
     val isEmpty: Boolean get() = paths.isEmpty() && keyPoints.isEmpty()
 }
 
 object PracticeGuideGeometry {
 
     fun build(guideSpecJson: String, level: GuideLevel): GuideOverlay {
-        if (level == GuideLevel.NONE) return GuideOverlay()
         val spec = runCatching { ArtiumJson.parseToJsonElement(guideSpecJson).jsonObject }.getOrNull()
             ?: return GuideOverlay()
+        // Reference polylines are flat [x0, y0, x1, y1, …] arrays in exercise space.
+        val reference = runCatching {
+            spec["reference"]?.jsonArray?.map { poly ->
+                poly.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).filter { it.size == 2 }.map { Vec2(it[0], it[1]) }
+            }
+        }.getOrNull().orEmpty().filter { it.size >= 2 }
+        val hide = spec["hideReferenceWhileDrawing"]?.jsonPrimitive?.content == "true"
+        val base = GuideOverlay(reference = reference, hideReferenceWhileDrawing = hide)
+        if (level == GuideLevel.NONE) return base
+
         val full = runCatching { fullOverlay(spec) }.getOrDefault(GuideOverlay())
-        return if (level == GuideLevel.FULL) full else GuideOverlay(keyPoints = full.keyPoints)
+        // Authored key points (spec "keyPoints") replace the automatic ones, e.g. only the two anchors.
+        val authoredKeys = runCatching { spec["keyPoints"]?.jsonArray?.let { points(it) } }.getOrNull()
+        val keys = authoredKeys ?: full.keyPoints
+        return if (level == GuideLevel.FULL) {
+            base.copy(paths = full.paths, keyPoints = keys)
+        } else {
+            base.copy(keyPoints = keys)
+        }
     }
 
     private fun num(o: JsonObject, key: String, default: Float = 0f): Float =

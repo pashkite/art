@@ -473,6 +473,7 @@ private fun ExercisePracticeView(
         val guide = remember(ex.id, ui.activeGuideLevel) {
             PracticeGuideGeometry.build(ex.guideSpecJson, ui.activeGuideLevel)
         }
+        var mirrored by remember(ex.id) { mutableStateOf(false) }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -483,10 +484,17 @@ private fun ExercisePracticeView(
                 strokes = ui.practiceStrokes,
                 guide = guide,
                 onStrokeFinished = viewModel::addPracticeStroke,
+                mirrored = mirrored,
             )
         }
-        if (guide.isEmpty && ui.activeGuideLevel != GuideLevel.NONE) {
-            Text("이 과제는 기하 목표가 없는 자가 점검 과제라 가이드 선이 표시되지 않습니다.", style = MaterialTheme.typography.labelSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = mirrored, onClick = { mirrored = !mirrored }, label = { Text("좌우 반전 보기") })
+            when {
+                mirrored -> Text("보기 전용: 반전 중에는 그릴 수 없습니다.", style = MaterialTheme.typography.labelSmall)
+                guide.hideReferenceWhileDrawing -> Text("기억 과제: 그리기 시작하면 모델이 사라집니다.", style = MaterialTheme.typography.labelSmall)
+                guide.isEmpty && guide.reference.isEmpty() && ui.activeGuideLevel != GuideLevel.NONE ->
+                    Text("기하 목표가 없는 자가 점검 과제라 가이드 선이 표시되지 않습니다.", style = MaterialTheme.typography.labelSmall)
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

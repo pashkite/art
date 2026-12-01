@@ -311,7 +311,7 @@ def build_diagrams_for_lesson(lesson_id: str, track_id: str, title: str, order: 
 # ---------------------------------------------------------------------------
 # Authored content (replaces the generic template per track, see docs/KNOWN_ISSUES G01)
 # ---------------------------------------------------------------------------
-AUTHORED_TRACKS = ("F01",)
+AUTHORED_TRACKS = ("F01", "F02")
 
 
 def load_authored() -> dict:
@@ -364,6 +364,19 @@ def demo_from_spec(lesson_id: str, spec: dict, labels: list) -> dict:
         strokes.append({"labelKo": label, "points": geo.demo_points(pts, t0)})
         t0 += len(pts) * 28 + 300
     return {"assetId": f"{lesson_id}-demo", "lessonId": lesson_id, "canvasSize": 1080, "strokes": strokes}
+
+
+def authored_exercise(a: dict, kind: str, default_policy: str):
+    """Returns (spec, policy, guide level) for an authored G/I exercise."""
+    ex = a[kind]
+    spec = dict(ex["spec"])
+    if "keyPoints" in ex:
+        spec["keyPoints"] = [{"x": round(x, 1), "y": round(y, 1)} for x, y in ex["keyPoints"]]
+    policy = ex.get("policy", default_policy)
+    guide = ex.get("guide", "FULL" if kind == "G" else "NONE")
+    if policy == "RUBRIC_ONLY" and not spec.get("checklistKo"):
+        raise ValueError("rubric exercise needs an exercise-specific checklistKo")
+    return spec, policy, guide
 
 
 def authored_diagrams(lesson_id: str, a: dict) -> list:
@@ -470,35 +483,41 @@ def main():
 
             # Guided exercise (G)
             g_id = f"{lesson_id}-G"
-            g_spec = a["G"]["spec"] if a else build_guide_spec(tid, lesson_id, order_idx, "G")
+            if a:
+                g_spec, g_policy, g_guide = authored_exercise(a, "G", eval_policy)
+            else:
+                g_spec, g_policy, g_guide = build_guide_spec(tid, lesson_id, order_idx, "G"), eval_policy, "FULL"
             exercises.append({
                 "id": g_id,
                 "lessonId": lesson_id,
                 "kind": "GUIDED",
                 "title": f"{title} — 가이드 원리 실습",
                 "instructions": a["G"]["instructions"] if a else f"[{title}] {g_prefix} 핵심 구조를 완성하며 {g_goal}하세요. (추천 가이드: 전체 보조선)",
-                "defaultGuideLevel": "FULL",
+                "defaultGuideLevel": g_guide,
                 "guideSpecJson": json.dumps(g_spec, ensure_ascii=False),
                 "referenceAssetIds": step_ids + mistake_ids,
                 "demoStrokeAssetId": demo_id,
-                "evaluationPolicy": eval_policy,
+                "evaluationPolicy": g_policy,
                 "targetSkillIds": [lesson_skill_id],
             })
 
             # Independent application exercise (I) — distinct conditions from G!
             i_id = f"{lesson_id}-I"
-            i_spec = a["I"]["spec"] if a else build_guide_spec(tid, lesson_id, order_idx, "I")
+            if a:
+                i_spec, i_policy, i_guide = authored_exercise(a, "I", eval_policy)
+            else:
+                i_spec, i_policy, i_guide = build_guide_spec(tid, lesson_id, order_idx, "I"), eval_policy, "NONE"
             exercises.append({
                 "id": i_id,
                 "lessonId": lesson_id,
                 "kind": "INDEPENDENT",
                 "title": f"{title} — 조건 변형 독립 응용",
                 "instructions": a["I"]["instructions"] if a else f"[{title} 독립 응용] {i_desc} 점검 기준: {i_criteria}.",
-                "defaultGuideLevel": "NONE",
+                "defaultGuideLevel": i_guide,
                 "guideSpecJson": json.dumps(i_spec, ensure_ascii=False),
                 "referenceAssetIds": mistake_ids,
                 "demoStrokeAssetId": demo_id,
-                "evaluationPolicy": eval_policy,
+                "evaluationPolicy": i_policy,
                 "targetSkillIds": [lesson_skill_id, track_skill_id],
             })
 
