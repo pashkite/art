@@ -87,7 +87,7 @@ def _diagram_signature(diagram: dict) -> tuple:
     for p in diagram.get("primitives", []):
         items = []
         for k, v in p.items():
-            if k == "color" or isinstance(v, dict):
+            if k in ("color", "fill") or isinstance(v, dict):
                 continue
             items.append((k, tuple(_round(x) for x in v) if isinstance(v, list) else _round(v)))
         prims.append(tuple(sorted(items)))

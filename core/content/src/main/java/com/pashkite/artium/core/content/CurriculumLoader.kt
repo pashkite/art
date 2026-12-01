@@ -21,6 +21,9 @@ data class DemoPoint(
 data class DemoStroke(
     val labelKo: String,
     val points: List<DemoPoint>,
+    /** Colour demos: paint colour (#RRGGBB) and brush width in demo canvas px; null = default demo ink. */
+    val color: String? = null,
+    val widthPx: Float? = null,
 )
 
 @Serializable
@@ -44,6 +47,8 @@ data class DiagramPrimitive(
     /** Stroke width in diagram units (800 x 640 space). */
     val width: Float = 3f,
     val dashed: Boolean = false,
+    /** Optional fill colour (#RRGGBB) for RECT, OVAL and closed POLYLINE, painted under the outline. */
+    val fill: String? = null,
 )
 
 @Serializable

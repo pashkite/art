@@ -296,6 +296,70 @@ class CurriculumAndEvaluatorTest {
         }
     }
 
+    /** Paints every colour region with [colorOf] using clipped horizontal marker passes, like a learner. */
+    private fun paintRegions(spec: JsonObject, colorOf: (JsonObject) -> Long): List<StrokeRecord> {
+        val brush = spec["brushPx"]?.jsonPrimitive?.double?.toFloat() ?: 40f
+        val out = mutableListOf<StrokeRecord>()
+        spec["regions"]!!.jsonArray.forEachIndexed { ri, el ->
+            val r = el.jsonObject
+            val poly = r["polygon"]!!.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).map { it[0] to it[1] }
+            val argb = colorOf(r)
+            var y = poly.minOf { it.second } + brush / 2
+            while (y <= poly.maxOf { it.second } - brush / 2 + 1) {
+                var x = poly.minOf { it.first }
+                var runStart: Float? = null
+                while (x <= poly.maxOf { it.first } + 4f) {
+                    val inside = ColorRegionEvaluator.inside(poly, x, y)
+                    if (inside && runStart == null) runStart = x
+                    if (!inside && runStart != null) {
+                        val pts = lerp(Vec2(runStart, y), Vec2(x - 4f, y), 8)
+                        out += strokeOf("r$ri-${out.size}", pts).let { s ->
+                            s.copy(style = s.style.copy(brushType = BrushType.MARKER, colorArgb = argb, sizePx = brush))
+                        }
+                        runStart = null
+                    }
+                    x += 4f
+                }
+                y += brush * 0.8f
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun f06AuthoredColorExercises_exampleAnswersScoreHigh_andOneColorForAllScoresLow() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f06 = bundle.exercises.filter { it.lessonId.startsWith("F06-") }
+        assertThat(f06).hasSize(30)
+        val color = f06.filter { ArtiumJson.parseToJsonElement(it.guideSpecJson).jsonObject["targetType"]!!.jsonPrimitive.content == "COLOR_REGIONS" }
+        assertThat(color.size).isAtLeast(29)
+        for (ex in color) {
+            assertThat(ex.evaluationPolicy).isEqualTo(EvaluationPolicy.OBJECTIVE)
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            val regions = spec["regions"]!!.jsonArray.map { it.jsonObject }
+            // Every region and its example answer stay on the 1080 canvas.
+            regions.flatMap { r -> r["polygon"]!!.jsonArray.map { it.jsonPrimitive.double } }.forEach {
+                assertWithMessage(ex.id).that(it).isIn(com.google.common.collect.Range.closed(0.0, 1080.0))
+            }
+            val good = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson,
+                paintRegions(spec) { ColorScience.parseHex(it["example"]!!.jsonPrimitive.content) })
+            assertWithMessage("${ex.id}: ${good.detailsKo}").that(good.score).isAtLeast(90)
+            // Painting the whole picture with a single colour ignores every colour relation taught.
+            val first = ColorScience.parseHex(regions.first()["example"]!!.jsonPrimitive.content)
+            val flat = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, paintRegions(spec) { first })
+            assertWithMessage("${ex.id} one colour: ${flat.detailsKo}").that(flat.score!!).isLessThan(good.score!! - 15)
+            // With free colour off, the example answers are pickable from the palette.
+            if (spec["freeColor"]?.jsonPrimitive?.content == "false") {
+                val palette = spec["palette"]!!.jsonArray.map { it.jsonPrimitive.content.uppercase() }
+                regions.forEach { r -> assertThat(palette).contains(r["example"]!!.jsonPrimitive.content.uppercase()) }
+            }
+        }
+        f06.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+            assertThat(ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList()).detailsKo.size).isAtLeast(4)
+        }
+    }
+
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[

@@ -358,7 +358,10 @@ private fun StrokeDemoPlayerCard(demo: DemoStrokeSequence) {
                                 lineTo(stroke.points[i].x * sx, stroke.points[i].y * sy)
                             }
                         }
-                        drawPath(path, color = Color(0xFF4F46E5), style = Stroke(width = 4f))
+                        val demoColor = stroke.color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                            ?: Color(0xFF4F46E5)
+                        val demoWidth = stroke.widthPx?.let { it * minOf(sx, sy) } ?: 4f
+                        drawPath(path, color = demoColor, style = Stroke(width = demoWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                     budget -= takeCount
                 }
@@ -392,6 +395,27 @@ private fun VectorDiagramCard(diagram: DiagramSpec) {
                     val w = (p.width * k * 1.6f).coerceAtLeast(1.5f)
                     val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
                     val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
+                    val fill = p.fill?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                    if (fill != null) {
+                        when (p.shape) {
+                            "RECT" -> drawRect(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
+                            "OVAL" -> drawOval(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
+                            "POLYLINE" -> if (p.points.size >= 6) {
+                                drawPath(
+                                    Path().apply {
+                                        val s0 = pt(p.points[0], p.points[1])
+                                        moveTo(s0.x, s0.y)
+                                        var i = 2
+                                        while (i + 1 < p.points.size) {
+                                            val q = pt(p.points[i], p.points[i + 1]); lineTo(q.x, q.y); i += 2
+                                        }
+                                        close()
+                                    },
+                                    fill,
+                                )
+                            }
+                        }
+                    }
                     when (p.shape) {
                         "LINE" -> drawLine(c, pt(p.x1, p.y1), pt(p.x2, p.y2), strokeWidth = w, cap = StrokeCap.Round, pathEffect = effect)
                         "ARROW" -> {
@@ -485,7 +509,12 @@ private fun ExercisePracticeView(
                 guide = guide,
                 onStrokeFinished = viewModel::addPracticeStroke,
                 mirrored = mirrored,
+                activeColorArgb = ui.practiceColorArgb,
+                activeSizePx = ui.practiceColorSpec?.brushPx ?: PracticeStrokeFactory.PENCIL_PX,
             )
+        }
+        ui.practiceColorSpec?.let { colorSpec ->
+            PracticeColorBar(spec = colorSpec, selectedArgb = ui.practiceColorArgb, onSelect = viewModel::setPracticeColor)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = mirrored, onClick = { mirrored = !mirrored }, label = { Text("좌우 반전 보기") })

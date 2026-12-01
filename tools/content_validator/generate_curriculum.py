@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import color_eval  # noqa: E402
 import curriculum_geometry as geo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -311,7 +312,7 @@ def build_diagrams_for_lesson(lesson_id: str, track_id: str, title: str, order: 
 # ---------------------------------------------------------------------------
 # Authored content (replaces the generic template per track, see docs/KNOWN_ISSUES G01)
 # ---------------------------------------------------------------------------
-AUTHORED_TRACKS = ("F01", "F02", "F03", "F04", "F05")
+AUTHORED_TRACKS = ("F01", "F02", "F03", "F04", "F05", "F06")
 
 
 def load_authored() -> dict:
@@ -352,6 +353,16 @@ def demo_from_spec(lesson_id: str, spec: dict, labels: list) -> dict:
         paths.append(geo.ellipse_pts(spec["cx"], spec["cy"], spec["rx"], spec["ry"], spec.get("rotationDeg", 0), 52, -90, 375))
     elif t == "PRESSURE_RAMP":
         paths.append(geo.lerp_pts((spec["start"]["x"], spec["start"]["y"]), (spec["end"]["x"], spec["end"]["y"]), 20))
+    elif t == "COLOR_REGIONS":
+        # Paints each region with its example colour, the way a learner fills it with the practice marker.
+        brush = spec.get("brushPx", 40)
+        colour_paths, region_labels = [], []
+        for r in spec["regions"]:
+            poly = list(zip(r["polygon"][0::2], r["polygon"][1::2]))
+            colour_paths += [(path, r["example"], brush) for path in color_eval.zigzag_fill(poly, brush)]
+            region_labels += [f"{r['labelKo']} 칠하기"] * len(color_eval.zigzag_fill(poly, brush))
+        paths = [p for p, _, _ in colour_paths]
+        labels = region_labels  # one label per stroke, named after the region it paints
     else:
         raise ValueError(f"{lesson_id}: no demo tracer for {t}")
 
@@ -360,8 +371,11 @@ def demo_from_spec(lesson_id: str, spec: dict, labels: list) -> dict:
     if len(labels) != len(paths):
         raise ValueError(f"{lesson_id}: {len(paths)} demo strokes but {len(labels)} labels")
     strokes, t0 = [], 0
-    for label, pts in zip(labels, paths):
-        strokes.append({"labelKo": label, "points": geo.demo_points(pts, t0)})
+    for i, (label, pts) in enumerate(zip(labels, paths)):
+        stroke = {"labelKo": label, "points": geo.demo_points(pts, t0)}
+        if t == "COLOR_REGIONS":
+            stroke["color"], stroke["widthPx"] = colour_paths[i][1], colour_paths[i][2]
+        strokes.append(stroke)
         t0 += len(pts) * 28 + 300
     return {"assetId": f"{lesson_id}-demo", "lessonId": lesson_id, "canvasSize": 1080, "strokes": strokes}
 
@@ -376,7 +390,39 @@ def authored_exercise(a: dict, kind: str, default_policy: str):
     guide = ex.get("guide", "FULL" if kind == "G" else "NONE")
     if policy == "RUBRIC_ONLY" and not spec.get("checklistKo"):
         raise ValueError("rubric exercise needs an exercise-specific checklistKo")
+    if spec.get("targetType") == "COLOR_REGIONS":
+        check_color_spec(spec)
     return spec, policy, guide
+
+
+def check_color_spec(spec: dict):
+    """A colour exercise must be satisfiable: painting every region with its example answer scores >= 95,
+    and with free colour off, every example must be in the palette the learner can pick from."""
+    brush = spec.get("brushPx", 40)
+    strokes = []
+    for r in spec["regions"]:
+        if "example" not in r:
+            raise ValueError(f"colour region {r['id']} needs an example answer colour")
+        poly = list(zip(r["polygon"][0::2], r["polygon"][1::2]))
+        strokes += [{"points": path, "size": brush, "hex": r["example"]} for path in color_eval.zigzag_fill(poly, brush)]
+        if not spec.get("freeColor", not spec.get("palette")) and r["example"].upper() not in [c.upper() for c in spec["palette"]]:
+            raise ValueError(f"colour region {r['id']}: example {r['example']} is not in the palette")
+    # Regions must not overlap: a sample inside two regions would be scored for both, so painting one
+    # region correctly could spoil the other (e.g. a mountain range painted over the one behind it).
+    polys = {r["id"]: list(zip(r["polygon"][0::2], r["polygon"][1::2])) for r in spec["regions"]}
+    for rid, pa in polys.items():
+        xs, ys = [p[0] for p in pa], [p[1] for p in pa]
+        inside = shared = 0
+        for x in range(int(min(xs)), int(max(xs)), 12):
+            for y in range(int(min(ys)), int(max(ys)), 12):
+                if color_eval.inside(pa, x, y):
+                    inside += 1
+                    shared += any(color_eval.inside(pb, x, y) for other, pb in polys.items() if other != rid)
+        if inside and shared / inside > 0.01:
+            raise ValueError(f"colour region {rid} overlaps another region ({shared / inside:.0%})")
+    score, details = color_eval.evaluate(spec, strokes)
+    if score < 95:
+        raise ValueError(f"colour exercise answer scores only {score}: {details}")
 
 
 def authored_diagrams(lesson_id: str, a: dict) -> list:
