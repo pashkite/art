@@ -48,6 +48,64 @@ class Camera:
     def facing(self, normal):
         return self.rot(normal)[2] > 1e-9
 
+    def facing_at(self, normal, point):
+        return self.facing(normal)
+
+    def nearness(self, p):
+        return self.depth(p)
+
+
+class PerspectiveCamera:
+    """Pinhole camera at `eye`, turned by yaw (about Y) and tilted by pitch (up > 0).
+
+    Screen y grows downward. With pitch 0 the horizon (eye level) is the line y = cy.
+    """
+
+    def __init__(self, eye=(0.0, 1.6, -6.0), yaw=0.0, pitch=0.0, focal=900.0, cx=540.0, cy=540.0):
+        self.eye = eye
+        y, p = math.radians(yaw), math.radians(pitch)
+        fwd = (math.sin(y), 0.0, math.cos(y))
+        up = (0.0, 1.0, 0.0)
+        self.right = (math.cos(y), 0.0, -math.sin(y))
+        self.fwd = tuple(fwd[i] * math.cos(p) + up[i] * math.sin(p) for i in range(3))
+        self.up = tuple(up[i] * math.cos(p) - fwd[i] * math.sin(p) for i in range(3))
+        self.focal, self.cx, self.cy = focal, cx, cy
+
+    def rot(self, v):
+        return (sum(v[i] * self.right[i] for i in range(3)), sum(v[i] * self.up[i] for i in range(3)),
+                sum(v[i] * self.fwd[i] for i in range(3)))
+
+    def project(self, p):
+        x, y, z = self.rot(_sub(p, self.eye))
+        z = max(z, 1e-3)
+        return (self.cx + self.focal * x / z, self.cy - self.focal * y / z)
+
+    def depth(self, p):
+        return self.rot(_sub(p, self.eye))[2]
+
+    def nearness(self, p):
+        return -self.depth(p)
+
+    def facing_at(self, normal, point):
+        to_eye = _sub(self.eye, point)
+        return sum(normal[i] * to_eye[i] for i in range(3)) > 1e-9
+
+    def facing(self, normal):  # direction-only fallback (not exact under perspective)
+        return self.rot(normal)[2] < -1e-9
+
+    def vanishing_point(self, direction):
+        x, y, z = self.rot(direction)
+        if abs(z) < 1e-9:
+            return None
+        if z < 0:
+            x, y, z = -x, -y, -z
+        return (self.cx + self.focal * x / z, self.cy - self.focal * y / z)
+
+    def horizon_y(self):
+        """Screen y of the horizon at the screen centre column (exact for pitch-only tilt)."""
+        vp = self.vanishing_point(self.fwd[0:1] + (0.0,) + self.fwd[2:3]) if abs(self.fwd[1]) < 0.999 else None
+        return vp[1] if vp else self.cy
+
 
 class Solid:
     def __init__(self, verts, faces, smooth=False, smooth_edges=None):
@@ -102,6 +160,12 @@ def box(w=1.0, h=1.0, d=1.0):
 
 def prism(polygon_xz, h=1.0, smooth_sides=False):
     """Extrudes a CCW (seen from +Y) polygon in the XZ plane from y=-h/2 to y=+h/2."""
+    # Side faces get outward normals from the winding (works for concave outlines such as stairs);
+    # that needs a negative shoelace area in (x, z).
+    area = sum(polygon_xz[i][0] * polygon_xz[(i + 1) % len(polygon_xz)][1] - polygon_xz[(i + 1) % len(polygon_xz)][0] * polygon_xz[i][1]
+               for i in range(len(polygon_xz)))
+    if area > 0:
+        polygon_xz = list(reversed(polygon_xz))
     n = len(polygon_xz)
     bottom = [(x, -h / 2, z) for x, z in polygon_xz]
     top = [(x, h / 2, z) for x, z in polygon_xz]
@@ -119,12 +183,6 @@ def prism(polygon_xz, h=1.0, smooth_sides=False):
         s.faces[1] = s.faces[1][::-1]
     if s.normal(s.faces[0])[1] > 0:
         s.faces[0] = s.faces[0][::-1]
-    for k in range(2, len(s.faces)):
-        c = s.center()
-        f = s.faces[k]
-        mid = tuple(sum(s.verts[i][a] for i in f) / len(f) for a in range(3))
-        if sum(s.normal(f)[a] * (mid[a] - c[a]) for a in range(3)) < 0:
-            s.faces[k] = f[::-1]
     return s
 
 
@@ -201,9 +259,13 @@ def _is_smooth(s, key):
     return s.smooth_all or key in s.smooth_edges
 
 
+def _face_centroid(solid, f):
+    return tuple(sum(solid.verts[i][a] for i in f) / len(f) for a in range(3))
+
+
 def drawn_edges(solid, cam, hidden=False):
     """Visible drawn edges (or, with hidden=True, the hidden feature edges) as 2D segments."""
-    facing = [cam.facing(solid.normal(f)) for f in solid.faces]
+    facing = [cam.facing_at(solid.normal(f), _face_centroid(solid, f)) for f in solid.faces]
     segs = []
     for (a, b), fs in solid.edges().items():
         fr = [facing[f] for f in fs]
@@ -280,7 +342,7 @@ def _densify(line, step=6.0):
 
 def scene_lines(solids, cam):
     """Visible lines of several separate solids, nearer solids hiding farther ones."""
-    order = sorted(solids, key=lambda s: cam.depth(s.center()), reverse=True)  # nearest first
+    order = sorted(solids, key=lambda s: cam.nearness(s.center()), reverse=True)  # nearest first
     lines = []
     for i, s in enumerate(order):
         occluders = [_in_poly(outline(o, cam)) for o in order[:i]]
@@ -299,8 +361,8 @@ def contour(points3d, normals3d, cam, occluders=()):
     """Visible runs of a 3D curve on a surface (point visible when its surface normal faces the viewer)."""
     pts2 = [cam.project(p) for p in points3d]
     runs, cur = [], []
-    for p2, n in zip(pts2, normals3d):
-        if cam.facing(n) and not any(o(*p2) for o in occluders):
+    for p3, p2, n in zip(points3d, pts2, normals3d):
+        if cam.facing_at(n, p3) and not any(o(*p2) for o in occluders):
             cur.append(p2)
         else:
             if len(cur) >= 2:

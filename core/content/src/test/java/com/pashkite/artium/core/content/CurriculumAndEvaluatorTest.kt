@@ -236,6 +236,33 @@ class CurriculumAndEvaluatorTest {
     }
 
     @Test
+    fun f04AuthoredExercises_perspectiveTargetsScoreHighWhenTraced_andStayOnCanvas() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f04 = bundle.exercises.filter { it.lessonId.startsWith("F04-") }
+        assertThat(f04).hasSize(30)
+        val objective = f04.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
+        assertThat(objective.size).isAtLeast(29)
+        for (ex in objective) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            // Every target must be drawable on the 1080 x 1080 practice canvas.
+            spec["segments"]!!.jsonArray.forEach { seg ->
+                val o = seg.jsonObject
+                for (k in listOf("x1", "y1", "x2", "y2")) {
+                    assertWithMessage("${ex.id} $k").that(num(o, k)).isIn(com.google.common.collect.Range.closed(-5f, 1085f))
+                }
+            }
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+            assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+        }
+        f04.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList())
+            assertThat(res.score).isNull()
+            assertThat(res.detailsKo.size).isAtLeast(4)
+        }
+    }
+
+    @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
             [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],
