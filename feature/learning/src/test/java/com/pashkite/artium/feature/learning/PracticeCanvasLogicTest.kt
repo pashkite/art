@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pashkite.artium.core.content.CurriculumLoader
+import com.pashkite.artium.core.content.DiagnosisSkill
+import com.pashkite.artium.core.content.FindingStatus
+import com.pashkite.artium.core.content.SelfRating
 import com.pashkite.artium.core.model.Attempt
 import com.pashkite.artium.core.model.EvaluationPolicy
 import com.pashkite.artium.core.model.Exercise
@@ -179,6 +182,55 @@ class PracticeCanvasLogicTest {
         // A single-point "stroke" (tap) is ignored rather than stored.
         vm.addPracticeStroke(line(500f).take(1))
         assertThat(vm.uiState.value.practiceStrokes).isEmpty()
+    }
+
+
+    // ---------------- diagnosis (G06) ----------------
+
+    @Test
+    fun diagnosis_measuresRealStrokes_skipsStayUnmeasured_selfRatingNeedsDrawing() = runTest(dispatcher) {
+        val repo = FakeCurriculumRepository()
+        val vm = newVm(repo)
+        advanceUntilIdle()
+        vm.openDiagnosis()
+
+        // Task 1 (horizontal line 200..880 at y=320): draw it accurately.
+        assertThat(vm.uiState.value.diagnosis.currentTask?.id).isEqualTo("DX-LINE-1")
+        vm.submitDiagnosisTask() // nothing drawn yet
+        assertThat(vm.uiState.value.diagnosis.taskIndex).isEqualTo(0)
+        assertThat(vm.uiState.value.diagnosis.noticeKo).contains("건너뛰기")
+        vm.addDiagnosisStroke((0..34).map { i -> RawStylusPoint(200f + i * 20f, 320f, i * 10L, 0.6f, 0f, 0f, StylusToolType.STYLUS) })
+        vm.submitDiagnosisTask()
+        val lineScore = vm.uiState.value.diagnosis.results["DX-LINE-1"]?.objectiveScore
+        assertThat(lineScore).isAtLeast(90)
+        assertThat(vm.uiState.value.diagnosis.strokes).isEmpty() // canvas cleared for the next task
+
+        // Skip the rest of the objective tasks.
+        repeat(6) { vm.skipDiagnosisTask() }
+        assertThat(vm.uiState.value.diagnosis.currentTask?.id).isEqualTo("DX-VALUE-1")
+
+        // Self rating is refused until something is drawn.
+        vm.rateDiagnosisTask(SelfRating.PARTLY)
+        assertThat(vm.uiState.value.diagnosis.currentTask?.id).isEqualTo("DX-VALUE-1")
+        vm.addDiagnosisStroke(line(500f))
+        vm.rateDiagnosisTask(SelfRating.PARTLY)
+        assertThat(vm.uiState.value.diagnosis.results["DX-VALUE-1"]?.selfRating).isEqualTo(SelfRating.PARTLY)
+
+        vm.skipRemainingDiagnosis()
+        assertThat(vm.uiState.value.diagnosis.allTasksDone).isTrue()
+        vm.finishDiagnosis(confidence = 3, goalTrack = "A01")
+        advanceUntilIdle()
+
+        val report = vm.uiState.value.diagnosisReport!!
+        val line = report.findings.single { it.skill == DiagnosisSkill.LINE }
+        assertThat(line.status).isEqualTo(FindingStatus.MEASURED)
+        assertThat(line.meanScore).isEqualTo(lineScore)
+        assertThat(line.measuredTasks).isEqualTo(1)
+        assertThat(report.findings.single { it.skill == DiagnosisSkill.CIRCLE }.status).isEqualTo(FindingStatus.UNMEASURED)
+        assertThat(report.findings.single { it.skill == DiagnosisSkill.GESTURE }.status).isEqualTo(FindingStatus.UNMEASURED)
+        assertThat(report.recommendedTrackIds).contains("A01")
+        // The diagnosis never writes practice attempts or mastery.
+        assertThat(repo.attempts).isEmpty()
     }
 
     private class FakeSettingsRepository : SettingsRepository {

@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,7 +59,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pashkite.artium.core.content.DemoStrokeSequence
+import com.pashkite.artium.core.content.DiagnosisMode
 import com.pashkite.artium.core.content.DiagramSpec
+import com.pashkite.artium.core.content.FindingStatus
+import com.pashkite.artium.core.content.SelfRating
 import com.pashkite.artium.core.model.GuideLevel
 import com.pashkite.artium.core.model.Lesson
 import kotlinx.coroutines.delay
@@ -526,42 +530,111 @@ private fun DiagnosisView(
     viewModel: LearningViewModel,
     modifier: Modifier = Modifier,
 ) {
-    var confidence by remember { mutableIntStateOf(3) }
-    var goalTrack by remember { mutableStateOf("A01") }
+    val d = ui.diagnosis
+    val task = d.currentTask
 
     Column(
         modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = viewModel::navigateBackToMap) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
             }
-            Text("선택형 수준 진단 (잠금 없음)", style = MaterialTheme.typography.titleLarge)
-        }
-        Text("목표 분야와 현재 자신감을 선택하면 추천 시작 트랙을 안내합니다. 모든 300개 단원은 잠금 없이 열려 있습니다.")
-
-        Text("현재 드로잉 자신감 (1~5): $confidence")
-        Slider(value = confidence.toFloat(), onValueChange = { confidence = it.toInt() }, valueRange = 1f..5f, steps = 3)
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf("F01", "H01", "S03", "A01", "A02", "A03", "A04", "A05")) { t ->
-                FilterChip(selected = goalTrack == t, onClick = { goalTrack = t }, label = { Text(t) })
+            Text("선택형 수준 진단", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (task != null) {
+                TextButton(onClick = viewModel::skipRemainingDiagnosis) { Text("전체 건너뛰기") }
             }
         }
+        d.lastFeedbackKo?.let { Text("방금 과제 — $it", style = MaterialTheme.typography.bodySmall) }
 
-        Button(onClick = { viewModel.runDiagnosis(confidence, goalTrack) }) {
-            Text("추천 경로 확인")
-        }
-
-        ui.diagnosisResult?.let { rec ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("추천 트랙: ${rec.recommendedTrackIds.joinToString(", ")}", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(rec.rationaleKo, style = MaterialTheme.typography.bodySmall)
+        if (task != null) {
+            Text(
+                "과제 ${d.taskIndex + 1}/${d.tasks.size} · ${task.skill.labelKo}" +
+                    if (task.mode == DiagnosisMode.OBJECTIVE) " · 자동 측정" else " · 자가 점검",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(task.instructionKo, style = MaterialTheme.typography.bodyMedium)
+            val guide = remember(task.id) {
+                // Objective tasks show only key points (where to start/end), never the full answer path.
+                PracticeGuideGeometry.build(task.guideSpecJson, GuideLevel.KEY_POINTS)
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PracticeCanvas(strokes = d.strokes, guide = guide, onStrokeFinished = viewModel::addDiagnosisStroke)
+            }
+            if (task.mode == DiagnosisMode.SELF_RATED) {
+                task.selfCheckKo.forEach { Text("□ $it", style = MaterialTheme.typography.bodySmall) }
+            }
+            d.noticeKo?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = viewModel::undoDiagnosisStroke, enabled = d.strokes.isNotEmpty()) { Text("되돌리기") }
+                OutlinedButton(onClick = viewModel::clearDiagnosisStrokes, enabled = d.strokes.isNotEmpty()) { Text("지우기") }
+                TextButton(onClick = viewModel::skipDiagnosisTask) { Text("건너뛰기") }
+                if (task.mode == DiagnosisMode.OBJECTIVE) {
+                    Button(onClick = viewModel::submitDiagnosisTask, modifier = Modifier.testTag("diagnosis_submit")) { Text("측정") }
                 }
             }
+            if (task.mode == DiagnosisMode.SELF_RATED) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SelfRating.entries.forEach { r ->
+                        OutlinedButton(onClick = { viewModel.rateDiagnosisTask(r) }) { Text(r.labelKo, style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        } else {
+            DiagnosisSummary(ui = ui, viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun DiagnosisSummary(ui: LearningUiState, viewModel: LearningViewModel) {
+    var confidence by remember { mutableIntStateOf(3) }
+    var goalTrack by remember { mutableStateOf("") }
+    val report = ui.diagnosisReport
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (report == null) {
+            item {
+                Text("마지막으로 두 가지만 알려주세요. 둘 다 추천 경로에만 쓰이며 점수가 아닙니다.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Text("현재 드로잉 자신감 (1~5): $confidence")
+                Slider(value = confidence.toFloat(), onValueChange = { confidence = it.toInt() }, valueRange = 1f..5f, steps = 3)
+                Text("관심 분야 트랙 (선택)")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("H01", "S02", "S03", "A01", "A02", "A03", "A04", "A05")) { t ->
+                        FilterChip(selected = goalTrack == t, onClick = { goalTrack = if (goalTrack == t) "" else t }, label = { Text(t) })
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { viewModel.finishDiagnosis(confidence, goalTrack) }) { Text("결과 보기") }
+            }
+        } else {
+            item { Text("기술별 결과 (총합 점수 없음)", style = MaterialTheme.typography.titleMedium) }
+            items(report.findings, key = { it.skill.name }) { f ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            when (f.status) {
+                                FindingStatus.MEASURED -> "측정"
+                                FindingStatus.SELF_RATED -> "자가 점검"
+                                FindingStatus.UNMEASURED -> "미측정"
+                            } + " · ${f.skill.labelKo}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Text(f.evidenceKo, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("추천 시작 트랙: ${report.recommendedTrackIds.joinToString(", ")}", style = MaterialTheme.typography.titleMedium)
+                        report.rationaleKo.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            item { OutlinedButton(onClick = viewModel::openDiagnosis) { Text("진단 다시 하기") } }
         }
     }
 }

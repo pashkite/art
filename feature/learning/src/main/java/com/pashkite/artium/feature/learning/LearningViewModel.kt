@@ -7,11 +7,18 @@ import com.pashkite.artium.core.content.CurriculumLoader
 import com.pashkite.artium.core.content.DemoStrokeSequence
 import com.pashkite.artium.core.content.DiagramSpec
 import com.pashkite.artium.core.content.EvaluationResult
+import com.pashkite.artium.core.content.DiagnosisMode
+import com.pashkite.artium.core.content.DiagnosisReport
+import com.pashkite.artium.core.content.DiagnosisTask
+import com.pashkite.artium.core.content.DiagnosisTaskResult
+import com.pashkite.artium.core.content.DiagnosisTasks
 import com.pashkite.artium.core.content.LevelDiagnosisEngine
+import com.pashkite.artium.core.content.SelfRating
 import com.pashkite.artium.core.content.MasteryScheduler
 import com.pashkite.artium.core.content.ObjectiveEvaluator
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.Attempt
+import com.pashkite.artium.core.model.EvaluationPolicy
 import com.pashkite.artium.core.model.Exercise
 import com.pashkite.artium.core.model.GuideLevel
 import com.pashkite.artium.core.model.Lesson
@@ -53,10 +60,25 @@ data class LearningUiState(
     val exerciseStartedAtMs: Long = 0L,
     /** Set when a submission was not recorded (e.g. nothing drawn yet). */
     val practiceNoticeKo: String? = null,
-    val diagnosisResult: LevelDiagnosisEngine.DiagnosisRecommendation? = null,
+    val diagnosis: DiagnosisSessionState = DiagnosisSessionState(),
+    val diagnosisReport: DiagnosisReport? = null,
     val dailyStudyMinutes: Int = 15,
     val onboardingCompleted: Boolean = false,
 )
+
+/** Progress through the optional diagnosis (PRODUCT_SPEC §1); every task can be skipped. */
+data class DiagnosisSessionState(
+    val taskIndex: Int = 0,
+    val strokes: List<StrokeRecord> = emptyList(),
+    val results: Map<String, DiagnosisTaskResult> = emptyMap(),
+    /** Feedback for the task just finished, e.g. its objective score. */
+    val lastFeedbackKo: String? = null,
+    val noticeKo: String? = null,
+) {
+    val tasks: List<DiagnosisTask> get() = DiagnosisTasks.ALL
+    val currentTask: DiagnosisTask? get() = tasks.getOrNull(taskIndex)
+    val allTasksDone: Boolean get() = taskIndex >= tasks.size
+}
 
 @HiltViewModel
 class LearningViewModel @Inject constructor(
@@ -263,29 +285,95 @@ class LearningViewModel @Inject constructor(
     }
 
     fun openDiagnosis() {
-        _uiState.value = _uiState.value.copy(subScreen = LearningSubScreen.DIAGNOSIS)
+        _uiState.value = _uiState.value.copy(
+            subScreen = LearningSubScreen.DIAGNOSIS,
+            diagnosis = DiagnosisSessionState(),
+            diagnosisReport = null,
+        )
     }
 
-    fun runDiagnosis(confidence: Int, goalTrack: String) {
-        val rec = LevelDiagnosisEngine.recommend(
-            LevelDiagnosisEngine.DiagnosisInput(
-                lineScore = 65,
-                circleScore = 65,
-                perspectiveScore = 60,
-                confidenceSelfCheck = confidence,
-                preferredGoalTrack = goalTrack,
-            ),
+    private fun updateDiagnosis(transform: (DiagnosisSessionState) -> DiagnosisSessionState) {
+        _uiState.value = _uiState.value.copy(diagnosis = transform(_uiState.value.diagnosis))
+    }
+
+    fun addDiagnosisStroke(rawPoints: List<RawStylusPoint>) {
+        val stroke = PracticeStrokeFactory.fromRaw(ArtiumId.newUuid(), rawPoints, clock()) ?: return
+        updateDiagnosis { it.copy(strokes = it.strokes + stroke, noticeKo = null) }
+    }
+
+    fun undoDiagnosisStroke() = updateDiagnosis { it.copy(strokes = it.strokes.dropLast(1)) }
+
+    fun clearDiagnosisStrokes() = updateDiagnosis { it.copy(strokes = emptyList(), noticeKo = null) }
+
+    private fun advanceDiagnosis(result: DiagnosisTaskResult?, feedbackKo: String) = updateDiagnosis { d ->
+        d.copy(
+            taskIndex = d.taskIndex + 1,
+            strokes = emptyList(),
+            results = if (result != null) d.results + (result.taskId to result) else d.results - (d.currentTask?.id ?: ""),
+            lastFeedbackKo = feedbackKo,
+            noticeKo = null,
         )
-        _uiState.value = _uiState.value.copy(diagnosisResult = rec)
+    }
+
+    /** Scores an objective diagnosis task from the learner's real strokes. */
+    fun submitDiagnosisTask() {
+        val d = _uiState.value.diagnosis
+        val task = d.currentTask ?: return
+        if (task.mode != DiagnosisMode.OBJECTIVE) return
+        if (d.strokes.isEmpty()) {
+            updateDiagnosis { it.copy(noticeKo = "그린 선이 없습니다. 그리거나 '건너뛰기'를 누르세요(건너뛴 과제는 미측정으로 남습니다).") }
+            return
+        }
+        val eval = ObjectiveEvaluator.evaluate(task.mode.toPolicy(), task.guideSpecJson, d.strokes)
+        val score = eval.score
+        if (score == null) {
+            advanceDiagnosis(null, "${task.skill.labelKo}: 평가할 수 없어 미측정으로 남깁니다. (${eval.rubricSummaryKo})")
+        } else {
+            advanceDiagnosis(DiagnosisTaskResult(task.id, objectiveScore = score), "${task.skill.labelKo}: ${score}점 · ${eval.rubricSummaryKo}")
+        }
+    }
+
+    /** Self rating for tasks with no objective score; requires a drawing so the rating refers to real work. */
+    fun rateDiagnosisTask(rating: SelfRating) {
+        val d = _uiState.value.diagnosis
+        val task = d.currentTask ?: return
+        if (task.mode != DiagnosisMode.SELF_RATED) return
+        if (d.strokes.isEmpty()) {
+            updateDiagnosis { it.copy(noticeKo = "먼저 그린 뒤 점검 항목을 보고 평가하세요. 그리지 않을 거라면 '건너뛰기'를 누르세요.") }
+            return
+        }
+        advanceDiagnosis(DiagnosisTaskResult(task.id, selfRating = rating), "${task.skill.labelKo}: 자가 점검 '${rating.labelKo}'")
+    }
+
+    fun skipDiagnosisTask() {
+        val task = _uiState.value.diagnosis.currentTask ?: return
+        advanceDiagnosis(null, "${task.skill.labelKo}: 건너뜀 (미측정)")
+    }
+
+    /** "전 단계 건너뛰기": go straight to the summary; untouched tasks stay unmeasured. */
+    fun skipRemainingDiagnosis() = updateDiagnosis {
+        it.copy(taskIndex = it.tasks.size, strokes = emptyList(), lastFeedbackKo = null, noticeKo = null)
+    }
+
+    fun finishDiagnosis(confidence: Int, goalTrack: String) {
+        val report = LevelDiagnosisEngine.report(
+            results = _uiState.value.diagnosis.results.values.toList(),
+            confidenceSelfCheck = confidence,
+            preferredGoalTrack = goalTrack,
+        )
+        _uiState.value = _uiState.value.copy(diagnosisReport = report)
         viewModelScope.launch {
             settingsRepository.update {
                 it.copy(
                     onboardingCompleted = true,
-                    selectedGoalTracks = rec.recommendedTrackIds.toSet(),
+                    selectedGoalTracks = report.recommendedTrackIds.toSet(),
                 )
             }
         }
     }
+
+    private fun DiagnosisMode.toPolicy(): EvaluationPolicy =
+        if (this == DiagnosisMode.OBJECTIVE) EvaluationPolicy.OBJECTIVE else EvaluationPolicy.RUBRIC_ONLY
 
     fun navigateBackToMap() {
         _uiState.value = _uiState.value.copy(subScreen = LearningSubScreen.TRACK_MAP)
