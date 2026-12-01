@@ -1,5 +1,6 @@
 package com.pashkite.artium.ui
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,7 +61,7 @@ fun ArtiumApp(
     practiceContent: @Composable () -> Unit = { PracticeHubScreen() },
     libraryContent: @Composable () -> Unit = { LibraryScreen() },
     reviewContent: @Composable () -> Unit = { ReviewScreen() },
-    studioContent: @Composable () -> Unit = { StudioScreen() },
+    studioContent: @Composable (onExit: () -> Unit) -> Unit = { onExit -> StudioScreen(onExit = onExit) },
     settingsContent: @Composable () -> Unit = { SettingsScreen() },
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -94,8 +95,11 @@ fun ArtiumApp(
                         )
                     },
                     navigationIcon = {
+                        // Route the toolbar arrow through the system back dispatcher so the studio's
+                        // BackHandler (save-before-exit) runs exactly as it does for gesture/back key.
+                        val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                         IconButton(
-                            onClick = { navController.popBackStack() },
+                            onClick = { backDispatcher?.onBackPressed() ?: navController.popBackStack() },
                             modifier = Modifier
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("settings_back_button"),
@@ -225,7 +229,7 @@ fun ArtiumApp(
                 }
                 composable(ROUTE_STUDIO) {
                     Box(modifier = Modifier.fillMaxSize().testTag("screen_$ROUTE_STUDIO")) {
-                        studioContent()
+                        studioContent { navController.popBackStack() }
                     }
                 }
                 composable(ROUTE_SETTINGS) {

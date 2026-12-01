@@ -11,10 +11,15 @@ Reads the authoritative CURRICULUM.md in the repository root and outputs:
 """
 
 import hashlib
+import importlib
 import json
 import math
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import curriculum_geometry as geo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CURRICULUM_MD = ROOT / "CURRICULUM.md"
@@ -303,6 +308,88 @@ def build_diagrams_for_lesson(lesson_id: str, track_id: str, title: str, order: 
     ]
 
 
+# ---------------------------------------------------------------------------
+# Authored content (replaces the generic template per track, see docs/KNOWN_ISSUES G01)
+# ---------------------------------------------------------------------------
+AUTHORED_TRACKS = ("F01", "F02", "F03")
+
+
+def load_authored() -> dict:
+    authored = {}
+    for tid in AUTHORED_TRACKS:
+        module = importlib.import_module(f"authored_{tid.lower()}")
+        authored.update(module.LESSONS)
+    return authored
+
+
+def _segment_groups(segments):
+    """Groups consecutive LINE_SEGMENTS that share endpoints into polylines."""
+    groups = []
+    for s in segments:
+        a, b = (s["x1"], s["y1"]), (s["x2"], s["y2"])
+        if groups and groups[-1][-1] == a:
+            groups[-1].append(b)
+        else:
+            groups.append([a, b])
+    return groups
+
+
+def demo_from_spec(lesson_id: str, spec: dict, labels: list) -> dict:
+    """Traces the guided-exercise target so the demo shows exactly what the learner practises."""
+    t = spec["targetType"]
+    paths = []
+    if t == "LINE_SEGMENTS":
+        for group in _segment_groups(spec["segments"]):
+            pts = [group[0]]
+            for a, b in zip(group, group[1:]):
+                pts += geo.lerp_pts(a, b, 8)[1:]
+            paths.append(pts)
+    elif t == "CURVE_PATH":
+        for c in spec["curves"]:
+            ctrl = [(p["x"], p["y"]) for p in c]
+            paths.append(geo.quad(*ctrl, n=24) if len(ctrl) == 3 else geo.cubic(*ctrl, n=28))
+    elif t in ("CIRCLE", "ELLIPSE"):
+        paths.append(geo.ellipse_pts(spec["cx"], spec["cy"], spec["rx"], spec["ry"], spec.get("rotationDeg", 0), 52, -90, 375))
+    elif t == "PRESSURE_RAMP":
+        paths.append(geo.lerp_pts((spec["start"]["x"], spec["start"]["y"]), (spec["end"]["x"], spec["end"]["y"]), 20))
+    else:
+        raise ValueError(f"{lesson_id}: no demo tracer for {t}")
+
+    if len(labels) == 1 and "{n}" in labels[0]:
+        labels = [labels[0].replace("{n}", str(i + 1)) for i in range(len(paths))]
+    if len(labels) != len(paths):
+        raise ValueError(f"{lesson_id}: {len(paths)} demo strokes but {len(labels)} labels")
+    strokes, t0 = [], 0
+    for label, pts in zip(labels, paths):
+        strokes.append({"labelKo": label, "points": geo.demo_points(pts, t0)})
+        t0 += len(pts) * 28 + 300
+    return {"assetId": f"{lesson_id}-demo", "lessonId": lesson_id, "canvasSize": 1080, "strokes": strokes}
+
+
+def authored_exercise(a: dict, kind: str, default_policy: str):
+    """Returns (spec, policy, guide level) for an authored G/I exercise."""
+    ex = a[kind]
+    spec = dict(ex["spec"])
+    if "keyPoints" in ex:
+        spec["keyPoints"] = [{"x": round(x, 1), "y": round(y, 1)} for x, y in ex["keyPoints"]]
+    policy = ex.get("policy", default_policy)
+    guide = ex.get("guide", "FULL" if kind == "G" else "NONE")
+    if policy == "RUBRIC_ONLY" and not spec.get("checklistKo"):
+        raise ValueError("rubric exercise needs an exercise-specific checklistKo")
+    return spec, policy, guide
+
+
+def authored_diagrams(lesson_id: str, a: dict) -> list:
+    out = []
+    for i, (caption, prims) in enumerate(a["steps"], start=1):
+        out.append({"assetId": f"{lesson_id}-step{i}", "lessonId": lesson_id, "kind": f"STEP_{i}",
+                    "captionKo": caption, "primitives": prims})
+    caption, prims = a["mistake"]
+    out.append({"assetId": f"{lesson_id}-mistake1", "lessonId": lesson_id, "kind": "MISTAKE",
+                "captionKo": caption, "primitives": prims})
+    return out
+
+
 def sha256_json(obj) -> str:
     raw = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -310,6 +397,7 @@ def sha256_json(obj) -> str:
 
 def main():
     tracks = parse_curriculum_md()
+    authored = load_authored()
     assert len(tracks) == 20, f"Expected 20 tracks, got {len(tracks)}"
 
     lessons = []
@@ -337,12 +425,13 @@ def main():
         i_desc, i_criteria = INDEPENDENT_DESIGN[tid]
 
         for order_idx, (lesson_id, title) in enumerate(track["lessons"], start=1):
+            a = authored.get(lesson_id)
             lesson_skill_id = f"SKILL-{lesson_id}"
             skills.append({
                 "id": lesson_skill_id,
                 "name": title,
                 "category": tname,
-                "description": f"[{tname}] {title} 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다.",
+                "description": a["skill"] if a else f"[{tname}] {title} 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다.",
             })
 
             prereq_lessons = []
@@ -370,19 +459,22 @@ def main():
                 f"3. 흔한 실수(세부 집착, 기준축 이탈)를 점검하며 최종 선과 면을 정리합니다."
             )
 
+            if a:
+                theory_md = a["theory"]
+                est_min = a["minutes"]
             lessons.append({
                 "id": lesson_id,
                 "trackId": tid,
                 "orderIndex": order_idx,
                 "title": title,
-                "summary": f"{tname} 트랙 {order_idx}단원: {title}의 핵심 원리를 익히고 가이드·독립 응용 실습을 수행합니다.",
+                "summary": a["summary"] if a else f"{tname} 트랙 {order_idx}단원: {title}의 핵심 원리를 익히고 가이드·독립 응용 실습을 수행합니다.",
                 "difficulty": diff,
                 "estimatedMinutes": est_min,
                 "skillIds": [track_skill_id, lesson_skill_id],
                 "prerequisiteLessonIds": prereq_lessons,
                 "theoryMarkdown": theory_md,
-                "whyItMatters": f"'{title}'은(는) {tname} 영역에서 형태 설득력과 화면 완성도를 결정짓는 필수 기초로, 이후 상위 응용 작품 제작의 토대가 됩니다.",
-                "reviewPrompt": f"오늘 연습한 '{title}'에서 가장 흔들렸던 기준선이나 비례 지점은 어디였나요? 복습 시 가이드 없이 3분 안에 핵심 구조만 다시 잡아보세요.",
+                "whyItMatters": a["why"] if a else f"'{title}'은(는) {tname} 영역에서 형태 설득력과 화면 완성도를 결정짓는 필수 기초로, 이후 상위 응용 작품 제작의 토대가 됩니다.",
+                "reviewPrompt": a["review"] if a else f"오늘 연습한 '{title}'에서 가장 흔들렸던 기준선이나 비례 지점은 어디였나요? 복습 시 가이드 없이 3분 안에 핵심 구조만 다시 잡아보세요.",
                 "stepDiagramAssetIds": step_ids,
                 "mistakeDiagramAssetIds": mistake_ids,
                 "demoStrokeAssetId": demo_id,
@@ -391,40 +483,46 @@ def main():
 
             # Guided exercise (G)
             g_id = f"{lesson_id}-G"
-            g_spec = build_guide_spec(tid, lesson_id, order_idx, "G")
+            if a:
+                g_spec, g_policy, g_guide = authored_exercise(a, "G", eval_policy)
+            else:
+                g_spec, g_policy, g_guide = build_guide_spec(tid, lesson_id, order_idx, "G"), eval_policy, "FULL"
             exercises.append({
                 "id": g_id,
                 "lessonId": lesson_id,
                 "kind": "GUIDED",
                 "title": f"{title} — 가이드 원리 실습",
-                "instructions": f"[{title}] {g_prefix} 핵심 구조를 완성하며 {g_goal}하세요. (추천 가이드: 전체 보조선)",
-                "defaultGuideLevel": "FULL",
+                "instructions": a["G"]["instructions"] if a else f"[{title}] {g_prefix} 핵심 구조를 완성하며 {g_goal}하세요. (추천 가이드: 전체 보조선)",
+                "defaultGuideLevel": g_guide,
                 "guideSpecJson": json.dumps(g_spec, ensure_ascii=False),
                 "referenceAssetIds": step_ids + mistake_ids,
                 "demoStrokeAssetId": demo_id,
-                "evaluationPolicy": eval_policy,
+                "evaluationPolicy": g_policy,
                 "targetSkillIds": [lesson_skill_id],
             })
 
             # Independent application exercise (I) — distinct conditions from G!
             i_id = f"{lesson_id}-I"
-            i_spec = build_guide_spec(tid, lesson_id, order_idx, "I")
+            if a:
+                i_spec, i_policy, i_guide = authored_exercise(a, "I", eval_policy)
+            else:
+                i_spec, i_policy, i_guide = build_guide_spec(tid, lesson_id, order_idx, "I"), eval_policy, "NONE"
             exercises.append({
                 "id": i_id,
                 "lessonId": lesson_id,
                 "kind": "INDEPENDENT",
                 "title": f"{title} — 조건 변형 독립 응용",
-                "instructions": f"[{title} 독립 응용] {i_desc} 점검 기준: {i_criteria}.",
-                "defaultGuideLevel": "NONE",
+                "instructions": a["I"]["instructions"] if a else f"[{title} 독립 응용] {i_desc} 점검 기준: {i_criteria}.",
+                "defaultGuideLevel": i_guide,
                 "guideSpecJson": json.dumps(i_spec, ensure_ascii=False),
                 "referenceAssetIds": mistake_ids,
                 "demoStrokeAssetId": demo_id,
-                "evaluationPolicy": eval_policy,
+                "evaluationPolicy": i_policy,
                 "targetSkillIds": [lesson_skill_id, track_skill_id],
             })
 
             # Visual assets (demo + 3 step diagrams + 1 mistake diagram)
-            demo_obj = build_demo_strokes(tid, lesson_id, order_idx)
+            demo_obj = demo_from_spec(lesson_id, g_spec, a["demo"]) if a else build_demo_strokes(tid, lesson_id, order_idx)
             demos.append(demo_obj)
             assets_manifest.append({
                 "assetId": demo_id,
@@ -437,7 +535,8 @@ def main():
                 "modificationNote": "Original parametric vector stroke demonstration created for Artium v1.0.0",
             })
 
-            for diag in build_diagrams_for_lesson(lesson_id, tid, title, order_idx):
+            lesson_diagrams = authored_diagrams(lesson_id, a) if a else build_diagrams_for_lesson(lesson_id, tid, title, order_idx)
+            for diag in lesson_diagrams:
                 diagrams.append(diag)
                 assets_manifest.append({
                     "assetId": diag["assetId"],

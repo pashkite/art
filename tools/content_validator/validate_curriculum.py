@@ -9,8 +9,22 @@ Verifies:
   5. Complete Korean text fields with zero placeholder/TODO/lorem ipsum strings
   6. Prerequisite DAG is strictly acyclic (Kahn's topological sort)
   7. No duplicate lesson titles within a track and no identical exercise instructions
+
+Content-quality gate (PRODUCT_SPEC §0/§1: "같은 절차를 이름만 바꾼 콘텐츠 금지",
+"단순 텍스트와 빈 캔버스는 수업으로 세지 않는다"):
+  Q1. Lesson theory bodies must be distinct once the lesson's own title/ID and the
+      shared per-track description are removed (template + title substitution is rejected).
+  Q2. Step/mistake diagram geometry must be distinct across lessons (captions excluded).
+  Q3. Vector stroke demo geometry must be distinct across lessons (labels excluded).
+  Q4. A lesson's mistake diagram must not reuse the geometry of its own step diagrams.
+
+Usage:
+  validate_curriculum.py                    structure + quality (exit 1 = structure, 2 = quality)
+  validate_curriculum.py --structure-only   structure checks only
+  validate_curriculum.py --quality-only     quality checks only (prints a full report)
 """
 
+import argparse
 import json
 import re
 import sys
@@ -31,13 +45,165 @@ EXPECTED_EXERCISE_IDS = {f"{lid}-{k}" for lid in EXPECTED_LESSON_IDS for k in ("
 FORBIDDEN_PATTERNS = re.compile(r"\b(TODO|TBD|FIXME|lorem ipsum|placeholder)\b", re.IGNORECASE)
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
+# Minimum share of lessons whose content must be unique. A small allowance remains for
+# legitimately shared constructions (e.g. the same reference grid in two review lessons).
+MIN_UNIQUE_THEORY_RATIO = 0.90
+MIN_UNIQUE_DIAGRAM_RATIO = 0.90
+MIN_UNIQUE_DEMO_RATIO = 0.90
+
 
 def fail(msg: str) -> None:
     print(f"[CONTENT VALIDATION FAILED] {msg}", file=sys.stderr)
     sys.exit(1)
 
 
+def _as_list(data):
+    if isinstance(data, list):
+        return data
+    for value in data.values():
+        if isinstance(value, list):
+            return value
+    raise ValueError("expected a JSON list")
+
+
+def _normalize_theory(lesson: dict, track_phrases: set) -> str:
+    text = lesson.get("theoryMarkdown", "")
+    for token in (lesson.get("title", ""), lesson.get("id", "")):
+        if token:
+            text = text.replace(token, "<>")
+    for phrase in track_phrases:
+        if phrase:
+            text = text.replace(phrase, "<TRACK>")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _round(v):
+    return round(float(v)) if isinstance(v, (int, float)) else v
+
+
+def _diagram_signature(diagram: dict) -> tuple:
+    """Geometry only: colour and caption changes never make a diagram 'new'."""
+    prims = []
+    for p in diagram.get("primitives", []):
+        items = []
+        for k, v in p.items():
+            if k == "color" or isinstance(v, dict):
+                continue
+            items.append((k, tuple(_round(x) for x in v) if isinstance(v, list) else _round(v)))
+        prims.append(tuple(sorted(items)))
+    return tuple(prims)
+
+
+def _demo_signature(demo: dict) -> tuple:
+    return tuple(
+        tuple((_round(pt.get("x")), _round(pt.get("y"))) for pt in stroke.get("points", []))
+        for stroke in demo.get("strokes", [])
+    )
+
+
+def check_quality(lessons: list, demos: list, diagrams: list) -> list:
+    """Return a list of human-readable quality failures (empty list = pass)."""
+    failures = []
+    total = len(lessons)
+    if total == 0:
+        return ["No lessons to evaluate"]
+
+    # Q1. Theory uniqueness. Lines shared by every lesson in a track (the track description)
+    # are treated as boilerplate so only lesson-specific teaching content is compared.
+    by_track = defaultdict(list)
+    for l in lessons:
+        by_track[l.get("trackId", "")].append(l)
+    track_phrases = {}
+    for tid, group in by_track.items():
+        line_sets = [set(x.strip() for x in l.get("theoryMarkdown", "").splitlines() if x.strip()) for l in group]
+        common = set.intersection(*line_sets) if len(group) > 1 else set()
+        track_phrases[tid] = {line for line in common if not line.startswith(("1.", "2.", "3.", "**"))}
+    theory_bodies = defaultdict(list)
+    for l in lessons:
+        theory_bodies[_normalize_theory(l, track_phrases[l.get("trackId", "")])].append(l["id"])
+    unique_theory = len(theory_bodies)
+    if unique_theory / total < MIN_UNIQUE_THEORY_RATIO:
+        biggest = max(theory_bodies.values(), key=len)
+        failures.append(
+            f"Q1 theory: only {unique_theory}/{total} lessons have distinct theory after removing title/ID/track text "
+            f"(need >= {MIN_UNIQUE_THEORY_RATIO:.0%}); largest identical group = {len(biggest)} lessons, e.g. {biggest[:3]}"
+        )
+
+    # Q2. Diagram geometry uniqueness (per diagram kind across lessons).
+    diagram_by_id = {d["assetId"]: d for d in diagrams}
+    sig_groups = defaultdict(list)
+    for d in diagrams:
+        sig_groups[(d.get("kind"), _diagram_signature(d))].append(d["assetId"])
+    unique_diagrams = len(sig_groups)
+    if unique_diagrams / max(1, len(diagrams)) < MIN_UNIQUE_DIAGRAM_RATIO:
+        biggest = max(sig_groups.values(), key=len)
+        failures.append(
+            f"Q2 diagrams: only {unique_diagrams}/{len(diagrams)} diagrams have distinct geometry "
+            f"(need >= {MIN_UNIQUE_DIAGRAM_RATIO:.0%}); largest identical group = {len(biggest)}, e.g. {biggest[:3]}"
+        )
+
+    # Q3. Demo stroke geometry uniqueness.
+    demo_groups = defaultdict(list)
+    for d in demos:
+        demo_groups[_demo_signature(d)].append(d.get("lessonId", d.get("assetId")))
+    unique_demos = len(demo_groups)
+    if unique_demos / max(1, len(demos)) < MIN_UNIQUE_DEMO_RATIO:
+        biggest = max(demo_groups.values(), key=len)
+        failures.append(
+            f"Q3 demos: only {unique_demos}/{len(demos)} stroke demos have distinct geometry "
+            f"(need >= {MIN_UNIQUE_DEMO_RATIO:.0%}); largest identical group = {len(biggest)}, e.g. {biggest[:3]}"
+        )
+
+    # Q4. Mistake diagram must differ from the lesson's own step diagrams.
+    reused = []
+    for l in lessons:
+        step_sigs = {_diagram_signature(diagram_by_id[a]) for a in l.get("stepDiagramAssetIds", []) if a in diagram_by_id}
+        for a in l.get("mistakeDiagramAssetIds", []):
+            if a in diagram_by_id and _diagram_signature(diagram_by_id[a]) in step_sigs:
+                reused.append(l["id"])
+    if reused:
+        failures.append(f"Q4 mistakes: {len(reused)} lessons reuse a step diagram's geometry as the mistake diagram, e.g. {reused[:3]}")
+
+    # Per-track breakdown: a track counts as "authored" when every lesson in it has theory,
+    # diagram geometry and demo geometry that no other lesson shares.
+    theory_owner = {lid: len(ids) == 1 for ids in theory_bodies.values() for lid in ids}
+    diagram_unique = {aid: len(ids) == 1 for ids in sig_groups.values() for aid in ids}
+    demo_unique = {lid: len(ids) == 1 for ids in demo_groups.values() for lid in ids}
+    complete_tracks = []
+    for tid, group in sorted(by_track.items()):
+        ok = all(
+            theory_owner.get(l["id"])
+            and demo_unique.get(l["id"])
+            and all(diagram_unique.get(a) for a in l.get("stepDiagramAssetIds", []) + l.get("mistakeDiagramAssetIds", []))
+            for l in group
+        )
+        if ok:
+            complete_tracks.append(tid)
+    print(f"[CONTENT QUALITY REPORT] tracks with fully distinct content: {len(complete_tracks)}/{len(by_track)} {complete_tracks}")
+    print(
+        f"[CONTENT QUALITY REPORT] distinct theory {unique_theory}/{total}, "
+        f"distinct diagrams {unique_diagrams}/{len(diagrams)}, distinct demos {unique_demos}/{len(demos)}, "
+        f"mistake-reuse lessons {len(reused)}"
+    )
+    return failures
+
+
+def run_quality(lessons, demos, diagrams) -> None:
+    failures = check_quality(lessons, demos, diagrams)
+    if failures:
+        for f in failures:
+            print(f"[CONTENT QUALITY FAILED] {f}", file=sys.stderr)
+        sys.exit(2)
+    print("[CONTENT QUALITY PASSED]")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--structure-only", action="store_true")
+    mode.add_argument("--quality-only", action="store_true")
+    args = parser.parse_args()
+
     for fname in ("lessons.json", "exercises.json", "skills.json", "demos.json", "diagrams.json", "assets_manifest.json"):
         if not (ASSET_DIR / fname).exists():
             fail(f"Missing required asset file: {ASSET_DIR / fname}")
@@ -48,6 +214,10 @@ def main() -> None:
     demos = json.loads((ASSET_DIR / "demos.json").read_text(encoding="utf-8"))
     diagrams = json.loads((ASSET_DIR / "diagrams.json").read_text(encoding="utf-8"))
     manifest = json.loads((ASSET_DIR / "assets_manifest.json").read_text(encoding="utf-8"))
+
+    if args.quality_only:
+        run_quality(_as_list(lessons), _as_list(demos), _as_list(diagrams))
+        return
 
     # 1. Lesson count & IDs
     lesson_ids = [l["id"] for l in lessons]
@@ -154,6 +324,9 @@ def main() -> None:
         f"[CONTENT VALIDATION PASSED] 300 lessons, 600 distinct exercises, {len(skills)} skills, "
         f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG."
     )
+
+    if not args.structure_only:
+        run_quality(lessons, demos, diagrams)
 
 
 if __name__ == "__main__":

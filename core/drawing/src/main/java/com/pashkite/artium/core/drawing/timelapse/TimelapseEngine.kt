@@ -9,6 +9,14 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES20
+import android.opengl.GLUtils
 import com.pashkite.artium.core.drawing.engine.DocumentCommandApplier
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
@@ -17,6 +25,9 @@ import com.pashkite.artium.core.model.DocumentCommand
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -156,6 +167,16 @@ object TimelapsePlayer {
      * Computes sampled step indices to fit [commandCount] cleanly into [targetBodyFrames],
      * always including the final completed step.
      */
+    /** Evenly samples at most [targetBodyFrames] steps from an ascending list of eligible steps. */
+    fun sampleSteps(eligibleSteps: List<Int>, targetBodyFrames: Int): List<Int> {
+        if (eligibleSteps.isEmpty()) return emptyList()
+        val frames = max(1, targetBodyFrames)
+        if (eligibleSteps.size <= frames) return eligibleSteps
+        return (0 until frames).map { i ->
+            eligibleSteps[(((i + 1).toDouble() / frames) * eligibleSteps.size).roundToInt().coerceIn(1, eligibleSteps.size) - 1]
+        }.distinct()
+    }
+
     fun computeSampledStepIndices(commandCount: Int, targetBodyFrames: Int): List<Int> {
         if (commandCount <= 0) return listOf(0)
         val frames = max(1, targetBodyFrames)
@@ -180,81 +201,329 @@ interface VideoFrameSink : AutoCloseable {
     fun finish()
 }
 
+data class Mp4ValidationReport(
+    val isValid: Boolean,
+    val fileSizeBytes: Long,
+    val hasVideoTrack: Boolean,
+    val mimeType: String? = null,
+    val widthPx: Int = 0,
+    val heightPx: Int = 0,
+    val durationMs: Long = 0L,
+    val hasSamples: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 /**
- * Hardware/Software Android MediaCodec H.264 (AVC) + MediaMuxer MP4 streaming encoder.
- * Shared by TimelapseMp4Exporter and AnimationTimelineController (PROJECT.md §Interface Contracts).
+ * Validates generated MP4 files using MediaExtractor and MediaMetadataRetriever
+ * so we NEVER report export success for 0-byte, trackless, or corrupted containers.
+ */
+object Mp4VideoValidator {
+    fun validate(file: File): Mp4ValidationReport {
+        if (!file.exists() || file.length() <= 0L) {
+            return Mp4ValidationReport(
+                isValid = false,
+                fileSizeBytes = if (file.exists()) file.length() else 0L,
+                hasVideoTrack = false,
+                errorMessage = "MP4 파일이 존재하지 않거나 0바이트입니다.",
+            )
+        }
+        val extractor = android.media.MediaExtractor()
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var videoTrackIndex = -1
+            var videoMime: String? = null
+            var trackW = 0
+            var trackH = 0
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME)
+                if (mime != null && mime.startsWith("video/")) {
+                    videoTrackIndex = i
+                    videoMime = mime
+                    if (fmt.containsKey(MediaFormat.KEY_WIDTH)) trackW = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                    if (fmt.containsKey(MediaFormat.KEY_HEIGHT)) trackH = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                    break
+                }
+            }
+            var hasSamples = false
+            if (videoTrackIndex >= 0) {
+                extractor.selectTrack(videoTrackIndex)
+                val probeBuf = java.nio.ByteBuffer.allocate(256 * 1024)
+                hasSamples = extractor.readSampleData(probeBuf, 0) > 0
+            }
+
+            retriever.setDataSource(file.absolutePath)
+            val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val metaW = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: trackW
+            val metaH = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: trackH
+
+            val valid = videoTrackIndex >= 0 && hasSamples && durationMs > 0L && metaW > 0 && metaH > 0
+            Mp4ValidationReport(
+                isValid = valid,
+                fileSizeBytes = file.length(),
+                hasVideoTrack = videoTrackIndex >= 0,
+                mimeType = videoMime,
+                widthPx = metaW,
+                heightPx = metaH,
+                durationMs = durationMs,
+                hasSamples = hasSamples,
+                errorMessage = if (valid) null else "유효한 비디오 트랙/샘플 또는 재생 시간을 확인하지 못했습니다.",
+            )
+        } catch (t: Throwable) {
+            Mp4ValidationReport(
+                isValid = false,
+                fileSizeBytes = file.length(),
+                hasVideoTrack = false,
+                errorMessage = "MP4 검증 오류: ${t.message}",
+            )
+        } finally {
+            runCatching { extractor.release() }
+            runCatching { retriever.release() }
+        }
+    }
+}
+
+/**
+ * Encoded frame size for a requested output size.
+ *
+ * The requested size is used exactly whenever the encoder supports it (1920x1080 is standard for
+ * AVC encoders, which pad macroblocks internally). Only if it is unsupported is each side rounded
+ * **up** to the encoder's alignment, and the frame is then letterboxed inside — never shrunk or
+ * stretched — so the requested picture stays intact.
+ */
+data class EncoderFrameSize(val encodedWidth: Int, val encodedHeight: Int, val contentWidth: Int, val contentHeight: Int) {
+    val contentLeft: Int get() = (encodedWidth - contentWidth) / 2
+    val contentTop: Int get() = (encodedHeight - contentHeight) / 2
+
+    companion object {
+        fun choose(
+            requestedWidth: Int,
+            requestedHeight: Int,
+            widthAlignment: Int = 16,
+            heightAlignment: Int = 16,
+            isSupported: (Int, Int) -> Boolean,
+        ): EncoderFrameSize {
+            if (isSupported(requestedWidth, requestedHeight)) {
+                return EncoderFrameSize(requestedWidth, requestedHeight, requestedWidth, requestedHeight)
+            }
+            fun up(v: Int, a: Int) = ((v + a - 1) / a) * a
+            val w = up(requestedWidth, max(1, widthAlignment))
+            val h = up(requestedHeight, max(1, heightAlignment))
+            return EncoderFrameSize(w, h, requestedWidth, requestedHeight)
+        }
+    }
+}
+
+/**
+ * Renders bitmaps into a MediaCodec input surface with OpenGL ES 2.0 through EGL.
+ *
+ * `MediaCodec.createInputSurface()` must be fed by a hardware-accelerated API; `Surface.lockCanvas`
+ * may fail or misbehave there (MediaCodec docs). EGL also lets each frame carry its presentation
+ * time (`eglPresentationTimeANDROID`), so video timing follows the export timeline, not wall clock.
+ */
+private class EglFrameRenderer(surface: android.view.Surface, private val size: EncoderFrameSize) {
+    private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+    private val context: EGLContext
+    private val eglSurface: EGLSurface
+    private val program: Int
+    private val texture: Int
+    private val posLoc: Int
+    private val texLoc: Int
+    private val quadPos: FloatBuffer = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+    // Bitmap rows are uploaded top first, so the top of the quad samples t = 0.
+    private val quadTex: FloatBuffer = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+
+    init {
+        check(display != EGL14.EGL_NO_DISPLAY) { "EGL display unavailable" }
+        val version = IntArray(2)
+        check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize failed" }
+        val attribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL_RECORDABLE_ANDROID, 1,
+            EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        check(EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) && count[0] > 0) { "No recordable EGL config" }
+        context = EGL14.eglCreateContext(
+            display, configs[0], EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
+        )
+        check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext failed" }
+        eglSurface = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
+        check(eglSurface != EGL14.EGL_NO_SURFACE) { "eglCreateWindowSurface failed" }
+        check(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) { "eglMakeCurrent failed" }
+
+        program = linkProgram(
+            "attribute vec4 aPos; attribute vec2 aTex; varying vec2 vTex; void main() { gl_Position = aPos; vTex = aTex; }",
+            "precision mediump float; varying vec2 vTex; uniform sampler2D uTex; void main() { gl_FragColor = texture2D(uTex, vTex); }",
+        )
+        posLoc = GLES20.glGetAttribLocation(program, "aPos")
+        texLoc = GLES20.glGetAttribLocation(program, "aTex")
+        val tex = IntArray(1)
+        GLES20.glGenTextures(1, tex, 0)
+        texture = tex[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    }
+
+    fun draw(frame: Bitmap, presentationTimeNs: Long) {
+        GLES20.glViewport(0, 0, size.encodedWidth, size.encodedHeight)
+        GLES20.glClearColor(1f, 1f, 1f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        // GL viewport origin is bottom-left.
+        val bottom = size.encodedHeight - (size.contentTop + size.contentHeight)
+        GLES20.glViewport(size.contentLeft, bottom, size.contentWidth, size.contentHeight)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, frame, 0)
+        GLES20.glEnableVertexAttribArray(posLoc)
+        GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 0, quadPos)
+        GLES20.glEnableVertexAttribArray(texLoc)
+        GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 0, quadTex)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs)
+        check(EGL14.eglSwapBuffers(display, eglSurface)) { "eglSwapBuffers failed" }
+    }
+
+    fun release() {
+        runCatching { GLES20.glDeleteTextures(1, intArrayOf(texture), 0) }
+        runCatching { GLES20.glDeleteProgram(program) }
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        EGL14.eglDestroySurface(display, eglSurface)
+        EGL14.eglDestroyContext(display, context)
+        EGL14.eglReleaseThread()
+        EGL14.eglTerminate(display)
+    }
+
+    private fun linkProgram(vertex: String, fragment: String): Int {
+        fun compile(type: Int, src: String): Int {
+            val shader = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(shader, src)
+            GLES20.glCompileShader(shader)
+            val ok = IntArray(1)
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "Shader compile failed: ${GLES20.glGetShaderInfoLog(shader)}" }
+            return shader
+        }
+        val prog = GLES20.glCreateProgram()
+        GLES20.glAttachShader(prog, compile(GLES20.GL_VERTEX_SHADER, vertex))
+        GLES20.glAttachShader(prog, compile(GLES20.GL_FRAGMENT_SHADER, fragment))
+        GLES20.glLinkProgram(prog)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "Program link failed: ${GLES20.glGetProgramInfoLog(prog)}" }
+        return prog
+    }
+
+    private companion object {
+        const val EGL_RECORDABLE_ANDROID = 0x3142
+
+        fun floatBuffer(values: FloatArray): FloatBuffer =
+            ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                put(values)
+                position(0)
+            }
+    }
+}
+
+/**
+ * Android MediaCodec H.264 (AVC) + MediaMuxer MP4 streaming encoder.
+ * Frames are rendered into the codec's input surface with OpenGL ES ([EglFrameRenderer]) and
+ * carry their own presentation timestamps. Must be used from a single thread (EGL context).
  */
 class Mp4VideoEncoder(
     private val outputFile: File,
-    private val width: Int,
-    private val height: Int,
+    width: Int,
+    height: Int,
     private val fps: Int,
-    private val bitRate: Int = width * height * 4,
+    bitRate: Int = (width * height * 4).coerceIn(1_500_000, 16_000_000),
 ) : VideoFrameSink {
 
+    /** Encoded size: exactly the requested size when supported (see [EncoderFrameSize]). */
+    val frameSize: EncoderFrameSize = chooseFrameSize(width, height)
+    private val alignedWidth: Int get() = frameSize.encodedWidth
+    private val alignedHeight: Int get() = frameSize.encodedHeight
+
     private val codec: MediaCodec
+    private val inputSurface: android.view.Surface
+    private val renderer: EglFrameRenderer
     private val muxer: MediaMuxer
     private val bufferInfo = MediaCodec.BufferInfo()
     private var trackIndex: Int = -1
     private var muxerStarted: Boolean = false
     private var finished: Boolean = false
+    private var lastPtsUs: Long = -1L
+    var writtenVideoSamples: Int = 0
+        private set
 
     init {
         outputFile.parentFile?.mkdirs()
-        val alignedW = width and 1.inv()
-        val alignedH = height and 1.inv()
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, alignedW, alignedH).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        if (outputFile.exists()) outputFile.delete()
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, alignedWidth, alignedHeight).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        inputSurface = codec.createInputSurface()
+        renderer = EglFrameRenderer(inputSurface, frameSize)
         codec.start()
         muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     }
 
     override fun writeFrame(frameBitmap: Bitmap, presentationTimeUs: Long) {
-        val alignedW = width and 1.inv()
-        val alignedH = height and 1.inv()
-        val yuv = argbToNv12(frameBitmap, alignedW, alignedH)
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
-            val inputBuffer = codec.getInputBuffer(inputIndex)
-            inputBuffer?.clear()
-            inputBuffer?.put(yuv)
-            codec.queueInputBuffer(inputIndex, 0, yuv.size, presentationTimeUs, 0)
-        }
+        val monotonicPts = if (presentationTimeUs <= lastPtsUs) lastPtsUs + (1_000_000L / max(1, fps)) else presentationTimeUs
+        lastPtsUs = monotonicPts
+
+        renderer.draw(frameBitmap, monotonicPts * 1_000L)
         drainEncoder(endOfStream = false)
     }
 
     override fun finish() {
         if (finished) return
         finished = true
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
-            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-        }
+        codec.signalEndOfInputStream()
         drainEncoder(endOfStream = true)
     }
 
     override fun close() {
-        runCatching { finish() }
-        runCatching { codec.stop() }
-        runCatching { codec.release() }
-        if (muxerStarted) {
-            runCatching { muxer.stop() }
+        var success = false
+        try {
+            finish()
+            success = muxerStarted && writtenVideoSamples > 0
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { renderer.release() }
+            runCatching { inputSurface.release() }
+            if (muxerStarted) {
+                runCatching { muxer.stop() }
+            }
+            runCatching { muxer.release() }
+            if (!success && outputFile.exists()) {
+                outputFile.delete()
+            }
         }
-        runCatching { muxer.release() }
     }
 
     private fun drainEncoder(endOfStream: Boolean) {
+        var tryAgainCount = 0
         while (true) {
             val outIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
             when {
                 outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (!endOfStream) break
+                    tryAgainCount++
+                    if (tryAgainCount > 250) break // safety timeout ~2.5s
                 }
                 outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     if (!muxerStarted) {
@@ -264,11 +533,17 @@ class Mp4VideoEncoder(
                     }
                 }
                 outIndex >= 0 -> {
+                    tryAgainCount = 0
                     val encodedData = codec.getOutputBuffer(outIndex)
+                    val isCodecConfig = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                    if (isCodecConfig) {
+                        bufferInfo.size = 0
+                    }
                     if (encodedData != null && bufferInfo.size > 0 && muxerStarted) {
                         encodedData.position(bufferInfo.offset)
                         encodedData.limit(bufferInfo.offset + bufferInfo.size)
                         muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
+                        writtenVideoSamples++
                     }
                     codec.releaseOutputBuffer(outIndex, false)
                     if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
@@ -278,6 +553,23 @@ class Mp4VideoEncoder(
     }
 
     companion object {
+        private fun avcVideoCapabilities(): List<MediaCodecInfo.VideoCapabilities> = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { info -> info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) } }
+                .mapNotNull { runCatching { it.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities }.getOrNull() }
+        }.getOrDefault(emptyList())
+
+        fun chooseFrameSize(width: Int, height: Int): EncoderFrameSize {
+            val caps = avcVideoCapabilities().firstOrNull()
+            return EncoderFrameSize.choose(
+                requestedWidth = width,
+                requestedHeight = height,
+                widthAlignment = caps?.widthAlignment ?: 16,
+                heightAlignment = caps?.heightAlignment ?: 16,
+                isSupported = { w, h -> caps == null || runCatching { caps.isSizeSupported(w, h) }.getOrDefault(false) },
+            )
+        }
+
         fun is4KSupported(): Boolean = runCatching {
             val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
             list.codecInfos.any { info ->
@@ -288,33 +580,6 @@ class Mp4VideoEncoder(
                     }.getOrDefault(false)
             }
         }.getOrDefault(false)
-
-        internal fun argbToNv12(bitmap: Bitmap, w: Int, h: Int): ByteArray {
-            val scaled = if (bitmap.width == w && bitmap.height == h) bitmap else Bitmap.createScaledBitmap(bitmap, w, h, true)
-            val argb = IntArray(w * h)
-            scaled.getPixels(argb, 0, w, 0, 0, w, h)
-            val yuv = ByteArray(w * h * 3 / 2)
-            var yIdx = 0
-            var uvIdx = w * h
-            for (j in 0 until h) {
-                for (i in 0 until w) {
-                    val p = argb[j * w + i]
-                    val r = (p shr 16) and 0xFF
-                    val g = (p shr 8) and 0xFF
-                    val b = p and 0xFF
-                    val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-                    yuv[yIdx++] = y.coerceIn(0, 255).toByte()
-                    if (j % 2 == 0 && i % 2 == 0) {
-                        val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-                        val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-                        yuv[uvIdx++] = u.coerceIn(0, 255).toByte()
-                        yuv[uvIdx++] = v.coerceIn(0, 255).toByte()
-                    }
-                }
-            }
-            if (scaled !== bitmap) scaled.recycle()
-            return yuv
-        }
     }
 }
 
@@ -336,6 +601,12 @@ object TimelapseMp4Exporter {
         onProgress: (Float) -> Unit = {},
         isCancelled: () -> Boolean = { false },
         sinkFactory: (File, Int, Int, Int) -> VideoFrameSink = { f, w, h, fps -> Mp4VideoEncoder(f, w, h, fps) },
+        /**
+         * Sequence ids of the commands made while recording (STUDIO_SPEC T01). Null = the whole process.
+         * Edits outside the recorded intervals are still applied, so the artwork stays complete, but no
+         * frame is sampled for them: a paused stretch appears as one jump, never as replayed drawing.
+         */
+        recordedSequenceIds: Set<Long>? = null,
     ): TimelapseExportResult {
         var effectiveRes = config.resolution
         var fallbackFrom4K = false
@@ -347,7 +618,12 @@ object TimelapseMp4Exporter {
         val replayable = TimelapsePlayer.filterReplayableCommands(commands)
         val holdFrames = max(config.fps, (config.finalHoldSeconds * config.fps).roundToInt())
         val bodyFrames = max(1, config.targetDurationSeconds * config.fps - holdFrames)
-        val sampledSteps = TimelapsePlayer.computeSampledStepIndices(replayable.size, bodyFrames)
+        val sampledSteps = if (recordedSequenceIds == null) {
+            TimelapsePlayer.computeSampledStepIndices(replayable.size, bodyFrames)
+        } else {
+            val eligible = replayable.indices.filter { replayable[it].sequenceId in recordedSequenceIds }.map { it + 1 }
+            TimelapsePlayer.sampleSteps(eligible, bodyFrames)
+        }
         val totalFrames = sampledSteps.size + holdFrames
         val frameDurationUs = 1_000_000L / config.fps.toLong()
 
@@ -384,6 +660,24 @@ object TimelapseMp4Exporter {
                 lastRenderedScaled?.recycle()
                 lastRenderedScaled = letterboxed
                 onProgress((frameIdx + 1).toFloat() / totalFrames.toFloat())
+            }
+
+            // Edits after the last sampled step (e.g. made while paused) still belong to the artwork.
+            if (!isCancelled() && appliedCount < replayable.size) {
+                while (appliedCount < replayable.size) {
+                    DocumentCommandApplier.applyInPlace(layers, replayable[appliedCount], canvasWidthPx, canvasHeightPx)
+                    appliedCount++
+                }
+                val finalComposite = LayerCompositor.composite(
+                    widthPx = canvasWidthPx,
+                    heightPx = canvasHeightPx,
+                    layers = layers,
+                    backgroundColorArgb = Color.WHITE,
+                    excludePrivateAndRef = true,
+                )
+                lastRenderedScaled?.recycle()
+                lastRenderedScaled = letterboxToResolution(finalComposite, effectiveRes.widthPx, effectiveRes.heightPx)
+                finalComposite.recycle()
             }
 
             // Final completed artwork hold (>= 1s per T06)

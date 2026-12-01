@@ -189,7 +189,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Text("Artium 설정 및 백업 (v1.0.0-rc)", style = MaterialTheme.typography.headlineSmall)
+            Text("Artium 설정 및 백업 (v1.0.0-rc2)", style = MaterialTheme.typography.headlineSmall)
         }
 
         ui.statusMessageKo?.let { msg ->

@@ -37,7 +37,7 @@ class BackupRepositoryImpl(
     private val storagePaths: ArtiumStoragePaths,
     private val clockProvider: ClockProvider,
     private val diskSpaceProvider: DiskSpaceProvider,
-    private val appVersion: String = "1.0.0-rc",
+    private val appVersion: String = "1.0.0-rc2",
     private val preCommitHook: (suspend () -> Unit)? = null,
 ) : BackupRepository {
 

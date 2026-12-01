@@ -1,6 +1,28 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+- **최종 갱신**: 2026-11-29 (`1.0.0-rc2` 실기기 피드백 기반 결함 수정 및 안정화 완료)
+- **현재 버전**: `1.0.0-rc2` (`versionCode = 2`)
+- **작업 브랜치**: `fix/1.0.0-rc2-device-validation`
+- **정식 출시 준비 상태**: RC2 코드 수정·자동화 테스트·APK 빌드 완료, **갤럭시 탭 + S펜 실기기 재검증 대기** (`v1.0.0` 태그 미생성)
+
+## 1.0.0-rc 실기기 테스트 결과 및 RC2 수정 내역
+- **정상 확인(보호 대상)**: 펜을 뗄 때 선 끝점 입력(`ACTION_UP`) 정상, 팜 리젝션 정상 → 기존 로직 변경 없이 회귀 테스트 확보.
+- **[문제 1 해결] 작품 저장·불러오기·자동 저장·PNG 내보내기·SAF 연동**:
+  - `DrawingEngineController`에 `loadDocument()`, `resetNewDocument()`, `renameProject()`, `exportThumbnail()`, 투명 배경 지원 `renderComposite()`, 스냅샷 기반 스레드 안전 `saveAtomic()` 구현.
+  - `StudioViewModel`에 앱 전용 `filesDir/artworks/<id>.artium`(SAF ZIP 백업과 100% 호환) 저장·불러오기·다른 이름으로 저장·이름 변경·삭제 확인·썸네일 생성·3.5초 디바운스 Mutex 자동 저장·`ON_STOP` 백그라운드 플러시·재실행 시 최근 작품 자동 복원 구현.
+  - `GalleryMediaStoreExporter` 구현: Android 10+ `MediaStore.Images`(`Pictures/Artium`, `IS_PENDING`, 실패 시 삭제, `content://` 공유/보기) PNG 내보내기.
+  - `StudioScreen` 상단 툴바에 **저장/내보내기 패널** 및 작품함 탭(썸네일·수정 시간·열기·이름변경·삭제 확인) 전면 연결.
+- **[문제 2 해결] S펜 기울기 및 방향 브러시 표현**:
+  - `StylusMotionExtractor`에 `InputDevice.getMotionRange()` 축 지원 판별, `AXIS_TILT`/`AXIS_ORIENTATION` 히스토리컬+현재 포인트 추출, `NaN`/무한대 방어, 캔버스 회전 보정 추가.
+  - `BrushTiltDynamics` 및 `StrokeRasterizer` 확장: 기울기 지원 브러시(연필·목탄·마커·붓·수채·유화)에서 기울기에 따른 타원형 측면 자국 확대·방향 회전·농도/질감 변화 구현(G펜/에어브러시/지우개는 기존 동작 유지).
+  - `BuildConfig.DEBUG` 전용 S펜 기울기/방향/필압/히스토리 실시간 진단 HUD 추가.
+- **[문제 3 해결] 타임랩스 녹화 및 H.264 MP4 갤러리 저장**:
+  - `Mp4VideoEncoder`를 기기 호환성이 높은 `COLOR_FormatSurface` + `createInputSurface()` + 16px 정렬 + `BUFFER_FLAG_CODEC_CONFIG` 필터링 + EOS 드레인 방식으로 전면 안정화.
+  - `Mp4VideoValidator`(`MediaExtractor` + `MediaMetadataRetriever`)로 비디오 트랙·샘플·재생시간·해상도 검증 후에만 성공 처리.
+  - `StudioScreen` 타임랩스 패널에 녹화 시작/일시정지/취소/종료 및 MP4 생성 진행률·`MediaStore.Video`(`Movies/Artium`) 갤러리 저장·재생·공유 버튼 연결.
+
 - **최종 갱신**: 2026-11-28 (M1~M6 전체 코드·300단원/600실습 콘텐츠·통합 연동 완료)
+- **2026-12-01 감사**: 코드·콘텐츠 실사 결과 F12/F16/F17/F18/F23을 '부분 구현/미충족'으로 정정 (`docs/KNOWN_ISSUES.md` 3절 G01~G04, CI-Q01). 아래 [x] 중 해당 항목은 '코드 존재'를 뜻하며 명세 충족을 뜻하지 않는다.
 - **현재 버전 표기**: `1.0.0-rc` (실기기 S펜·MediaCodec·SAF 검증 완료 전까지 정직한 RC 표기 유지)
 
 ## 완료된 마일스톤
@@ -17,14 +39,14 @@
 - [x] 12종 프로 브러시, 수채화/유화/블렌더, 팔레트, 스포이트
 - [x] 참조 레이어 스마트 채색(허용치·틈 닫기·확장·올가미 채색), 선택/변형/리퀴파이/메시/HSB·레벨
 - [x] 도형 자동 보정(원본 보존), 대칭/원근/격자 가이드, 확장 스케치보드
-- [x] 200단계 Undo/Redo, 원자적 `.artium` 저장, 5+ 복구 체크포인트·수동 고정·복사 복원(B07)
+- [~] ⚠ **부분(G02, 스튜디오 미연결)**: 200단계 Undo/Redo, 원자적 `.artium` 저장, 5+ 복구 체크포인트·수동 고정·복사 복원(B07)
 - [x] `.artium` ZIP(Anti-Zip-Slip/SHA-256), PNG/JPEG/WebP, 기본 PSD 8BPS 입출력(미지원 요소 경고 포함)
 - [x] 편집 로그 타임랩스(T01-T08: 512MB 예산 안전 일시정지, 참고/비공개 제외 프라이버시, 스트리밍 H.264 MP4 720p/1080p/조건부4K, 1.5초 정지, 무워터마크)
 - [x] 웹툰(컷/스크린톤/한국어 말풍선/세로 분할 PNG) & 독립 프레임 애니메이션(24+프레임, 1-24fps, 어니언 스킨, PNG/GIF89a/MP4)
 - [x] `:feature:studio` UI(UI06/UI17/UI20, 초보자/전문가 즉시 전환, 집중 모드, 왼손 미러) 및 단위 테스트
 
 ### Milestone 3 — 300단원 커리큘럼, 600실습, 검증기 및 학습 UI (`:core:content`, `:feature:learning`, `tools/content_validator`)
-- [x] 20트랙 × 15단원 = 300개 정규 한국어 단원 & 600개 고유 실습 과제(`-G`/`-I`), 300개 벡터 획 시연, 1,200개 단계/오답 도해, 1,500개 SHA-256 자산 매니페스트
+- [ ] ⚠ **미충족(G01)**: 20트랙 × 15단원 = 300개 정규 한국어 단원 & 600개 고유 실습 과제(`-G`/`-I`), 300개 벡터 획 시연, 1,200개 단계/오답 도해, 1,500개 SHA-256 자산 매니페스트
 - [x] `tools/content_validator/validate_curriculum.py` 자동 검증기 (CI 연동)
 - [x] `ObjectiveEvaluator` (원본 획 균일 호길이 샘플링, 안티치트, `RUBRIC_ONLY` null 점수) & 선택형 수준 진단
 - [x] `MasteryScheduler` (5단계 숙련도, 1/3/7/14일 간격 복습, 스트릭 패널티 없음)
@@ -33,7 +55,7 @@
 ### Milestone 4 — 크로키, 모작, 3D 인체 마네킹 및 종이 스케치 (`:feature:practice`)
 - [x] 108종 오프라인 착의 크로키 풀 & 15분 단계 수업(`30s×6+60s×4+120s×4`), 단조 시계, 백그라운드 일시정지(참고 이미지 유지)
 - [x] 모작(분할/오버레이/트레이싱 분리 기록) & 종이 스케치 4점 원근 보정(B03)
-- [x] 52관절(양손 5손가락 마디 리깅 포함 B09) 3D 인체 마네킹, 관절 가동 한계, 20개 프리셋, OpenGL ES 3.0 렌더러, PNG 출력
+- [~] ⚠ **부분(G03, OpenGL 렌더러 비어 있음)**: 52관절(양손 5손가락 마디 리깅 포함 B09) 3D 인체 마네킹, 관절 가동 한계, 20개 프리셋, OpenGL ES 3.0 렌더러, PNG 출력
 
 ### Milestone 5 — 외부 자료실, 멀티 레퍼런스 보드, AI/기록, 설정 (`:feature:library`, `:feature:review`, `:feature:settings`)
 - [x] 105개 검증된 라이선스 명시 큐레이션 링크, Wikimedia Commons API, SSRF/MIME/용량/라이선스 보안 검증, PureRef형 멀티 레퍼런스 보드(B11)
@@ -45,3 +67,68 @@
 - [x] `REQUIREMENTS_TRACEABILITY.md`, `TEST_REPORT.md`, `CONTENT_SOURCES.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md` 작성
 - [ ] GitHub Actions 최종 통합 PR CI 통과 및 `main` 병합
 - [ ] Galaxy S26 Ultra / Galaxy Tab S9 Ultra 실기기 검증 (`docs/KNOWN_ISSUES.md` 참조)
+
+### 2026-12-01 — 감사 및 콘텐츠 품질 게이트
+- [x] `validate_curriculum.py`에 품질 게이트 Q1~Q4 추가 (`--structure-only` / `--quality-only`, 종료코드 1=구조, 2=품질)
+- [x] `tools/content_validator/test_validate_curriculum.py` 단위 테스트 5개 (로컬 Python 3에서 PASS)
+- [x] CI: 구조 검증(차단) + 검증기 단위 테스트(차단) + 품질 게이트(알려진 실패, 경고로 노출)
+- [x] 추적표·KNOWN_ISSUES·NEXT_TASK 정정
+
+### 2026-12-01 — PR #4(rc2) 병합 및 저장 안전성 수정 (G02)
+- [x] `fix/1.0.0-rc2-device-validation` 병합(문서 충돌은 양쪽 내용 보존)
+- [x] 새 작품 생성·작품 열기 전 미저장 편집을 같은 Mutex 안에서 먼저 저장, 실패 시 전환 취소
+- [x] 뒤로가기(제스처·툴바 화살표) → 저장 완료 후 이탈(`BackHandler`, `saveBeforeExit`), 저장 쓰기 `NonCancellable`
+- [x] 시작 시 자동 복원은 손대지 않은 캔버스에만 적용
+- [x] `StudioViewModelTest` 회귀 5건 추가
+- [x] CI PASS — GitHub Actions run 46626032572 (`b086bf7`): 구조 검증·검증기 테스트·lintDebug·testDebugUnitTest·assembleDebug 통과, 품질 게이트는 예상대로 FAIL(경고). 로컬은 `dl.google.com` 차단으로 Gradle 빌드 불가
+
+### 2026-12-01 — 커리큘럼 재작성 1단계: F01 선과 도형 (G01)
+- [x] `authored_f01.py`: 15단원 고유 이론·이유·복습, 단계 도해 45개 + 오답 도해 15개, G/I 실습 30개(위치·방향·길이·조건을 바꾼 I), 시범 획은 G 목표 궤적
+- [x] `generate_curriculum.py`: 트랙별 저작 모듈을 우선 사용(다른 트랙 출력은 바이트 단위 동일 확인)
+- [x] 도해 프리미티브 확장(POLYLINE·DOT·ARROW·점선·굵기) 및 왜곡 없는 균일 스케일 렌더러
+- [x] 평가기 `geom-eval-1.1.0`: 다중·3차 곡선 경로(+커버리지), 타원 회전, 필압 순서(약-강-약/강-약) 판정
+- [x] 테스트: F01 30개 실습을 목표 궤적으로 그렸을 때 85점 이상, 곡선·회전·필압 순서 회귀
+- [x] 품질 게이트 트랙별 보고: 완전 고유 트랙 1/20 (F01)
+- [x] CI PASS — run 46629237053 (`d4db353`)
+- [ ] 발견: 학습 실습 화면에 캔버스 없음(G05 → 아래에서 해소), 진단 점수 하드코딩(G06, 미해결)
+
+### 2026-12-01 — 학습 실습 캔버스 (G05) 및 새 작품 캔버스 크기 선택
+- [x] `PracticeCanvas` + `PracticeGuideGeometry`(가이드 3단계 오버레이) + 되돌리기/지우기/다시 하기, 빈 제출 미기록, 실제 경과 시간 기록
+- [x] 스튜디오 새 작품: 프리셋 7종(정방형 SNS 1080², 세로 SNS 1080×1350, 가로/세로 FHD, 일러스트 2K, A4 150dpi, 웹툰 800×6400) + 사용자 지정 가로×세로 px(64~8192, 최대 4096²픽셀, 레이어당 메모리 표시, 2048² 초과 시 실기기 미검증 경고)
+- [x] 테스트: `PracticeCanvasLogicTest`(가이드 단계·빈 제출·되돌리기·시간), `CanvasSizeValidatorTest`
+- [x] CI PASS — run 46630096959 (`ecc14fd`)
+
+### 2026-12-01 — 진단 실측 (G06)
+- [x] `LevelDiagnosis.kt`: 진단 10과제 정의, 기술별 결과(측정/자가 점검/미측정), 근거 문장, 총합 점수 없음
+- [x] 진단 화면: 과제별 캔버스(핵심 점만 표시), 측정/자가 점검/건너뛰기/전체 건너뛰기, 마지막에 자신감·관심 트랙
+- [x] 하드코딩 점수(65/65/60) 제거, 진단은 실습 기록·숙련도에 쓰지 않음
+- [x] 테스트: `LevelDiagnosisTest`, `PracticeCanvasLogicTest`(진단 흐름)
+- [x] CI PASS — run 46630935580 attempt 2 (`9e75263`, 1차는 Robolectric jar 다운로드 IOException으로 실패 후 재실행 통과)
+
+### 2026-12-01 — 커리큘럼 재작성 2단계: F02 관찰과 형태 (G01)
+- [x] `authored_f02.py`: 15단원 고유 이론·도해 60개, 관찰 모델(`reference`) 기반 객관 실습 27개 + 실물 관찰 체크리스트 3개
+- [x] 실습 캔버스: 관찰 모델 표시(모든 가이드 단계), 작성자 지정 핵심 점, 기억 과제(첫 획에 모델 숨김), 좌우 반전 보기(보기 전용)
+- [x] 루브릭 평가가 과제별 `checklistKo`를 그대로 보여줌(공통 문구 대체)
+- [x] 생성기: 과제별 평가 방식·기본 가이드 단계·핵심 점 지정, 루브릭 과제는 체크리스트 필수
+- [x] 품질 게이트: 완전 고유 트랙 2/20 (F01, F02)
+- [x] CI: `a64212a` push 결과는 아래 리뷰 수정 커밋과 함께 확인
+
+### 2026-12-01 — PR #5 Codex 리뷰 10건 수정
+- [x] MP4 인코더 입력: `Surface.lockCanvas` → OpenGL ES 2.0/EGL 렌더(`EglFrameRenderer`), 프레임마다 `eglPresentationTimeANDROID`로 타임스탬프 전달
+- [x] 해상도: 요청 크기를 코덱이 지원하면 그대로(1920×1080), 미지원 시에만 정렬 단위로 **올림** + 레터박스. 내보내기 후 실제 해상도가 요청보다 작으면 실패 처리
+- [x] 타임랩스 일시정지: 녹화 구간의 편집만 프레임으로 샘플링, 정지 중 편집은 작품에는 남고 영상에서는 재개 시점에 결과만 등장(T01 안내 문구)
+- [x] 취소·실패 시에도 임시 MP4 삭제(`finally` + `NonCancellable`, T07)
+- [x] 다른 이름으로 저장: 파일 재로드 대신 정체성만 전환(`adoptSavedCopy`) → 저장 중 그린 획·Undo 보존
+- [x] 휴지통에 넣은 열린 작품을 저장해도 휴지통 상태 유지
+- [x] 열려 있지 않은 작품 이름 변경 시 `.artium` 매니페스트도 갱신(실패 시 DB 미변경)
+- [x] 스마트 채우기·제스처 Undo/Redo 등 모든 문서 변경이 자동 저장을 예약(문서 revision 관찰)
+- [x] 실습 캔버스: 펜이 닿거나 호버 중일 때만 손가락 입력 거부(한 번 펜을 쓰면 계속 거부되던 문제)
+- [x] CI PASS — run 46633960757 (`a7d46a4`)
+- [ ] 실기기 MediaCodec 인코딩/재생 검증(에뮬레이터·JVM으로 대체 불가)
+
+### 2026-12-01 — 커리큘럼 재작성 3단계: F03 입체와 공간 (G01)
+- [x] `solid3d.py`: 다면체·회전체·튜브 메시, 평행 투영 카메라, 보이는/숨은 모서리·실루엣, 입체 간 가림, 단면·등고선의 보이는 부분
+- [x] `authored_f03.py`: 15단원 고유 이론·도해 60개, 정답 선을 3D 입체에서 계산한 객관 실습 29개 + 입체 창작 체크리스트 1개
+- [x] 공용 선 단순화(`simplify`)가 닫힌 고리를 한 점으로 무너뜨리던 버그 수정(F01·F02 출력 불변 확인)
+- [x] 품질 게이트: 완전 고유 트랙 3/20 (F01, F02, F03)
+- [ ] CI 결과 확인

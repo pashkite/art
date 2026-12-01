@@ -7,16 +7,24 @@ import com.pashkite.artium.core.content.CurriculumLoader
 import com.pashkite.artium.core.content.DemoStrokeSequence
 import com.pashkite.artium.core.content.DiagramSpec
 import com.pashkite.artium.core.content.EvaluationResult
+import com.pashkite.artium.core.content.DiagnosisMode
+import com.pashkite.artium.core.content.DiagnosisReport
+import com.pashkite.artium.core.content.DiagnosisTask
+import com.pashkite.artium.core.content.DiagnosisTaskResult
+import com.pashkite.artium.core.content.DiagnosisTasks
 import com.pashkite.artium.core.content.LevelDiagnosisEngine
+import com.pashkite.artium.core.content.SelfRating
 import com.pashkite.artium.core.content.MasteryScheduler
 import com.pashkite.artium.core.content.ObjectiveEvaluator
-import com.pashkite.artium.core.drawing.engine.DrawingEngineController
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.Attempt
+import com.pashkite.artium.core.model.EvaluationPolicy
 import com.pashkite.artium.core.model.Exercise
 import com.pashkite.artium.core.model.GuideLevel
 import com.pashkite.artium.core.model.Lesson
+import com.pashkite.artium.core.model.RawStylusPoint
 import com.pashkite.artium.core.model.SkillProgress
+import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StudyEvent
 import com.pashkite.artium.core.model.StudyEventType
 import com.pashkite.artium.core.model.TimeUtils
@@ -47,10 +55,30 @@ data class LearningUiState(
     val selectedExercise: Exercise? = null,
     val activeGuideLevel: GuideLevel = GuideLevel.FULL,
     val lastEvaluation: EvaluationResult? = null,
-    val diagnosisResult: LevelDiagnosisEngine.DiagnosisRecommendation? = null,
+    /** Learner strokes on the practice canvas (1080 x 1080 exercise space), oldest first. */
+    val practiceStrokes: List<StrokeRecord> = emptyList(),
+    val exerciseStartedAtMs: Long = 0L,
+    /** Set when a submission was not recorded (e.g. nothing drawn yet). */
+    val practiceNoticeKo: String? = null,
+    val diagnosis: DiagnosisSessionState = DiagnosisSessionState(),
+    val diagnosisReport: DiagnosisReport? = null,
     val dailyStudyMinutes: Int = 15,
     val onboardingCompleted: Boolean = false,
 )
+
+/** Progress through the optional diagnosis (PRODUCT_SPEC §1); every task can be skipped. */
+data class DiagnosisSessionState(
+    val taskIndex: Int = 0,
+    val strokes: List<StrokeRecord> = emptyList(),
+    val results: Map<String, DiagnosisTaskResult> = emptyMap(),
+    /** Feedback for the task just finished, e.g. its objective score. */
+    val lastFeedbackKo: String? = null,
+    val noticeKo: String? = null,
+) {
+    val tasks: List<DiagnosisTask> get() = DiagnosisTasks.ALL
+    val currentTask: DiagnosisTask? get() = tasks.getOrNull(taskIndex)
+    val allTasksDone: Boolean get() = taskIndex >= tasks.size
+}
 
 @HiltViewModel
 class LearningViewModel @Inject constructor(
@@ -61,12 +89,8 @@ class LearningViewModel @Inject constructor(
 
     private var bundle: BundledCurriculum? = null
 
-    val practiceController = DrawingEngineController(
-        projectId = ArtiumId.newUuid(),
-        projectName = "실습 캔버스",
-        widthPx = 1080,
-        heightPx = 1080,
-    )
+    /** Injectable clock so tests can check recorded durations. */
+    internal var clock: () -> Long = { System.currentTimeMillis() }
 
     val allSkillProgress: StateFlow<List<SkillProgress>> = curriculumRepository.observeAllSkillProgress()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -175,6 +199,31 @@ class LearningViewModel @Inject constructor(
             activeGuideLevel = exercise.defaultGuideLevel,
             subScreen = LearningSubScreen.EXERCISE_PRACTICE,
             lastEvaluation = null,
+            practiceStrokes = emptyList(),
+            exerciseStartedAtMs = clock(),
+            practiceNoticeKo = null,
+        )
+    }
+
+    fun addPracticeStroke(rawPoints: List<RawStylusPoint>) {
+        val stroke = PracticeStrokeFactory.fromRaw(ArtiumId.newUuid(), rawPoints, clock()) ?: return
+        _uiState.value = _uiState.value.copy(
+            practiceStrokes = _uiState.value.practiceStrokes + stroke,
+            practiceNoticeKo = null,
+        )
+    }
+
+    fun undoPracticeStroke() {
+        _uiState.value = _uiState.value.copy(practiceStrokes = _uiState.value.practiceStrokes.dropLast(1))
+    }
+
+    /** Clears the canvas for another try; the timer restarts so durations stay honest. */
+    fun clearPractice() {
+        _uiState.value = _uiState.value.copy(
+            practiceStrokes = emptyList(),
+            lastEvaluation = null,
+            practiceNoticeKo = null,
+            exerciseStartedAtMs = clock(),
         )
     }
 
@@ -184,22 +233,31 @@ class LearningViewModel @Inject constructor(
 
     fun submitCurrentExercise() {
         val exercise = _uiState.value.selectedExercise ?: return
-        val strokes = practiceController.getAllRecordedStrokes()
+        val strokes = _uiState.value.practiceStrokes
+        if (strokes.isEmpty()) {
+            // Nothing drawn: do not record an attempt or touch mastery (no fake 0-point history).
+            _uiState.value = _uiState.value.copy(
+                practiceNoticeKo = "아직 그린 선이 없습니다. 캔버스에 그린 뒤 제출하세요. (기록되지 않았습니다)",
+            )
+            return
+        }
         val eval = ObjectiveEvaluator.evaluate(
             policy = exercise.evaluationPolicy,
             guideSpecJson = exercise.guideSpecJson,
             strokes = strokes,
         )
-        _uiState.value = _uiState.value.copy(lastEvaluation = eval)
+        val now = clock()
+        val durationSeconds = ((now - _uiState.value.exerciseStartedAtMs) / 1000L).toInt().coerceAtLeast(1)
+        val guideLevelUsed = _uiState.value.activeGuideLevel
+        _uiState.value = _uiState.value.copy(lastEvaluation = eval, practiceNoticeKo = null)
 
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
             curriculumRepository.recordAttempt(
                 Attempt(
                     id = ArtiumId.newUuid(),
                     exerciseId = exercise.id,
-                    guideLevelUsed = _uiState.value.activeGuideLevel,
-                    durationSeconds = 120,
+                    guideLevelUsed = guideLevelUsed,
+                    durationSeconds = durationSeconds,
                     objectiveScore = eval.score,
                     rubricJson = eval.rubricJson,
                     algorithmVersion = eval.algorithmVersion,
@@ -218,7 +276,7 @@ class LearningViewModel @Inject constructor(
                     id = ArtiumId.newUuid(),
                     type = StudyEventType.EXERCISE_COMPLETED,
                     relatedId = exercise.id,
-                    durationSeconds = 120,
+                    durationSeconds = durationSeconds,
                     timestampMs = now,
                     localDateKey = TimeUtils.toLocalDateKey(now),
                 ),
@@ -227,29 +285,95 @@ class LearningViewModel @Inject constructor(
     }
 
     fun openDiagnosis() {
-        _uiState.value = _uiState.value.copy(subScreen = LearningSubScreen.DIAGNOSIS)
+        _uiState.value = _uiState.value.copy(
+            subScreen = LearningSubScreen.DIAGNOSIS,
+            diagnosis = DiagnosisSessionState(),
+            diagnosisReport = null,
+        )
     }
 
-    fun runDiagnosis(confidence: Int, goalTrack: String) {
-        val rec = LevelDiagnosisEngine.recommend(
-            LevelDiagnosisEngine.DiagnosisInput(
-                lineScore = 65,
-                circleScore = 65,
-                perspectiveScore = 60,
-                confidenceSelfCheck = confidence,
-                preferredGoalTrack = goalTrack,
-            ),
+    private fun updateDiagnosis(transform: (DiagnosisSessionState) -> DiagnosisSessionState) {
+        _uiState.value = _uiState.value.copy(diagnosis = transform(_uiState.value.diagnosis))
+    }
+
+    fun addDiagnosisStroke(rawPoints: List<RawStylusPoint>) {
+        val stroke = PracticeStrokeFactory.fromRaw(ArtiumId.newUuid(), rawPoints, clock()) ?: return
+        updateDiagnosis { it.copy(strokes = it.strokes + stroke, noticeKo = null) }
+    }
+
+    fun undoDiagnosisStroke() = updateDiagnosis { it.copy(strokes = it.strokes.dropLast(1)) }
+
+    fun clearDiagnosisStrokes() = updateDiagnosis { it.copy(strokes = emptyList(), noticeKo = null) }
+
+    private fun advanceDiagnosis(result: DiagnosisTaskResult?, feedbackKo: String) = updateDiagnosis { d ->
+        d.copy(
+            taskIndex = d.taskIndex + 1,
+            strokes = emptyList(),
+            results = if (result != null) d.results + (result.taskId to result) else d.results - (d.currentTask?.id ?: ""),
+            lastFeedbackKo = feedbackKo,
+            noticeKo = null,
         )
-        _uiState.value = _uiState.value.copy(diagnosisResult = rec)
+    }
+
+    /** Scores an objective diagnosis task from the learner's real strokes. */
+    fun submitDiagnosisTask() {
+        val d = _uiState.value.diagnosis
+        val task = d.currentTask ?: return
+        if (task.mode != DiagnosisMode.OBJECTIVE) return
+        if (d.strokes.isEmpty()) {
+            updateDiagnosis { it.copy(noticeKo = "그린 선이 없습니다. 그리거나 '건너뛰기'를 누르세요(건너뛴 과제는 미측정으로 남습니다).") }
+            return
+        }
+        val eval = ObjectiveEvaluator.evaluate(task.mode.toPolicy(), task.guideSpecJson, d.strokes)
+        val score = eval.score
+        if (score == null) {
+            advanceDiagnosis(null, "${task.skill.labelKo}: 평가할 수 없어 미측정으로 남깁니다. (${eval.rubricSummaryKo})")
+        } else {
+            advanceDiagnosis(DiagnosisTaskResult(task.id, objectiveScore = score), "${task.skill.labelKo}: ${score}점 · ${eval.rubricSummaryKo}")
+        }
+    }
+
+    /** Self rating for tasks with no objective score; requires a drawing so the rating refers to real work. */
+    fun rateDiagnosisTask(rating: SelfRating) {
+        val d = _uiState.value.diagnosis
+        val task = d.currentTask ?: return
+        if (task.mode != DiagnosisMode.SELF_RATED) return
+        if (d.strokes.isEmpty()) {
+            updateDiagnosis { it.copy(noticeKo = "먼저 그린 뒤 점검 항목을 보고 평가하세요. 그리지 않을 거라면 '건너뛰기'를 누르세요.") }
+            return
+        }
+        advanceDiagnosis(DiagnosisTaskResult(task.id, selfRating = rating), "${task.skill.labelKo}: 자가 점검 '${rating.labelKo}'")
+    }
+
+    fun skipDiagnosisTask() {
+        val task = _uiState.value.diagnosis.currentTask ?: return
+        advanceDiagnosis(null, "${task.skill.labelKo}: 건너뜀 (미측정)")
+    }
+
+    /** "전 단계 건너뛰기": go straight to the summary; untouched tasks stay unmeasured. */
+    fun skipRemainingDiagnosis() = updateDiagnosis {
+        it.copy(taskIndex = it.tasks.size, strokes = emptyList(), lastFeedbackKo = null, noticeKo = null)
+    }
+
+    fun finishDiagnosis(confidence: Int, goalTrack: String) {
+        val report = LevelDiagnosisEngine.report(
+            results = _uiState.value.diagnosis.results.values.toList(),
+            confidenceSelfCheck = confidence,
+            preferredGoalTrack = goalTrack,
+        )
+        _uiState.value = _uiState.value.copy(diagnosisReport = report)
         viewModelScope.launch {
             settingsRepository.update {
                 it.copy(
                     onboardingCompleted = true,
-                    selectedGoalTracks = rec.recommendedTrackIds.toSet(),
+                    selectedGoalTracks = report.recommendedTrackIds.toSet(),
                 )
             }
         }
     }
+
+    private fun DiagnosisMode.toPolicy(): EvaluationPolicy =
+        if (this == DiagnosisMode.OBJECTIVE) EvaluationPolicy.OBJECTIVE else EvaluationPolicy.RUBRIC_ONLY
 
     fun navigateBackToMap() {
         _uiState.value = _uiState.value.copy(subScreen = LearningSubScreen.TRACK_MAP)
