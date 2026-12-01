@@ -1,5 +1,7 @@
 package com.pashkite.artium.feature.studio
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,25 +30,34 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,7 +67,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,22 +79,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import com.pashkite.artium.core.drawing.media.ScreentonePattern
 import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
 import com.pashkite.artium.core.model.HandMode
 import com.pashkite.artium.core.model.LayerType
+import com.pashkite.artium.core.model.Project
 import com.pashkite.artium.core.model.ProjectType
 import com.pashkite.artium.core.model.StudioMode
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/**
- * Full Artium Studio Screen combining:
- * - UI06: Professional Drawing Canvas (Beginner/Advanced toggle, Focus mode, Left-hand mirror,
- *   Brushes, Palettes, Typed Layers, Smart Fill, Guides, Timelapse)
- * - UI17: Artwork Gallery & 30-day Trash
- * - UI20: Webtoon (Panels/Screentones/Speech Bubbles) & Frame-by-Frame Animation (Onion Skin)
- */
 @Composable
 fun StudioScreen(
     modifier: Modifier = Modifier,
@@ -92,6 +109,18 @@ fun StudioScreen(
     val animState by viewModel.animationController.state.collectAsState()
     val activeProjects by viewModel.activeProjects.collectAsState()
     val trashedProjects by viewModel.trashedProjects.collectAsState()
+
+    // Flush auto-save safely when app transitions to background
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushAutoSaveOnBackground()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         if (!ui.focusMode) {
@@ -104,7 +133,7 @@ fun StudioScreen(
                 Tab(
                     selected = ui.workspaceTab == StudioWorkspaceTab.GALLERY,
                     onClick = { viewModel.selectWorkspaceTab(StudioWorkspaceTab.GALLERY) },
-                    text = { Text("작품함") },
+                    text = { Text("작품함 (${activeProjects.size})") },
                 )
                 Tab(
                     selected = ui.workspaceTab == StudioWorkspaceTab.WEBTOON,
@@ -142,7 +171,10 @@ fun StudioScreen(
             StudioWorkspaceTab.GALLERY -> GalleryWorkspaceContent(
                 activeProjects = activeProjects,
                 trashedProjects = trashedProjects,
+                currentProjectId = canvasState.projectId,
                 onCreateProject = { name, type, w, h -> viewModel.createNewProjectEntry(name, type, w, h) },
+                onOpenProject = viewModel::openProject,
+                onRenameProject = viewModel::renameProject,
                 onTrash = viewModel::moveProjectToTrash,
                 onRestore = viewModel::restoreProjectFromTrash,
             )
@@ -170,9 +202,9 @@ private fun DrawingWorkspaceContent(
     canRedo: Boolean,
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
+    val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Top studio toolbar (hidden in Focus mode)
         if (!ui.focusMode) {
             Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -183,21 +215,31 @@ private fun DrawingWorkspaceContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { viewModel.drawingController.undo() }, enabled = canUndo) {
+                        IconButton(onClick = { viewModel.drawingController.undo(); viewModel.notifyCanvasEdited() }, enabled = canUndo) {
                             Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "실행 취소")
                         }
-                        IconButton(onClick = { viewModel.drawingController.redo() }, enabled = canRedo) {
+                        IconButton(onClick = { viewModel.drawingController.redo(); viewModel.notifyCanvasEdited() }, enabled = canRedo) {
                             Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "다시 실행")
                         }
                         FilterChip(
                             selected = ui.studioMode == StudioMode.ADVANCED,
                             onClick = viewModel::toggleStudioMode,
                             label = {
-                                Text(if (ui.studioMode == StudioMode.ADVANCED) "전문가 모드" else "초보자 모드")
+                                Text(if (ui.studioMode == StudioMode.ADVANCED) "전문가" else "초보자")
                             },
                         )
+                        Spacer(Modifier.width(6.dp))
+                        val saveBadge = when {
+                            ui.saveStatus == SaveStatus.SAVING -> "저장 중..."
+                            canvasState.isDirty -> "${canvasState.projectName} *"
+                            else -> "${canvasState.projectName} (저장됨)"
+                        }
+                        Text(saveBadge, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = viewModel::toggleFilePanel) {
+                            Icon(Icons.Filled.Save, contentDescription = "저장 및 내보내기")
+                        }
                         IconButton(onClick = viewModel::toggleBrushPanel) {
                             Icon(Icons.Filled.Brush, contentDescription = "브러시")
                         }
@@ -208,7 +250,20 @@ private fun DrawingWorkspaceContent(
                             Icon(Icons.Filled.Layers, contentDescription = "레이어")
                         }
                         IconButton(onClick = viewModel::toggleTimelapsePanel) {
-                            Icon(Icons.Filled.Movie, contentDescription = "타임랩스")
+                            Icon(
+                                Icons.Filled.Movie,
+                                contentDescription = "타임랩스 녹화",
+                                tint = if (ui.timelapseState == TimelapseRecordingState.RECORDING) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        if (BuildConfig.DEBUG) {
+                            IconButton(onClick = viewModel::toggleStylusDebugHud) {
+                                Icon(
+                                    Icons.Filled.BugReport,
+                                    contentDescription = "S펜 기울기 진단",
+                                    tint = if (ui.showStylusDebugHud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                         IconButton(onClick = viewModel::toggleFocusMode) {
                             Icon(Icons.Filled.Fullscreen, contentDescription = "집중 모드")
@@ -219,14 +274,45 @@ private fun DrawingWorkspaceContent(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // Main drawing canvas
             StudioCanvasView(
                 controller = viewModel.drawingController,
                 activeTool = ui.activeTool,
+                inputMode = ui.inputMode,
+                sPenOnly = ui.sPenOnly,
+                twoFingerUndoEnabled = ui.twoFingerUndoEnabled,
+                threeFingerRedoEnabled = ui.threeFingerRedoEnabled,
+                debugTelemetryEnabled = BuildConfig.DEBUG && ui.showStylusDebugHud,
+                onStylusTelemetry = viewModel::updateStylusTelemetry,
+                onStrokeCommitted = { viewModel.notifyCanvasEdited() },
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Focus mode exit pill
+            // Debug-only S-Pen Tilt & Orientation Diagnostic HUD (BuildConfig.DEBUG)
+            if (BuildConfig.DEBUG && ui.showStylusDebugHud) {
+                val t = ui.stylusTelemetry
+                Surface(
+                    color = Color(0xDD111827),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = buildString {
+                            appendLine("[S-Pen 진단 · DEBUG]")
+                            appendLine("도구: ${t.toolType.name} (스타일러스=${t.isStylus})")
+                            appendLine("필압: ${"%.3f".format(t.pressure)} | 히스토리: ${t.historySize}")
+                            appendLine("기울기: ${"%.3f".format(t.tiltRadians)} rad (${"%.1f".format(t.tiltDegrees)}°) [축지원=${t.tiltAxisSupported}]")
+                            appendLine("방향: ${"%.3f".format(t.orientationRadians)} rad [축지원=${t.orientationAxisSupported}]")
+                            append("브러시 기울기: ${t.brushTiltEnabled} | 자국: ${"%.1f".format(t.effectiveMajorPx)}×${"%.1f".format(t.effectiveMinorPx)}px")
+                        },
+                        color = Color(0xFFF8FAFC),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+
             if (ui.focusMode) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -241,7 +327,6 @@ private fun DrawingWorkspaceContent(
                 }
             }
 
-            // Left-hand or right-hand floating tool rail
             if (!ui.focusMode) {
                 val railAlignment = if (ui.handMode == HandMode.LEFT) Alignment.CenterEnd else Alignment.CenterStart
                 Surface(
@@ -299,8 +384,109 @@ private fun DrawingWorkspaceContent(
                 }
             }
 
-            // Contextual side panel (depth <= 1 per STUDIO_SPEC S04)
             val panelAlignment = if (ui.handMode == HandMode.LEFT) Alignment.CenterStart else Alignment.CenterEnd
+
+            // File / Save / Save As / PNG Export Panel
+            if (ui.showFilePanel) {
+                var saveAsName by remember(canvasState.projectName) { mutableStateOf("${canvasState.projectName} 사본") }
+                Surface(
+                    tonalElevation = 6.dp,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .align(panelAlignment)
+                        .padding(12.dp)
+                        .width(300.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("작품 저장 및 내보내기", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "현재 작품: ${canvasState.projectName} (${canvasState.widthPx}×${canvasState.heightPx} · 레이어 ${canvasState.layers.size}개)\n자동 저장: 편집 후 3.5초 및 백그라운드 전환 시 자동 저장",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(
+                            onClick = { viewModel.saveCurrentProject(isAutoSave = false) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Filled.Save, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("지금 저장 (.artium)")
+                        }
+                        OutlinedTextField(
+                            value = saveAsName,
+                            onValueChange = { saveAsName = it },
+                            label = { Text("다른 이름으로 저장 제목") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.saveProjectAs(saveAsName) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("다른 이름으로 저장 (복제)")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("PNG 투명 배경 내보내기", style = MaterialTheme.typography.bodySmall)
+                            Switch(
+                                checked = ui.exportTransparentBg,
+                                onCheckedChange = viewModel::setExportTransparentBg,
+                            )
+                        }
+                        Button(
+                            onClick = viewModel::exportPngToGallery,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("갤러리로 PNG 내보내기")
+                        }
+                        ui.lastExportedPng?.let { png ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                GalleryMediaStoreExporter.createViewIntent(png.uri, "image/png"),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("갤러리 보기")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                GalleryMediaStoreExporter.createShareIntent(png.uri, "image/png", "PNG 작품 공유"),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("공유")
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.toggleFilePanel()
+                                viewModel.selectWorkspaceTab(StudioWorkspaceTab.GALLERY)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("작품함 열기 (불러오기 · 관리)")
+                        }
+                    }
+                }
+            }
+
             if (ui.showBrushPanel) {
                 Surface(
                     tonalElevation = 6.dp,
@@ -351,7 +537,9 @@ private fun DrawingWorkspaceContent(
                             FilterChip(
                                 selected = canvasState.selectedBrush.id == preset.id,
                                 onClick = { viewModel.drawingController.selectBrush(preset) },
-                                label = { Text(preset.nameKo) },
+                                label = {
+                                    Text(if (preset.tiltSupported) "${preset.nameKo} · 기울기" else preset.nameKo)
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -474,29 +662,105 @@ private fun DrawingWorkspaceContent(
                     modifier = Modifier
                         .align(panelAlignment)
                         .padding(12.dp)
-                        .width(280.dp),
+                        .width(300.dp),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("타임랩스 (워터마크 없음)", style = MaterialTheme.typography.titleMedium)
+                        Text("타임랩스 녹화 · MP4 내보내기", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "기록된 편집 명령: ${canvasState.commandCount}개\n참고/비공개 레이어는 자동 제외됩니다.",
+                            text = "상태: ${ui.timelapseState.labelKo} · 편집 명령 ${canvasState.commandCount}건\n참고/비공개 레이어·UI는 자동 제외 (무워터마크)",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (ui.timelapseState == TimelapseRecordingState.ENCODING) {
+                            LinearProgressIndicator(
+                                progress = { ui.timelapseProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text("인코딩 진행률: ${(ui.timelapseProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                        }
                         TimelapseResolution.entries.forEach { res ->
                             FilterChip(
                                 selected = ui.timelapseResolution == res,
                                 onClick = { viewModel.selectTimelapseResolution(res) },
                                 label = { Text(res.labelKo) },
+                                enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        Text(
-                            text = "최종 완성작 정지 유지: 1.5초 · H.264 MP4 스트리밍 출력",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (ui.timelapseState != TimelapseRecordingState.RECORDING && ui.timelapseState != TimelapseRecordingState.PAUSED) {
+                                Button(
+                                    onClick = viewModel::startTimelapseRecording,
+                                    enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Filled.FiberManualRecord, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("녹화 시작")
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = viewModel::toggleTimelapsePause,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(if (ui.timelapseState == TimelapseRecordingState.PAUSED) "재개" else "일시정지")
+                                }
+                            }
+                            if (ui.timelapseState == TimelapseRecordingState.RECORDING ||
+                                ui.timelapseState == TimelapseRecordingState.PAUSED ||
+                                ui.timelapseState == TimelapseRecordingState.ENCODING
+                            ) {
+                                OutlinedButton(
+                                    onClick = viewModel::cancelTimelapseRecording,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("취소")
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { viewModel.stopAndExportTimelapseMp4() },
+                            enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("녹화 종료 및 MP4 갤러리 저장")
+                        }
+                        ui.lastExportedMp4?.let { mp4 ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                GalleryMediaStoreExporter.createViewIntent(mp4.uri, "video/mp4"),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("영상 재생")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                GalleryMediaStoreExporter.createShareIntent(mp4.uri, "video/mp4", "타임랩스 MP4 공유"),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("공유")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -506,13 +770,61 @@ private fun DrawingWorkspaceContent(
 
 @Composable
 private fun GalleryWorkspaceContent(
-    activeProjects: List<com.pashkite.artium.core.model.Project>,
-    trashedProjects: List<com.pashkite.artium.core.model.Project>,
+    activeProjects: List<Project>,
+    trashedProjects: List<Project>,
+    currentProjectId: String,
     onCreateProject: (String, ProjectType, Int, Int) -> Unit,
+    onOpenProject: (Project) -> Unit,
+    onRenameProject: (Project, String) -> Unit,
     onTrash: (String) -> Unit,
     onRestore: (String) -> Unit,
 ) {
     var newTitle by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<Project?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var deleteConfirmTarget by remember { mutableStateOf<Project?>(null) }
+    val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA) }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("작품 이름 변경") },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("새 이름") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRenameProject(target, renameInput)
+                    renameTarget = null
+                }) { Text("변경") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("취소") }
+            },
+        )
+    }
+
+    deleteConfirmTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmTarget = null },
+            title = { Text("작품 삭제 확인") },
+            text = { Text("'${target.name}' 작품을 휴지통으로 이동하시겠습니까? (30일간 복원 가능)") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onTrash(target.id)
+                    deleteConfirmTarget = null
+                }) { Text("휴지통으로 이동") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmTarget = null }) { Text("취소") }
+            },
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -527,34 +839,71 @@ private fun GalleryWorkspaceContent(
                 onValueChange = { newTitle = it },
                 label = { Text("작품 제목") },
                 modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onCreateProject(newTitle, ProjectType.FREE_DRAWING, 2048, 2048); newTitle = "" }) {
+                Button(onClick = { onCreateProject(newTitle, ProjectType.FREE_DRAWING, 1080, 1080); newTitle = "" }) {
+                    Text("정방형 1080")
+                }
+                OutlinedButton(onClick = { onCreateProject(newTitle, ProjectType.FREE_DRAWING, 2048, 2048); newTitle = "" }) {
                     Text("일러스트 2K")
                 }
                 OutlinedButton(onClick = { onCreateProject(newTitle, ProjectType.WEBTOON, 800, 6400); newTitle = "" }) {
                     Text("웹툰 세로컷")
                 }
-                OutlinedButton(onClick = { onCreateProject(newTitle, ProjectType.ANIMATION, 512, 512); newTitle = "" }) {
-                    Text("애니메이션")
-                }
             }
         }
-        item { Text("내 작품 (${activeProjects.size})", style = MaterialTheme.typography.titleMedium) }
+        item { Text("저장된 내 작품 (${activeProjects.size}) · 탭하여 열기", style = MaterialTheme.typography.titleMedium) }
         items(activeProjects, key = { it.id }) { proj ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+            val thumbBitmap = remember(proj.thumbnailPath, proj.updatedAtMs) {
+                proj.thumbnailPath?.let { path ->
+                    val f = File(path)
+                    if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+                }
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenProject(proj) },
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
-                        Text(proj.name, style = MaterialTheme.typography.titleSmall)
-                        Text("${proj.type.name} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (thumbBitmap != null) {
+                            Image(
+                                bitmap = thumbBitmap.asImageBitmap(),
+                                contentDescription = "${proj.name} 썸네일",
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Column {
+                            Text(
+                                text = if (proj.id == currentProjectId) "${proj.name} (편집 중)" else proj.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (proj.id == currentProjectId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text("${proj.type.name} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall)
+                            Text("수정: ${dateFmt.format(Date(proj.updatedAtMs))}", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
-                    IconButton(onClick = { onTrash(proj.id) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "휴지통으로 이동")
+                    Row {
+                        IconButton(onClick = {
+                            renameInput = proj.name
+                            renameTarget = proj
+                        }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "이름 변경")
+                        }
+                        IconButton(onClick = { deleteConfirmTarget = proj }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "휴지통으로 이동")
+                        }
                     }
                 }
             }

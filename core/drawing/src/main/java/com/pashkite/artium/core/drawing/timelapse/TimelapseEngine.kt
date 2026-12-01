@@ -180,51 +180,148 @@ interface VideoFrameSink : AutoCloseable {
     fun finish()
 }
 
+data class Mp4ValidationReport(
+    val isValid: Boolean,
+    val fileSizeBytes: Long,
+    val hasVideoTrack: Boolean,
+    val mimeType: String? = null,
+    val widthPx: Int = 0,
+    val heightPx: Int = 0,
+    val durationMs: Long = 0L,
+    val hasSamples: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 /**
- * Hardware/Software Android MediaCodec H.264 (AVC) + MediaMuxer MP4 streaming encoder.
- * Shared by TimelapseMp4Exporter and AnimationTimelineController (PROJECT.md §Interface Contracts).
+ * Validates generated MP4 files using MediaExtractor and MediaMetadataRetriever
+ * so we NEVER report export success for 0-byte, trackless, or corrupted containers.
+ */
+object Mp4VideoValidator {
+    fun validate(file: File): Mp4ValidationReport {
+        if (!file.exists() || file.length() <= 0L) {
+            return Mp4ValidationReport(
+                isValid = false,
+                fileSizeBytes = if (file.exists()) file.length() else 0L,
+                hasVideoTrack = false,
+                errorMessage = "MP4 파일이 존재하지 않거나 0바이트입니다.",
+            )
+        }
+        val extractor = android.media.MediaExtractor()
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var videoTrackIndex = -1
+            var videoMime: String? = null
+            var trackW = 0
+            var trackH = 0
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME)
+                if (mime != null && mime.startsWith("video/")) {
+                    videoTrackIndex = i
+                    videoMime = mime
+                    if (fmt.containsKey(MediaFormat.KEY_WIDTH)) trackW = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                    if (fmt.containsKey(MediaFormat.KEY_HEIGHT)) trackH = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                    break
+                }
+            }
+            var hasSamples = false
+            if (videoTrackIndex >= 0) {
+                extractor.selectTrack(videoTrackIndex)
+                val probeBuf = java.nio.ByteBuffer.allocate(256 * 1024)
+                hasSamples = extractor.readSampleData(probeBuf, 0) > 0
+            }
+
+            retriever.setDataSource(file.absolutePath)
+            val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val metaW = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: trackW
+            val metaH = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: trackH
+
+            val valid = videoTrackIndex >= 0 && hasSamples && durationMs > 0L && metaW > 0 && metaH > 0
+            Mp4ValidationReport(
+                isValid = valid,
+                fileSizeBytes = file.length(),
+                hasVideoTrack = videoTrackIndex >= 0,
+                mimeType = videoMime,
+                widthPx = metaW,
+                heightPx = metaH,
+                durationMs = durationMs,
+                hasSamples = hasSamples,
+                errorMessage = if (valid) null else "유효한 비디오 트랙/샘플 또는 재생 시간을 확인하지 못했습니다.",
+            )
+        } catch (t: Throwable) {
+            Mp4ValidationReport(
+                isValid = false,
+                fileSizeBytes = file.length(),
+                hasVideoTrack = false,
+                errorMessage = "MP4 검증 오류: ${t.message}",
+            )
+        } finally {
+            runCatching { extractor.release() }
+            runCatching { retriever.release() }
+        }
+    }
+}
+
+/**
+ * Hardware-universal Android MediaCodec H.264 (AVC) + MediaMuxer MP4 streaming encoder.
+ * Uses COLOR_FormatSurface + createInputSurface() so Galaxy Tab / Phone hardware encoders
+ * handle color conversion and stride alignment reliably without YUV buffer mismatches.
  */
 class Mp4VideoEncoder(
     private val outputFile: File,
-    private val width: Int,
-    private val height: Int,
+    width: Int,
+    height: Int,
     private val fps: Int,
-    private val bitRate: Int = width * height * 4,
+    bitRate: Int = (width * height * 4).coerceIn(1_500_000, 16_000_000),
 ) : VideoFrameSink {
 
+    // Align to 16px macroblock boundaries required by hardware H.264 encoders
+    private val alignedWidth: Int = max(64, width and 15.inv())
+    private val alignedHeight: Int = max(64, height and 15.inv())
+
     private val codec: MediaCodec
+    private val inputSurface: android.view.Surface
     private val muxer: MediaMuxer
     private val bufferInfo = MediaCodec.BufferInfo()
     private var trackIndex: Int = -1
     private var muxerStarted: Boolean = false
     private var finished: Boolean = false
+    private var lastPtsUs: Long = -1L
+    var writtenVideoSamples: Int = 0
+        private set
 
     init {
         outputFile.parentFile?.mkdirs()
-        val alignedW = width and 1.inv()
-        val alignedH = height and 1.inv()
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, alignedW, alignedH).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        if (outputFile.exists()) outputFile.delete()
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, alignedWidth, alignedHeight).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        inputSurface = codec.createInputSurface()
         codec.start()
         muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     }
 
     override fun writeFrame(frameBitmap: Bitmap, presentationTimeUs: Long) {
-        val alignedW = width and 1.inv()
-        val alignedH = height and 1.inv()
-        val yuv = argbToNv12(frameBitmap, alignedW, alignedH)
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
-            val inputBuffer = codec.getInputBuffer(inputIndex)
-            inputBuffer?.clear()
-            inputBuffer?.put(yuv)
-            codec.queueInputBuffer(inputIndex, 0, yuv.size, presentationTimeUs, 0)
+        val monotonicPts = if (presentationTimeUs <= lastPtsUs) lastPtsUs + (1_000_000L / max(1, fps)) else presentationTimeUs
+        lastPtsUs = monotonicPts
+
+        val surfaceCanvas = inputSurface.lockCanvas(null)
+        try {
+            surfaceCanvas.drawColor(Color.WHITE)
+            surfaceCanvas.drawBitmap(
+                frameBitmap,
+                null,
+                Rect(0, 0, alignedWidth, alignedHeight),
+                null,
+            )
+        } finally {
+            inputSurface.unlockCanvasAndPost(surfaceCanvas)
         }
         drainEncoder(endOfStream = false)
     }
@@ -232,29 +329,38 @@ class Mp4VideoEncoder(
     override fun finish() {
         if (finished) return
         finished = true
-        val inputIndex = codec.dequeueInputBuffer(10_000L)
-        if (inputIndex >= 0) {
-            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-        }
+        codec.signalEndOfInputStream()
         drainEncoder(endOfStream = true)
     }
 
     override fun close() {
-        runCatching { finish() }
-        runCatching { codec.stop() }
-        runCatching { codec.release() }
-        if (muxerStarted) {
-            runCatching { muxer.stop() }
+        var success = false
+        try {
+            finish()
+            success = muxerStarted && writtenVideoSamples > 0
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { inputSurface.release() }
+            if (muxerStarted) {
+                runCatching { muxer.stop() }
+            }
+            runCatching { muxer.release() }
+            if (!success && outputFile.exists()) {
+                outputFile.delete()
+            }
         }
-        runCatching { muxer.release() }
     }
 
     private fun drainEncoder(endOfStream: Boolean) {
+        var tryAgainCount = 0
         while (true) {
             val outIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
             when {
                 outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (!endOfStream) break
+                    tryAgainCount++
+                    if (tryAgainCount > 250) break // safety timeout ~2.5s
                 }
                 outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     if (!muxerStarted) {
@@ -264,11 +370,17 @@ class Mp4VideoEncoder(
                     }
                 }
                 outIndex >= 0 -> {
+                    tryAgainCount = 0
                     val encodedData = codec.getOutputBuffer(outIndex)
+                    val isCodecConfig = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                    if (isCodecConfig) {
+                        bufferInfo.size = 0
+                    }
                     if (encodedData != null && bufferInfo.size > 0 && muxerStarted) {
                         encodedData.position(bufferInfo.offset)
                         encodedData.limit(bufferInfo.offset + bufferInfo.size)
                         muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
+                        writtenVideoSamples++
                     }
                     codec.releaseOutputBuffer(outIndex, false)
                     if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
@@ -288,33 +400,6 @@ class Mp4VideoEncoder(
                     }.getOrDefault(false)
             }
         }.getOrDefault(false)
-
-        internal fun argbToNv12(bitmap: Bitmap, w: Int, h: Int): ByteArray {
-            val scaled = if (bitmap.width == w && bitmap.height == h) bitmap else Bitmap.createScaledBitmap(bitmap, w, h, true)
-            val argb = IntArray(w * h)
-            scaled.getPixels(argb, 0, w, 0, 0, w, h)
-            val yuv = ByteArray(w * h * 3 / 2)
-            var yIdx = 0
-            var uvIdx = w * h
-            for (j in 0 until h) {
-                for (i in 0 until w) {
-                    val p = argb[j * w + i]
-                    val r = (p shr 16) and 0xFF
-                    val g = (p shr 8) and 0xFF
-                    val b = p and 0xFF
-                    val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-                    yuv[yIdx++] = y.coerceIn(0, 255).toByte()
-                    if (j % 2 == 0 && i % 2 == 0) {
-                        val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-                        val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-                        yuv[uvIdx++] = u.coerceIn(0, 255).toByte()
-                        yuv[uvIdx++] = v.coerceIn(0, 255).toByte()
-                    }
-                }
-            }
-            if (scaled !== bitmap) scaled.recycle()
-            return yuv
-        }
     }
 }
 

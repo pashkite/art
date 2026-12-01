@@ -150,10 +150,60 @@ class InputFilterPolicy(
 }
 
 /**
+ * Debug-only stylus input telemetry snapshot for real-device S-Pen verification (BuildConfig.DEBUG).
+ */
+data class StylusDebugTelemetry(
+    val isStylus: Boolean = false,
+    val toolType: StylusToolType = StylusToolType.UNKNOWN,
+    val pressure: Float = 0f,
+    val tiltRadians: Float = 0f,
+    val tiltDegrees: Float = 0f,
+    val orientationRadians: Float = 0f,
+    val historySize: Int = 0,
+    val tiltAxisSupported: Boolean = false,
+    val orientationAxisSupported: Boolean = false,
+    val brushTiltEnabled: Boolean = false,
+    val effectiveMajorPx: Float = 0f,
+    val effectiveMinorPx: Float = 0f,
+)
+
+/**
  * Extracts raw document-space stylus telemetry from Android MotionEvent while
  * strictly separating predicted points from committed raw points.
+ * Preserves historical points in chronological order with full pressure, tilt, and orientation.
  */
 object StylusMotionExtractor {
+    private const val HALF_PI = (PI / 2.0).toFloat()
+
+    internal fun sanitizeTilt(rawTilt: Float): Float {
+        if (!rawTilt.isFinite()) return 0f
+        return rawTilt.coerceIn(0f, HALF_PI)
+    }
+
+    internal fun sanitizeOrientation(rawOrientation: Float, viewportRotationRadians: Float = 0f): Float {
+        if (!rawOrientation.isFinite()) return 0f
+        val adjusted = rawOrientation - viewportRotationRadians
+        return if (adjusted.isFinite()) adjusted else 0f
+    }
+
+    internal fun sanitizePressure(rawPressure: Float): Float {
+        if (!rawPressure.isFinite()) return 0.5f
+        return rawPressure.coerceIn(0f, 1f)
+    }
+
+    fun isTiltAxisSupported(event: MotionEvent, toolType: StylusToolType): Boolean {
+        val deviceRange = event.device?.getMotionRange(MotionEvent.AXIS_TILT, event.source)
+        if (deviceRange != null) return true
+        // Synthetic MotionEvents in tests may not attach an InputDevice; stylus/eraser tool types support tilt
+        return toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
+    }
+
+    fun isOrientationAxisSupported(event: MotionEvent, toolType: StylusToolType): Boolean {
+        val deviceRange = event.device?.getMotionRange(MotionEvent.AXIS_ORIENTATION, event.source)
+        if (deviceRange != null) return true
+        return toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
+    }
+
     fun extractHistoricalAndCurrent(
         event: MotionEvent,
         pointerIndex: Int,
@@ -161,6 +211,8 @@ object StylusMotionExtractor {
     ): List<RawStylusPoint> {
         val toolType = InputFilterPolicy.fromMotionToolType(event.getToolType(pointerIndex))
         val isStylus = toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
+        val tiltCapable = isTiltAxisSupported(event, toolType)
+        val orientationCapable = isOrientationAxisSupported(event, toolType)
         val out = ArrayList<RawStylusPoint>(event.historySize + 1)
 
         for (h in 0 until event.historySize) {
@@ -168,32 +220,44 @@ object StylusMotionExtractor {
                 event.getHistoricalX(pointerIndex, h),
                 event.getHistoricalY(pointerIndex, h),
             )
+            val histPressure = sanitizePressure(event.getHistoricalPressure(pointerIndex, h))
+            val histTilt = sanitizeTilt(event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, h))
+            val histOrientation = sanitizeOrientation(
+                event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex, h),
+                viewport.rotationRadians,
+            )
             out += RawStylusPoint(
                 x = doc.x,
                 y = doc.y,
                 t = event.getHistoricalEventTime(h),
-                pressure = event.getHistoricalPressure(pointerIndex, h).coerceIn(0f, 1f),
-                tilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, h).coerceIn(0f, (PI / 2.0).toFloat()),
-                orientation = event.getHistoricalOrientation(pointerIndex, h),
+                pressure = histPressure,
+                tilt = histTilt,
+                orientation = histOrientation,
                 toolType = toolType,
-                pressureSupported = isStylus || event.getHistoricalPressure(pointerIndex, h) > 0f,
-                tiltSupported = isStylus,
-                orientationSupported = isStylus,
+                pressureSupported = isStylus || histPressure > 0f,
+                tiltSupported = tiltCapable,
+                orientationSupported = orientationCapable,
             )
         }
 
         val currentDoc = viewport.screenToDocument(event.getX(pointerIndex), event.getY(pointerIndex))
+        val currPressure = sanitizePressure(event.getPressure(pointerIndex))
+        val currTilt = sanitizeTilt(event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex))
+        val currOrientation = sanitizeOrientation(
+            event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex),
+            viewport.rotationRadians,
+        )
         out += RawStylusPoint(
             x = currentDoc.x,
             y = currentDoc.y,
             t = event.eventTime,
-            pressure = event.getPressure(pointerIndex).coerceIn(0f, 1f),
-            tilt = event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex).coerceIn(0f, (PI / 2.0).toFloat()),
-            orientation = event.getOrientation(pointerIndex),
+            pressure = currPressure,
+            tilt = currTilt,
+            orientation = currOrientation,
             toolType = toolType,
-            pressureSupported = isStylus || event.getPressure(pointerIndex) > 0f,
-            tiltSupported = isStylus,
-            orientationSupported = isStylus,
+            pressureSupported = isStylus || currPressure > 0f,
+            tiltSupported = tiltCapable,
+            orientationSupported = orientationCapable,
         )
         return out
     }
