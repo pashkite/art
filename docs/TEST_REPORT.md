@@ -5,8 +5,12 @@
 - **중요 구분**: 아래 자동 테스트는 모두 JVM/Robolectric 및 CI APK 빌드 기준이며, **실기기 S펜·하드웨어 MediaCodec·실제 SAF 문서 선택기 검증은 미실행(대기)**으로 정직하게 분리 표기합니다.
 
 ## 1. 자동 검증 실행 명령
-1. `python3 tools/content_validator/validate_curriculum.py`
-   - 결과: **PASS** (300단원, 600 고유 실습, 320 기술, 300 벡터 시연, 1,200 도해, 1,500 SHA-256 매니페스트, 비순환 선수 DAG)
+1. `python3 tools/content_validator/validate_curriculum.py --structure-only`
+   - 결과: **PASS** (300단원, 600 고유 실습, 320 기술, 300 벡터 시연, 1,200 도해, 1,500 SHA-256 매니페스트, 비순환 선수 DAG) — 개수·ID·참조 무결성만 검사
+1-1. `python3 -m unittest discover -s tools/content_validator -p 'test_*.py'` (2026-12-01 추가)
+   - 결과: **PASS** 5/5 (로컬 Python 3, CI에서도 실행)
+1-2. `python3 tools/content_validator/validate_curriculum.py --quality-only` (2026-12-01 추가)
+   - 결과: **FAIL** (종료코드 2) — 이론 고유 16/300, 도해 기하 고유 4/1,200, 시범 고유 13/300 (기준 각 90%). CI에서 경고로 노출, `KNOWN_ISSUES` G01/CI-Q01
 2. `./gradlew --no-daemon --stacktrace lintDebug testDebugUnitTest :core:model:test assembleDebug`
    - 범위: 전 11개 모듈 컴파일, Android Lint, 단위/통합/UI 테스트, `app-debug.apk` 및 SHA-256 생성
 

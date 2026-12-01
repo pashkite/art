@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] - 2026-12-01
+### Added
+- `validate_curriculum.py` 콘텐츠 품질 게이트 Q1~Q4(이론·도해·시범 고유성, 오답≠단계 도해)와 `--structure-only`/`--quality-only` 모드, 검증기 단위 테스트.
+### Changed
+- CI: 구조 검증과 검증기 테스트는 차단, 품질 게이트는 알려진 실패(CI-Q01)로 경고 노출.
+### Fixed (문서 정확성)
+- 추적표 F12/F16/F17/F18/F23을 실제 상태(부분 구현/미충족)로 정정, `KNOWN_ISSUES` 3절 G01~G04 신설. 1.0.0-rc 항목의 '300단원 콘텐츠'·'OpenGL ES 3.0 렌더러' 기술은 `KNOWN_ISSUES` 기준으로 읽어야 함.
+
 ## [1.0.0-rc] - 2026-11-28
 ### Added
 - **M1 기반·데이터**: 11개 멀티모듈 Android 프로젝트(`com.pashkite.artium`), GitHub Actions CI, `:core:model` 16종 `DocumentCommand` 및 이중 `StrokeRecord`, `:core:data` Room v1(14 엔티티), DataStore, Android Keystore AES-256-GCM 비밀 저장소, 30일 휴지통, Anti-Zip-Slip/SHA-256/원자적 롤백 지원 SAF ZIP 백업·복원.

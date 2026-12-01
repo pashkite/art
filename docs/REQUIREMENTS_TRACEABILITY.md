@@ -1,6 +1,7 @@
 # Artium 요구사항 추적표 (`REQUIREMENTS_TRACEABILITY.md`)
 
-최종 갱신: 2026-11-28 (v1.0.0-rc 통합 빌드 기준)
+최종 갱신: 2026-12-01 (코드·콘텐츠 실사 감사 반영: F12/F16/F17/F18/F23 상태 정정)
+이전 갱신: 2026-11-28 (v1.0.0-rc 통합 빌드 기준)
 원칙: 실제 구현 파일, 자동 검증 결과, 실기기 필수 검증 항목을 정직하게 구분하여 기록합니다.
 
 | ID | 요구사항 영역 | 구현 모듈 및 핵심 파일 | 자동 테스트 검증 | 완료 상태 |
@@ -16,18 +17,18 @@
 | F09 | 12종 프로 브러시·수채/유화/블렌더·팔레트·스포이트 | `core/drawing/.../brush/BrushEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F10 | 참조 레이어 스마트 채색·틈 닫기·선택·변형·리퀴파이·메시·HSB | `core/drawing/.../tools/SmartFillEngine.kt`, `SelectionAndDeformEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F11 | 도형 자동 보정(원본 보존)·대칭/원근 자·격자·확장 스케치보드 | `core/drawing/.../assist/DrawingAssistants.kt` | `DrawingEngineAndVectorTest` | 완료 |
-| F12 | 200단계 Undo/Redo·원자적 저장·5+ 복구 체크포인트(B07) | `core/drawing/.../engine/DrawingEngineController.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F12 | 200단계 Undo/Redo·원자적 저장·5+ 복구 체크포인트(B07) | `core/drawing/.../engine/DrawingEngineController.kt` | `DrawingEngineAndVectorTest` | 부분 구현 — 엔진(`DrawingEngineController`)의 Undo/체크포인트는 구현됐으나 `main`의 스튜디오는 문서(`.artium`) 저장·불러오기·자동 저장을 호출하지 않음(프로젝트 메타데이터만 기록). PR #4에서 연결 예정 → `KNOWN_ISSUES` G02 |
 | F13 | `.artium` ZIP(Anti-Zip-Slip/SHA-256)·PNG/JPEG/WebP/PSD | `core/drawing/.../codec/ArtiumDocumentCodec.kt` | `CodecTimelapseAndMediaTest` | 완료 |
 | F14 | 편집 로그 타임랩스(T01-T08)·프라이버시 제외·H.264 MP4 | `core/drawing/.../timelapse/TimelapseEngine.kt` | `CodecTimelapseAndMediaTest` (JVM 스트리밍 파이프라인) | 코드 완료 / 실기기 MediaCodec 검증 대기 |
 | F15 | 웹툰(컷/스크린톤/말풍선/세로분할)·프레임 애니메이션(GIF89a/PNG/MP4) | `core/drawing/.../media/WebtoonAndAnimationEngine.kt`, `feature/studio/.../StudioScreen.kt` | `CodecTimelapseAndMediaTest`, `StudioViewModelTest` | 완료 |
-| F16 | 스튜디오 UX(초보자/전문가 즉시 전환·집중 모드·왼손 미러) | `feature/studio/.../StudioScreen.kt`, `StudioViewModel.kt` | `StudioViewModelTest` | 완료 |
-| F17 | 300개 정규 한국어 단원·600개 실습·1500개 오프라인 시각 자산 | `core/content/src/main/assets/curriculum/*`, `CurriculumLoader.kt` | `CurriculumAndEvaluatorTest`, `validate_curriculum.py` | 완료 |
-| F18 | 자동 콘텐츠 검증기 (300단원/600실습/DAG/SHA-256/중복) | `tools/content_validator/validate_curriculum.py` | CI 자동 실행 | 완료 |
+| F16 | 스튜디오 UX(초보자/전문가 즉시 전환·집중 모드·왼손 미러) | `feature/studio/.../StudioScreen.kt`, `StudioViewModel.kt` | `StudioViewModelTest` | 부분 구현 — 모드 전환·집중 모드는 구현, 명세 2절 '뒤로가기 시 자동 저장'은 `main`에 미연결 → `KNOWN_ISSUES` G02 |
+| F17 | 300개 정규 한국어 단원·600개 실습·1500개 오프라인 시각 자산 | `core/content/src/main/assets/curriculum/*`, `CurriculumLoader.kt` | `CurriculumAndEvaluatorTest`, `validate_curriculum.py` | **미충족** — 개수·ID는 맞으나 생성 스크립트가 제목만 치환한 템플릿. 이론 본문 고유 16/300, 도해 기하 고유 4/1,200, 시범 획 고유 13/300. 명세 '이름만 바꾼 콘텐츠 금지'·'직접 제작 도해' 위반 → `KNOWN_ISSUES` G01 |
+| F18 | 자동 콘텐츠 검증기 (300단원/600실습/DAG/SHA-256/중복) | `tools/content_validator/validate_curriculum.py` | CI 자동 실행 | 부분 구현 — 구조 검사는 완료. 콘텐츠 품질 게이트(Q1~Q4) 추가됨, 현재 콘텐츠로 **FAIL**(CI 경고로 노출, `KNOWN_ISSUES` CI-Q01) |
 | F19 | 객관 기하 평가(원본 획 균일 호길이 샘플링)·안티치트·진단 | `core/content/.../ObjectiveEvaluator.kt` | `CurriculumAndEvaluatorTest` | 완료 |
 | F20 | 5단계 숙련도·1/3/7/14일 간격 복습(패널티 없음)·UI01-UI04 | `core/content/.../MasteryAndSpacedRepetition.kt`, `feature/learning/*` | `CurriculumAndEvaluatorTest` | 완료 |
 | F21 | 크로키 15분 단계 수업(`30×6+60×4+120×4`)·108종 오프라인 풀 | `feature/practice/.../CroquisEngine.kt` | `PracticeEngineTest` | 완료 |
 | F22 | 모작(트레이싱 분리 기록)·종이 스케치 4점 원근 보정(B03) | `feature/practice/.../CopyStudyAndPaperSketchEngine.kt` | `PracticeEngineTest` | 완료 |
-| F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·OpenGL ES 3.0) | `feature/practice/.../Mannequin3DEngine.kt` | `PracticeEngineTest` | 완료 |
+| F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·OpenGL ES 3.0) | `feature/practice/.../Mannequin3DEngine.kt` | `PracticeEngineTest` | 부분 구현 — 52관절·20프리셋·관절 한계는 구현, 화면 표시는 소프트웨어 투영 선/점 렌더(`renderToBitmap`). `MannequinGlRenderer`(OpenGL ES 3.0)는 화면을 지우기만 하며 어디서도 사용되지 않음 → `KNOWN_ISSUES` G03 |
 | F24 | 연습 허브(UI05/07-10/14) | `feature/practice/.../PracticeHubScreen.kt`, `PracticeViewModel.kt` | `PracticeEngineTest` | 완료 |
 | F25 | 외부 자료실(105개 검증 링크·Wikimedia·SSRF/MIME/라이선스 보안) | `feature/library/.../ExternalSecurityAndCuratedLibrary.kt` | `LibrarySecurityTest` | 완료 |
 | F26 | 멀티 레퍼런스 보드(PureRef형 B11·오프라인 저장) | `feature/library/.../LibraryScreen.kt` | `LibrarySecurityTest` | 완료 |
