@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -81,6 +82,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.activity.compose.BackHandler
@@ -842,27 +845,14 @@ private fun GalleryWorkspaceContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("새 작품 만들기", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = newTitle,
-                onValueChange = { newTitle = it },
-                label = { Text("작품 제목") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+            NewCanvasSection(
+                title = newTitle,
+                onTitleChange = { newTitle = it },
+                onCreate = { type, w, h ->
+                    onCreateProject(newTitle, type, w, h)
+                    newTitle = ""
+                },
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onCreateProject(newTitle, ProjectType.FREE_DRAWING, 1080, 1080); newTitle = "" }) {
-                    Text("정방형 1080")
-                }
-                OutlinedButton(onClick = { onCreateProject(newTitle, ProjectType.FREE_DRAWING, 2048, 2048); newTitle = "" }) {
-                    Text("일러스트 2K")
-                }
-                OutlinedButton(onClick = { onCreateProject(newTitle, ProjectType.WEBTOON, 800, 6400); newTitle = "" }) {
-                    Text("웹툰 세로컷")
-                }
-            }
         }
         item { Text("저장된 내 작품 (${activeProjects.size}) · 탭하여 열기", style = MaterialTheme.typography.titleMedium) }
         items(activeProjects, key = { it.id }) { proj ->
@@ -1040,5 +1030,104 @@ private fun AnimationWorkspaceContent(
                 )
             }
         }
+    }
+}
+
+/**
+ * New artwork: pick a preset size or type a custom width × height in pixels.
+ * Custom sizes are validated by [CanvasSizeValidator] before the project is created.
+ */
+@Composable
+private fun NewCanvasSection(
+    title: String,
+    onTitleChange: (String) -> Unit,
+    onCreate: (ProjectType, Int, Int) -> Unit,
+) {
+    var selectedPresetId by remember { mutableStateOf<String?>(CanvasSizePresets.DEFAULT.id) }
+    var widthText by remember { mutableStateOf(CanvasSizePresets.DEFAULT.widthPx.toString()) }
+    var heightText by remember { mutableStateOf(CanvasSizePresets.DEFAULT.heightPx.toString()) }
+    val preset = CanvasSizePresets.ALL.firstOrNull { it.id == selectedPresetId }
+    val validation = CanvasSizeValidator.validate(widthText, heightText)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("새 작품 만들기", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = title,
+            onValueChange = onTitleChange,
+            label = { Text("작품 제목") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        Text("캔버스 크기", style = MaterialTheme.typography.labelLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(CanvasSizePresets.ALL, key = { it.id }) { p ->
+                FilterChip(
+                    selected = selectedPresetId == p.id,
+                    onClick = {
+                        selectedPresetId = p.id
+                        widthText = p.widthPx.toString()
+                        heightText = p.heightPx.toString()
+                    },
+                    label = { Text("${p.labelKo} ${p.widthPx}×${p.heightPx}") },
+                )
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = widthText,
+                onValueChange = { v ->
+                    widthText = v.filter(Char::isDigit).take(5)
+                    selectedPresetId = null
+                },
+                label = { Text("가로 px") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag("canvas_width_input"),
+            )
+            Text("×")
+            OutlinedTextField(
+                value = heightText,
+                onValueChange = { v ->
+                    heightText = v.filter(Char::isDigit).take(5)
+                    selectedPresetId = null
+                },
+                label = { Text("세로 px") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag("canvas_height_input"),
+            )
+            TextButton(onClick = {
+                val w = widthText
+                widthText = heightText
+                heightText = w
+                selectedPresetId = null
+            }) { Text("가로↔세로") }
+        }
+        when (validation) {
+            is CanvasSizeValidator.Result.Invalid ->
+                Text(validation.reasonKo, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            is CanvasSizeValidator.Result.Valid -> {
+                Text(
+                    "${validation.widthPx}×${validation.heightPx}px · 레이어 1개당 약 ${validation.layerMemoryMb}MB" +
+                        if (preset == null) " · 사용자 지정" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                validation.warningKo?.let {
+                    Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Button(
+            enabled = validation is CanvasSizeValidator.Result.Valid,
+            onClick = {
+                (validation as? CanvasSizeValidator.Result.Valid)?.let { v ->
+                    onCreate(preset?.type ?: ProjectType.FREE_DRAWING, v.widthPx, v.heightPx)
+                }
+            },
+            modifier = Modifier.testTag("create_canvas_button"),
+        ) { Text("이 크기로 새 작품 만들기") }
     }
 }

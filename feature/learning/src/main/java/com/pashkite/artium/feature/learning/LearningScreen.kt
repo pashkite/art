@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pashkite.artium.core.content.DemoStrokeSequence
@@ -445,7 +447,7 @@ private fun ExercisePracticeView(
         }
         Text(ex.instructions, style = MaterialTheme.typography.bodySmall)
 
-        // 3-level guide selector (FULL / KEY_POINTS / NONE)
+        // 3-level guide selector (FULL / KEY_POINTS / NONE) — drawn on the canvas below.
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GuideLevel.entries.forEach { level ->
                 FilterChip(
@@ -464,8 +466,39 @@ private fun ExercisePracticeView(
             }
         }
 
-        Button(onClick = viewModel::submitCurrentExercise) {
-            Text("제출 및 평가 확인")
+        val guide = remember(ex.id, ui.activeGuideLevel) {
+            PracticeGuideGeometry.build(ex.guideSpecJson, ui.activeGuideLevel)
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            PracticeCanvas(
+                strokes = ui.practiceStrokes,
+                guide = guide,
+                onStrokeFinished = viewModel::addPracticeStroke,
+            )
+        }
+        if (guide.isEmpty && ui.activeGuideLevel != GuideLevel.NONE) {
+            Text("이 과제는 기하 목표가 없는 자가 점검 과제라 가이드 선이 표시되지 않습니다.", style = MaterialTheme.typography.labelSmall)
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = viewModel::undoPracticeStroke, enabled = ui.practiceStrokes.isNotEmpty()) {
+                Text("되돌리기")
+            }
+            OutlinedButton(onClick = viewModel::clearPractice, enabled = ui.practiceStrokes.isNotEmpty() || ui.lastEvaluation != null) {
+                Text(if (ui.lastEvaluation != null) "다시 하기" else "모두 지우기")
+            }
+            Button(onClick = viewModel::submitCurrentExercise, modifier = Modifier.testTag("practice_submit")) {
+                Text("제출 및 평가")
+            }
+        }
+
+        ui.practiceNoticeKo?.let { notice ->
+            Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
 
         ui.lastEvaluation?.let { eval ->
@@ -474,7 +507,7 @@ private fun ExercisePracticeView(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = if (eval.score != null) "기하 평가 점수: ${eval.score}점" else "자가 점검 루브릭 평가 (단일 점수 없음)",
                         style = MaterialTheme.typography.titleSmall,

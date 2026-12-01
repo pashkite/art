@@ -397,7 +397,7 @@ object ObjectiveEvaluator {
         )
     }
 
-    internal fun sampleBezier(cps: List<Vec2>, n: Int): List<Vec2> = (0..n).map { i ->
+    fun sampleBezier(cps: List<Vec2>, n: Int): List<Vec2> = (0..n).map { i ->
         val t = i / n.toFloat()
         val u = 1f - t
         if (cps.size == 3) {
