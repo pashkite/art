@@ -263,6 +263,40 @@ class CurriculumAndEvaluatorTest {
     }
 
     @Test
+    fun f05AuthoredExercises_lightBoundariesScoreHighWhenTraced_andWrongLightScoresLower() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f05 = bundle.exercises.filter { it.lessonId.startsWith("F05-") }
+        assertThat(f05).hasSize(30)
+        val objective = f05.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
+        assertThat(objective.size).isAtLeast(28)
+        for (ex in objective) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            spec["segments"]!!.jsonArray.forEach { seg ->
+                val o = seg.jsonObject
+                for (k in listOf("x1", "y1", "x2", "y2")) {
+                    assertWithMessage("${ex.id} $k").that(num(o, k)).isIn(com.google.common.collect.Range.closed(-5f, 1085f))
+                }
+            }
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+            assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+        }
+        // Same sphere, different light: the guided terminator/shadow traced against the other light's target must lose.
+        val g03 = f05.single { it.id == "F05-03-G" }
+        val i03 = f05.single { it.id == "F05-03-I" }
+        val wrongLight = traceSpec(ArtiumJson.parseToJsonElement(i03.guideSpecJson).jsonObject)
+        val right = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, g03.guideSpecJson,
+            traceSpec(ArtiumJson.parseToJsonElement(g03.guideSpecJson).jsonObject)).score!!
+        val wrong = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, g03.guideSpecJson, wrongLight).score!!
+        assertThat(wrong).isLessThan(right)
+        f05.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList())
+            assertThat(res.score).isNull()
+            assertThat(res.detailsKo.size).isAtLeast(4)
+        }
+    }
+
+    @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
             [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],
