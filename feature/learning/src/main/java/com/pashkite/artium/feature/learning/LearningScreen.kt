@@ -560,14 +560,17 @@ private fun ExercisePracticeView(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        if (maxWidth > maxHeight) {
+        // Read once here: the Row/Column scopes below cannot reach the constraints scope implicitly.
+        val availableWidth = maxWidth
+        val availableHeight = maxHeight
+        if (availableWidth > availableHeight) {
             // Landscape / short windows: canvas on the left at full height, everything else in a
             // scrollable side panel, so colour controls and long feedback never shrink the canvas.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { canvas() }
                 Column(
                     modifier = Modifier
-                        .width(minOf(380.dp, maxWidth * 0.45f))
+                        .width(minOf(380.dp, availableWidth * 0.45f))
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -579,11 +582,11 @@ private fun ExercisePracticeView(
                 }
             }
         } else {
-            val panelMax = maxHeight * 0.38f
+            val panelMax = availableHeight * 0.38f
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 header()
                 // Instructions and controls scroll inside capped heights; the canvas keeps the rest.
-                Box(Modifier.heightIn(max = maxHeight * 0.14f).verticalScroll(rememberScrollState())) { instructions() }
+                Box(Modifier.heightIn(max = availableHeight * 0.14f).verticalScroll(rememberScrollState())) { instructions() }
                 guideChips()
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { canvas() }
                 Box(Modifier.heightIn(max = panelMax).verticalScroll(rememberScrollState())) { controls() }
