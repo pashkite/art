@@ -80,6 +80,10 @@ def visible_vertices(solid, cam):
     return [cam.project(v) for i, v in enumerate(solid.verts) if any(facing[k] for k, f in enumerate(solid.faces) if i in f)]
 
 
+def _cross(p, r=14):
+    return [[(p[0] - r, p[1]), (p[0] + r, p[1])], [(p[0], p[1] - r), (p[0], p[1] + r)]]
+
+
 def lines(solid, cam):
     return s3.drawn_edges(solid, cam)
 
@@ -484,7 +488,10 @@ def _lerp3(a, b, t):
 
 
 def _face_lines(cam, face, cols, rows, diagonals=True):
+    """cols: vertical dividers (parallel to the face's vertical edges); rows: horizontal dividers."""
     a, b, c, d = face  # quad corners in order
+    if abs(a[1] - b[1]) > abs(a[1] - d[1]):  # a-b is a vertical edge: walk the horizontal edges instead
+        a, b, c, d = a, d, c, b
     out = []
     if diagonals:
         out += [[cam.project(a), cam.project(c)], [cam.project(b), cam.project(d)]]
@@ -689,7 +696,7 @@ LESSONS["F04-10"] = {
     "G": {
         "policy": "OBJECTIVE", "guide": "KEY_POINTS",
         "instructions": "회색 상자에 뒤쪽 경첩으로 55° 열린 얇은 뚜껑을 그리세요. 뚜껑의 옆 가장자리는 경사 소실점으로, 경첩과 평행한 가장자리는 원래 소실점으로 갑니다. 보이는 선만 그립니다. 자동 평가: 뚜껑 윤곽 편차와 길이 충족률.",
-        "spec": _spec(s3.scene_lines([_box10, _lid], _c10), lines(_box10, _c10) + [horizon(_c10, 0, 1080)], tol=24.0),
+        "spec": _spec(s3.scene_lines_of([_lid], [_box10, _lid], _c10), lines(_box10, _c10) + [horizon(_c10, 0, 1080)], tol=24.0),
     },
     "I": {
         "policy": "OBJECTIVE",
@@ -799,6 +806,7 @@ _obj13 = [s3.box(0.3, 2.4, 0.3).moved(-1.4, 1.2, 1.0), s3.box(1.2, 0.9, 1.2).rot
 _ref13 = [mirrored_y(o) for o in _obj13]
 _c13i = PCam(eye=(0, 1.0, -5.0), focal=480, cx=540, cy=360)
 _house13 = house_solid(3.0, 2.2, 3.4, 1.3).rotated_y(30).moved(0, 0, 3.0)
+_ref13i = mirrored_y(_house13)
 
 LESSONS["F04-13"] = {
     "summary": "수면 반사는 물체를 수면 아래로 뒤집은 '거꾸로 된 물체'를 같은 시점에서 본 것입니다. 수면에 닿는 지점에서 같은 길이만큼 아래로 내려 반사를 그립니다.",
@@ -823,7 +831,7 @@ LESSONS["F04-13"] = {
         ("2단계: 물체 높이만큼 같은 길이를 아래로 재고, 가로 모서리는 원래와 같은 소실점으로 보냅니다.",
          DP([l for o in _obj13 for l in lines(o, _c13)], INK, 3) + DP(lines(_ref13[0], _c13), GOOD, 3)),
         ("3단계: 뒤집힌 상자는 아랫면이 보입니다. 보이는 면을 정리해 반사를 완성합니다.",
-         DP([l for o in _obj13 for l in lines(o, _c13)], INK, 3) + DP(s3.scene_lines(_ref13, _c13), GOOD, 3)),
+         DP([l for o in _obj13 for l in lines(o, _c13)], INK, 3) + DP(s3.scene_lines_of(_ref13, _ref13, _c13, always_occluders=_obj13), GOOD, 3)),
     ],
     "mistake": ("흔한 실수: 원래 그림을 그대로 뒤집어 붙여, 반사에서도 윗면이 보이고 길이가 짧아진 예",
                 DP([l for o in _obj13 for l in lines(o, _c13)], INK, 3)
@@ -831,13 +839,14 @@ LESSONS["F04-13"] = {
     "G": {
         "policy": "OBJECTIVE", "guide": "KEY_POINTS",
         "instructions": "회색 막대와 상자가 수면 위에 서 있습니다. 수면 아래로 뒤집힌 반사를 그리세요. 막대 반사 길이는 원래와 같고, 상자 반사에서는 아랫면이 보입니다. 표시된 점은 반사의 꼭짓점입니다. 자동 평가: 반사 윤곽 편차와 길이 충족률.",
-        "spec": _spec(s3.scene_lines(_ref13, _c13), [l for o in _obj13 for l in lines(o, _c13)] + [horizon(_c13, 0, 1080)],
-                      key_points=[p for o in _ref13 for p in visible_vertices(o, _c13)]),
+        "spec": _spec(s3.scene_lines_of(_ref13, _ref13, _c13, always_occluders=_obj13), [l for o in _obj13 for l in lines(o, _c13)] + [horizon(_c13, 0, 1080)],
+                      key_points=[p for o in _ref13 for p in visible_vertices(o, _c13)
+                                  if not any(s3._in_poly(s3.outline(r, _c13))(*p) for r in _obj13)]),
     },
     "I": {
         "policy": "OBJECTIVE",
         "instructions": "가이드 없이, 호숫가 집의 수면 반사를 그리세요. 지붕 꼭대기 반사가 가장 아래에 옵니다. 회색 선은 집입니다. 자동 평가: 반사 윤곽 편차와 길이 충족률.",
-        "spec": _spec(lines(mirrored_y(_house13), _c13i), lines(_house13, _c13i) + [horizon(_c13i, 0, 1080)], tol=26.0),
+        "spec": _spec(s3.scene_lines_of([_ref13i], [_ref13i], _c13i, always_occluders=[_house13]), lines(_house13, _c13i) + [horizon(_c13i, 0, 1080)], tol=26.0),
     },
     "demo": ["반사 윤곽 {n}"],
 }
@@ -883,8 +892,9 @@ LESSONS["F04-14"] = {
     },
     "I": {
         "policy": "OBJECTIVE",
-        "instructions": "가이드 없이, 무릎을 우리 쪽으로 내밀며 걸어 나오는 다리를 원기둥과 구로 그리세요(엉덩이 관절, 허벅지, 무릎, 정강이, 발). 허벅지가 크게 단축됩니다. 자동 평가: 윤곽 편차와 길이 충족률.",
-        "spec": _spec(s3.scene_lines(_leg, _c14i), [], tol=24.0),
+        "instructions": "가이드 없이, 무릎을 우리 쪽으로 내밀며 걸어 나오는 다리를 원기둥과 구로 그리세요(엉덩이 관절, 허벅지, 무릎, 정강이, 발). 회색 십자 표시는 엉덩이·무릎·발목 관절의 위치이며, 이 위치에 맞춰 그립니다. 허벅지가 크게 단축됩니다. 자동 평가: 윤곽 편차와 길이 충족률.",
+        "spec": _spec(s3.scene_lines(_leg, _c14i), [m for j in (_hip, _kn, _an) for m in _cross(_c14i.project(j))], tol=24.0,
+                      key_points=[_c14i.project(j) for j in (_hip, _kn, _an)]),
     },
     "demo": ["윤곽 {n}"],
 }

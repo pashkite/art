@@ -352,6 +352,22 @@ def scene_lines(solids, cam):
     return [simplify_line(l) for l in lines if len(l) >= 2]
 
 
+def scene_lines_of(subjects, solids, cam, always_occluders=()):
+    """Visible lines of `subjects` only, hidden by any nearer solid in `solids` (subjects included) and
+    always by `always_occluders` (e.g. real objects in front of their own water reflections)."""
+    order = sorted(solids, key=lambda s: cam.nearness(s.center()), reverse=True)
+    fixed = [_in_poly(outline(o, cam)) for o in always_occluders]
+    lines = []
+    for i, s in enumerate(order):
+        if not any(s is t for t in subjects):
+            continue
+        occluders = fixed + [_in_poly(outline(o, cam)) for o in order[:i] if not any(o is a for a in always_occluders)]
+        for line in drawn_edges(s, cam):
+            pts = _densify(line)
+            lines += visible_runs(pts, occluders, closed=False) if occluders else [pts]
+    return [simplify_line(l) for l in lines if len(l) >= 2]
+
+
 def simplify_line(line, tol=0.8):
     from curriculum_geometry import simplify
     return simplify(line, tol) if len(line) > 2 else line
