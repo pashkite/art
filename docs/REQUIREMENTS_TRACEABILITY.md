@@ -22,10 +22,10 @@
 | F14 | 편집 로그 타임랩스(T01-T08)·프라이버시 제외·H.264 MP4 | `core/drawing/.../timelapse/TimelapseEngine.kt` | `CodecTimelapseAndMediaTest` (JVM 스트리밍 파이프라인) | 코드 완료 / 실기기 MediaCodec 검증 대기 |
 | F15 | 웹툰(컷/스크린톤/말풍선/세로분할)·프레임 애니메이션(GIF89a/PNG/MP4) | `core/drawing/.../media/WebtoonAndAnimationEngine.kt`, `feature/studio/.../StudioScreen.kt` | `CodecTimelapseAndMediaTest`, `StudioViewModelTest` | 완료 |
 | F16 | 스튜디오 UX(초보자/전문가 즉시 전환·집중 모드·왼손 미러) | `feature/studio/.../StudioScreen.kt`, `StudioViewModel.kt` | `StudioViewModelTest` | 코드 완료 (2026-12-01, 뒤로가기 저장 후 이탈 `BackHandler`·툴바 화살표 통일) / CI·실기기 검증 대기 → `KNOWN_ISSUES` G02 |
-| F17 | 300개 정규 한국어 단원·600개 실습·1500개 오프라인 시각 자산 | `core/content/src/main/assets/curriculum/*`, `CurriculumLoader.kt` | `CurriculumAndEvaluatorTest`, `validate_curriculum.py` | **미충족** — 개수·ID는 맞으나 생성 스크립트가 제목만 치환한 템플릿. 이론 본문 고유 16/300, 도해 기하 고유 4/1,200, 시범 획 고유 13/300. 명세 '이름만 바꾼 콘텐츠 금지'·'직접 제작 도해' 위반 → `KNOWN_ISSUES` G01 |
+| F17 | 300개 정규 한국어 단원·600개 실습·1500개 오프라인 시각 자산 | `core/content/src/main/assets/curriculum/*`, `CurriculumLoader.kt` | `CurriculumAndEvaluatorTest`, `validate_curriculum.py` | **미충족(진행 중)** — F01 15단원은 단원별 고유 이론·도해·실습·시범으로 재작성(2026-12-01, 품질 게이트에서 F01 트랙 완전 고유 확인). 나머지 285단원은 제목 치환 템플릿 → `KNOWN_ISSUES` G01 |
 | F18 | 자동 콘텐츠 검증기 (300단원/600실습/DAG/SHA-256/중복) | `tools/content_validator/validate_curriculum.py` | CI 자동 실행 | 부분 구현 — 구조 검사는 완료. 콘텐츠 품질 게이트(Q1~Q4) 추가됨, 현재 콘텐츠로 **FAIL**(CI 경고로 노출, `KNOWN_ISSUES` CI-Q01) |
 | F19 | 객관 기하 평가(원본 획 균일 호길이 샘플링)·안티치트·진단 | `core/content/.../ObjectiveEvaluator.kt` | `CurriculumAndEvaluatorTest` | 완료 |
-| F20 | 5단계 숙련도·1/3/7/14일 간격 복습(패널티 없음)·UI01-UI04 | `core/content/.../MasteryAndSpacedRepetition.kt`, `feature/learning/*` | `CurriculumAndEvaluatorTest` | 완료 |
+| F20 | 5단계 숙련도·1/3/7/14일 간격 복습(패널티 없음)·UI01-UI04 | `core/content/.../MasteryAndSpacedRepetition.kt`, `feature/learning/*` | `CurriculumAndEvaluatorTest` | 부분 구현 — 숙련도·복습 스케줄러는 구현. 학습 실습 화면에 그리기 캔버스가 없어 모든 제출이 0점, 진단 점수 하드코딩 → `KNOWN_ISSUES` G05, G06 |
 | F21 | 크로키 15분 단계 수업(`30×6+60×4+120×4`)·108종 오프라인 풀 | `feature/practice/.../CroquisEngine.kt` | `PracticeEngineTest` | 완료 |
 | F22 | 모작(트레이싱 분리 기록)·종이 스케치 4점 원근 보정(B03) | `feature/practice/.../CopyStudyAndPaperSketchEngine.kt` | `PracticeEngineTest` | 완료 |
 | F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·OpenGL ES 3.0) | `feature/practice/.../Mannequin3DEngine.kt` | `PracticeEngineTest` | 부분 구현 — 52관절·20프리셋·관절 한계는 구현, 화면 표시는 소프트웨어 투영 선/점 렌더(`renderToBitmap`). `MannequinGlRenderer`(OpenGL ES 3.0)는 화면을 지우기만 하며 어디서도 사용되지 않음 → `KNOWN_ISSUES` G03 |

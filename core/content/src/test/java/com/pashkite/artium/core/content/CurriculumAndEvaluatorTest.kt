@@ -3,6 +3,7 @@ package com.pashkite.artium.core.content
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.pashkite.artium.core.model.BrushType
 import com.pashkite.artium.core.model.EvaluationPolicy
 import com.pashkite.artium.core.model.MasteryLevel
@@ -11,6 +12,12 @@ import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StrokeStyle
 import com.pashkite.artium.core.model.StylusToolType
 import com.pashkite.artium.core.model.Vec2
+import com.pashkite.artium.core.model.ArtiumJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -97,5 +104,144 @@ class CurriculumAndEvaluatorTest {
         val later = MasteryScheduler.resolveEffectiveLevel(p2, nowMs = p2.reviewDueAtMs!! + 1000L)
         assertThat(later).isEqualTo(MasteryLevel.REVIEW_DUE)
         assertThat(p2.attemptCount).isEqualTo(2)
+    }
+
+    // ---------------- F01 authored content + evaluator extensions ----------------
+
+    private val testStyle = StrokeStyle("b1", BrushType.PENCIL, 1, 0xFF000000, 6f)
+
+    private fun strokeOf(id: String, pts: List<Vec2>, pressure: (Int, Int) -> Float = { _, _ -> 0.7f }) = StrokeRecord(
+        strokeId = id,
+        layerId = "layer1",
+        rawPoints = pts.mapIndexed { i, p -> RawStylusPoint(p.x, p.y, i * 8L, pressure(i, pts.size), 0f, 0f, StylusToolType.STYLUS) },
+        renderedPoints = pts,
+        style = testStyle,
+        createdAtMs = 1L,
+    )
+
+    private fun lerp(a: Vec2, b: Vec2, n: Int) = (0..n).map { i -> Vec2(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n) }
+
+    private fun num(o: JsonObject, k: String) = o[k]!!.jsonPrimitive.double.toFloat()
+
+    /** Builds a "perfect learner" trace for a guide spec: exactly the target geometry. */
+    private fun traceSpec(spec: JsonObject): List<StrokeRecord> = when (spec["targetType"]!!.jsonPrimitive.content) {
+        "LINE_SEGMENTS" -> spec["segments"]!!.jsonArray.mapIndexed { i, el ->
+            val o = el.jsonObject
+            strokeOf("s$i", lerp(Vec2(num(o, "x1"), num(o, "y1")), Vec2(num(o, "x2"), num(o, "y2")), 24))
+        }
+        "CURVE_PATH" -> spec["curves"]!!.jsonArray.mapIndexed { i, c ->
+            val cps = c.jsonArray.map { p -> Vec2(num(p.jsonObject, "x"), num(p.jsonObject, "y")) }
+            strokeOf("c$i", ObjectiveEvaluator.sampleBezier(cps, 60))
+        }
+        "CIRCLE", "ELLIPSE" -> {
+            val cx = num(spec, "cx"); val cy = num(spec, "cy"); val rx = num(spec, "rx"); val ry = num(spec, "ry")
+            val rot = Math.toRadians((spec["rotationDeg"]?.jsonPrimitive?.double ?: 0.0))
+            listOf(
+                strokeOf("e", (0..72).map { i ->
+                    val a = i / 72.0 * 2 * PI
+                    val x = rx * cos(a); val y = ry * sin(a)
+                    Vec2((cx + x * cos(rot) - y * sin(rot)).toFloat(), (cy + x * sin(rot) + y * cos(rot)).toFloat())
+                }),
+            )
+        }
+        "PRESSURE_RAMP" -> {
+            val st = spec["start"]!!.jsonObject; val en = spec["end"]!!.jsonObject
+            val profile = spec["expectedProfile"]!!.jsonPrimitive.content
+            listOf(
+                strokeOf("p", lerp(Vec2(num(st, "x"), num(st, "y")), Vec2(num(en, "x"), num(en, "y")), 30)) { i, n ->
+                    val t = i / (n - 1f)
+                    when (profile) {
+                        "LIGHT_TO_HEAVY_TO_LIGHT" -> 0.1f + 0.85f * (1f - kotlin.math.abs(t - 0.5f) * 2f)
+                        "HEAVY_TO_LIGHT" -> 0.95f - 0.85f * t
+                        else -> 0.1f + 0.85f * t
+                    }
+                },
+            )
+        }
+        else -> error("unexpected target type in F01: $spec")
+    }
+
+    @Test
+    fun f01AuthoredExercises_perfectTraceScoresHigh_andEveryTargetIsObjective() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f01 = bundle.exercises.filter { it.lessonId.startsWith("F01-") }
+        assertThat(f01).hasSize(30)
+        for (ex in f01) {
+            assertThat(ex.evaluationPolicy).isEqualTo(EvaluationPolicy.OBJECTIVE)
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+            assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+        }
+        // G and I targets differ for every lesson (new conditions, not a repeat).
+        f01.groupBy { it.lessonId }.values.forEach { pair ->
+            assertThat(pair.map { it.guideSpecJson }.toSet()).hasSize(2)
+        }
+        // Authored diagrams use the extended primitive set and render-ready fields.
+        val f01Diagrams = bundle.diagramsByAssetId.values.filter { it.lessonId.startsWith("F01-") }
+        assertThat(f01Diagrams).hasSize(60)
+        assertThat(f01Diagrams.flatMap { it.primitives }.map { it.shape }.toSet())
+            .containsAtLeast("LINE", "ARROW", "DOT", "POLYLINE", "RECT", "OVAL")
+        f01Diagrams.flatMap { it.primitives }.filter { it.shape == "POLYLINE" }.forEach {
+            assertThat(it.points.size).isAtLeast(4)
+            assertThat(it.points.size % 2).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
+        val spec = """{"targetType":"CURVE_PATH","curves":[
+            [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],
+            [{"x":200,"y":900},{"x":540,"y":700},{"x":880,"y":900}]],"tolerancePx":34.0}"""
+        val c1 = ObjectiveEvaluator.sampleBezier(listOf(Vec2(140f, 620f), Vec2(420f, 60f), Vec2(660f, 1020f), Vec2(940f, 460f)), 60)
+        val c2 = ObjectiveEvaluator.sampleBezier(listOf(Vec2(200f, 900f), Vec2(540f, 700f), Vec2(880f, 900f)), 60)
+        val perfect = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, spec, listOf(strokeOf("a", c1), strokeOf("b", c2)))
+        assertThat(perfect.score).isAtLeast(95)
+
+        // Only the first curve drawn: coverage drops.
+        val partial = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, spec, listOf(strokeOf("a", c1)))
+        assertThat(partial.score).isLessThan(perfect.score!!)
+
+        // A straight line instead of the S curve: large deviation.
+        val wrong = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, spec, listOf(strokeOf("w", lerp(Vec2(140f, 620f), Vec2(940f, 460f), 40))))
+        assertThat(wrong.score).isLessThan(60)
+    }
+
+    @Test
+    fun ellipse_rotationIsRespected() {
+        val spec = """{"targetType":"ELLIPSE","cx":560,"cy":520,"rx":300,"ry":170,"rotationDeg":-30,"tolerancePx":32.0}"""
+        fun ellipse(rotDeg: Double) = strokeOf("e", (0..72).map { i ->
+            val a = i / 72.0 * 2 * PI
+            val r = Math.toRadians(rotDeg)
+            val x = 300 * cos(a); val y = 170 * sin(a)
+            Vec2((560 + x * cos(r) - y * sin(r)).toFloat(), (520 + x * sin(r) + y * cos(r)).toFloat())
+        })
+        val tilted = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, spec, listOf(ellipse(-30.0)))
+        val unrotated = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, spec, listOf(ellipse(0.0)))
+        assertThat(tilted.score).isAtLeast(90)
+        assertThat(unrotated.score).isLessThan(tilted.score!! - 15)
+    }
+
+    @Test
+    fun pressureRamp_checksOrderNotJustRange() {
+        val spec = """{"targetType":"PRESSURE_RAMP","start":{"x":160,"y":460},"end":{"x":920,"y":460},"expectedProfile":"LIGHT_TO_HEAVY_TO_LIGHT"}"""
+        val path = lerp(Vec2(160f, 460f), Vec2(920f, 460f), 30)
+        val right = ObjectiveEvaluator.evaluate(
+            EvaluationPolicy.OBJECTIVE, spec,
+            listOf(strokeOf("r", path) { i, n -> 0.1f + 0.85f * (1f - kotlin.math.abs(i / (n - 1f) - 0.5f) * 2f) }),
+        )
+        // Same pressure range but heavy -> light: wrong order for this exercise.
+        val reversed = ObjectiveEvaluator.evaluate(
+            EvaluationPolicy.OBJECTIVE, spec,
+            listOf(strokeOf("w", path) { i, n -> 0.95f - 0.85f * i / (n - 1f) }),
+        )
+        assertThat(right.score).isAtLeast(85)
+        assertThat(reversed.score).isLessThan(60)
+        assertThat(right.rubricSummaryKo).contains("일치")
+        assertThat(reversed.rubricSummaryKo).contains("불일치")
+
+        // No pressure hardware: no fake score.
+        val flat = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, spec, listOf(strokeOf("f", path) { _, _ -> 1f }))
+        assertThat(flat.score).isNull()
     }
 }

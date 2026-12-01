@@ -33,12 +33,17 @@ data class DemoStrokeSequence(
 
 @Serializable
 data class DiagramPrimitive(
+    /** LINE, ARROW, RECT, OVAL, DOT (x1,y1 = centre, x2 = radius) or POLYLINE ([points] = x0,y0,x1,y1,…). */
     val shape: String,
-    val x1: Float,
-    val y1: Float,
-    val x2: Float,
-    val y2: Float,
+    val x1: Float = 0f,
+    val y1: Float = 0f,
+    val x2: Float = 0f,
+    val y2: Float = 0f,
     val color: String,
+    val points: List<Float> = emptyList(),
+    /** Stroke width in diagram units (800 x 640 space). */
+    val width: Float = 3f,
+    val dashed: Boolean = false,
 )
 
 @Serializable

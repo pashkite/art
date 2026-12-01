@@ -27,7 +27,7 @@ data class EvaluationResult(
     val rubricSummaryKo: String,
     val detailsKo: List<String>,
     val rubricJson: String,
-    val algorithmVersion: String = "geom-eval-1.0.0",
+    val algorithmVersion: String = ObjectiveEvaluator.ALGORITHM_VERSION,
     val flags: List<String> = emptyList(),
 )
 
@@ -40,7 +40,7 @@ data class EvaluationResult(
  */
 object ObjectiveEvaluator {
 
-    const val ALGORITHM_VERSION = "geom-eval-1.0.0"
+    const val ALGORITHM_VERSION = "geom-eval-1.1.0"
 
     fun evaluate(
         policy: EvaluationPolicy,
@@ -183,8 +183,18 @@ object ObjectiveEvaluator {
         val rx = max(10f, spec["rx"]?.jsonPrimitive?.double?.toFloat() ?: 220f)
         val ry = max(10f, spec["ry"]?.jsonPrimitive?.double?.toFloat() ?: 220f)
         val tol = spec["tolerancePx"]?.jsonPrimitive?.double?.toFloat() ?: 30f
+        // Optional rotation (degrees, clockwise in screen space) of the ellipse's major axis.
+        val rot = Math.toRadians(spec["rotationDeg"]?.jsonPrimitive?.double ?: 0.0)
+        val cosR = kotlin.math.cos(rot).toFloat()
+        val sinR = kotlin.math.sin(rot).toFloat()
 
         val sampled = strokes.flatMap { resampleUniformArcLength(it.rawPoints.map { p -> Vec2(p.x, p.y) }, 64) }
+            .map { p ->
+                // Rotate into the ellipse's own frame so the radial test below stays axis-aligned.
+                val dx = p.x - cx
+                val dy = p.y - cy
+                Vec2(cx + dx * cosR + dy * sinR, cy - dx * sinR + dy * cosR)
+            }
         val avgR = (rx + ry) * 0.5f
         val radialErrorsPx = sampled.map { p ->
             val nx = (p.x - cx) / rx
@@ -228,29 +238,40 @@ object ObjectiveEvaluator {
         flags: MutableList<String>,
     ): EvaluationResult {
         val tol = spec["tolerancePx"]?.jsonPrimitive?.double?.toFloat() ?: 34f
-        val cps = spec["controlPoints"]?.jsonArray.orEmpty().map { el ->
+        fun parseCps(arr: kotlinx.serialization.json.JsonArray): List<Vec2> = arr.map { el ->
             val o = el.jsonObject
             Vec2(o["x"]!!.jsonPrimitive.double.toFloat(), o["y"]!!.jsonPrimitive.double.toFloat())
         }
-        if (cps.size < 3) return EvaluationResult(null, "곡선 제어점 부족", emptyList(), "{}", ALGORITHM_VERSION, flags)
-        // Sample quadratic Bezier reference
-        val refPts = (0..40).map { i ->
-            val t = i / 40f
-            val u = 1f - t
-            Vec2(
-                u * u * cps[0].x + 2 * u * t * cps[1].x + t * t * cps[2].x,
-                u * u * cps[0].y + 2 * u * t * cps[1].y + t * t * cps[2].y,
-            )
+        // Either a list of curves (each 3 = quadratic or 4 = cubic control points) or a single legacy curve.
+        val curves: List<List<Vec2>> = spec["curves"]?.jsonArray?.map { parseCps(it.jsonArray) }
+            ?: listOfNotNull(spec["controlPoints"]?.jsonArray?.let { parseCps(it) })
+        if (curves.isEmpty() || curves.any { it.size !in 3..4 }) {
+            return EvaluationResult(null, "곡선 제어점 부족", emptyList(), "{}", ALGORITHM_VERSION, flags)
         }
+        val refCurves = curves.map { sampleBezier(it, 48) }
+        val refPts = refCurves.flatten()
+        val targetLen = refCurves.sumOf { polylineLength(it).toDouble() }.toFloat()
+
         val sampled = strokes.flatMap { resampleUniformArcLength(it.rawPoints.map { p -> Vec2(p.x, p.y) }, 40) }
+        val totalLen = strokes.sumOf { polylineLength(it.rawPoints.map { p -> Vec2(p.x, p.y) }).toDouble() }.toFloat()
+        if (targetLen > 1f && totalLen > targetLen * 2.5f) flags += "EXCESSIVE_SCRIBBLE"
+
         val errs = sampled.map { p -> refPts.minOf { r -> hypot(p.x - r.x, p.y - r.y) } }
         val rmse = sqrt(errs.map { it * it }.average()).toFloat()
-        val score = (100f * (1f - (rmse / (tol * 2.4f))).coerceIn(0f, 1f)).roundToInt().coerceIn(0, 100)
+        // Coverage: share of the target curve that has a drawn point within tolerance.
+        val covered = refPts.count { r -> sampled.any { p -> hypot(p.x - r.x, p.y - r.y) <= tol * 1.5f } }
+        val coverage = covered.toFloat() / refPts.size.coerceAtLeast(1)
+        val accScore = 100f * (1f - (rmse / (tol * 2.4f))).coerceIn(0f, 1f)
+        var score = (accScore * 0.7f + coverage * 100f * 0.3f).roundToInt().coerceIn(0, 100)
+        if ("EXCESSIVE_SCRIBBLE" in flags) score = min(score, 45)
         return EvaluationResult(
             score = score,
-            rubricSummaryKo = "곡선 경로 오차 ${"%.1f".format(rmse)}px",
-            detailsKo = listOf("부드러운 손목·팔꿈치 스윙으로 곡선 흐름을 유지하세요."),
-            rubricJson = """{"targetType":"CURVE_PATH","rmsePx":${"%.2f".format(rmse)}}""",
+            rubricSummaryKo = "곡선 경로 오차 ${"%.1f".format(rmse)}px · 목표 곡선 커버리지 ${(coverage * 100).roundToInt()}%",
+            detailsKo = listOf(
+                if (rmse <= tol) "목표 곡선의 흐름을 안정적으로 따라갔습니다." else "목표 곡선에서 평균 ${"%.1f".format(rmse)}px 벗어났습니다. 정점(가장 많이 휘는 곳)을 먼저 확인하세요.",
+                if (coverage < 0.8f) "목표 곡선 중 그리지 않은 구간이 있습니다." else "목표 곡선 전체를 커버했습니다.",
+            ),
+            rubricJson = """{"targetType":"CURVE_PATH","rmsePx":${"%.2f".format(rmse)},"coverage":${"%.2f".format(coverage)},"curves":${curves.size}}""",
             algorithmVersion = ALGORITHM_VERSION,
             flags = flags,
         )
@@ -322,15 +343,74 @@ object ObjectiveEvaluator {
             )
         }
         val range = (raw.maxOf { it.pressure } - raw.minOf { it.pressure }).coerceIn(0f, 1f)
-        val score = (range * 125f).roundToInt().coerceIn(0, 100)
+        val rangeScore = (range * 125f).coerceIn(0f, 100f)
+
+        // Order check on the longest stroke: mean pressure of its first / middle / last third.
+        val expected = spec["expectedProfile"]?.jsonPrimitive?.content
+        val main = strokes.maxByOrNull { it.rawPoints.size }?.rawPoints.orEmpty()
+        val thirds = if (main.size >= 6) {
+            val n = main.size
+            listOf(main.subList(0, n / 3), main.subList(n / 3, 2 * n / 3), main.subList(2 * n / 3, n))
+                .map { part -> part.map { it.pressure }.average().toFloat() }
+        } else {
+            null
+        }
+        val profileMatch: Boolean? = when {
+            expected == null || thirds == null -> null
+            expected == "LIGHT_TO_HEAVY_TO_LIGHT" -> thirds[1] - thirds[0] >= 0.08f && thirds[1] - thirds[2] >= 0.08f
+            expected == "HEAVY_TO_LIGHT" -> thirds[0] - thirds[2] >= 0.1f && thirds[0] >= thirds[1] - 0.02f
+            expected == "LIGHT_TO_HEAVY" -> thirds[2] - thirds[0] >= 0.1f && thirds[2] >= thirds[1] - 0.02f
+            else -> null
+        }
+        val score = when (profileMatch) {
+            null -> rangeScore
+            true -> rangeScore * 0.5f + 50f
+            false -> rangeScore * 0.5f
+        }.roundToInt().coerceIn(0, 100)
+        val profileText = when (expected) {
+            "LIGHT_TO_HEAVY_TO_LIGHT" -> "약→강→약"
+            "HEAVY_TO_LIGHT" -> "강→약"
+            "LIGHT_TO_HEAVY" -> "약→강"
+            else -> null
+        }
+        val thirdsJson = thirds?.joinToString(",", "[", "]") { "%.2f".format(it) } ?: "null"
         return EvaluationResult(
             score = score,
-            rubricSummaryKo = "감지된 필압 변화 폭: ${(range * 100).roundToInt()}%",
-            detailsKo = listOf("최소 필압과 최대 필압의 대비가 클수록 선의 강약 표현이 풍부해집니다."),
-            rubricJson = """{"targetType":"PRESSURE_RAMP","pressureRange":${"%.2f".format(range)}}""",
+            rubricSummaryKo = buildString {
+                append("감지된 필압 변화 폭: ${(range * 100).roundToInt()}%")
+                if (profileText != null && profileMatch != null) {
+                    append(" · 목표 순서($profileText) ")
+                    append(if (profileMatch) "일치" else "불일치")
+                }
+            },
+            detailsKo = listOfNotNull(
+                "최소 필압과 최대 필압의 대비가 클수록 선의 강약 표현이 풍부해집니다.",
+                if (profileMatch == false && thirds != null) {
+                    "획의 앞·중간·끝 평균 필압이 ${thirds.joinToString(" / ") { "${(it * 100).roundToInt()}%" }}입니다. 목표 순서($profileText)에 맞게 힘을 조절해 보세요."
+                } else {
+                    null
+                },
+            ),
+            rubricJson = """{"targetType":"PRESSURE_RAMP","pressureRange":${"%.2f".format(range)},"expectedProfile":${expected?.let { "\"$it\"" } ?: "null"},"thirds":$thirdsJson,"profileMatch":$profileMatch}""",
             algorithmVersion = ALGORITHM_VERSION,
             flags = flags,
         )
+    }
+
+    internal fun sampleBezier(cps: List<Vec2>, n: Int): List<Vec2> = (0..n).map { i ->
+        val t = i / n.toFloat()
+        val u = 1f - t
+        if (cps.size == 3) {
+            Vec2(
+                u * u * cps[0].x + 2 * u * t * cps[1].x + t * t * cps[2].x,
+                u * u * cps[0].y + 2 * u * t * cps[1].y + t * t * cps[2].y,
+            )
+        } else {
+            Vec2(
+                u * u * u * cps[0].x + 3 * u * u * t * cps[1].x + 3 * u * t * t * cps[2].x + t * t * t * cps[3].x,
+                u * u * u * cps[0].y + 3 * u * u * t * cps[1].y + 3 * u * t * t * cps[2].y + t * t * t * cps[3].y,
+            )
+        }
     }
 
     internal fun resampleUniformArcLength(points: List<Vec2>, targetCount: Int): List<Vec2> {

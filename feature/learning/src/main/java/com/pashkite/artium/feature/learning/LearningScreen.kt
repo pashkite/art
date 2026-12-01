@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,10 +44,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -367,17 +372,52 @@ private fun VectorDiagramCard(diagram: DiagramSpec) {
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
-                    .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp)),
+                    .aspectRatio(800f / 640f)
+                    .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp))
+                    .clipToBounds(),
             ) {
-                val sx = size.width / 800f
-                val sy = size.height / 640f
+                // Uniform scale so circles stay circles (diagram space is 800 x 640).
+                val k = minOf(size.width / 800f, size.height / 640f)
+                val ox = (size.width - 800f * k) / 2f
+                val oy = (size.height - 640f * k) / 2f
+                fun pt(x: Float, y: Float) = Offset(ox + x * k, oy + y * k)
                 for (p in diagram.primitives) {
                     val c = runCatching { Color(android.graphics.Color.parseColor(p.color)) }.getOrDefault(Color(0xFF4F46E5))
+                    val w = (p.width * k * 1.6f).coerceAtLeast(1.5f)
+                    val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
+                    val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
                     when (p.shape) {
-                        "LINE" -> drawLine(c, Offset(p.x1 * sx, p.y1 * sy), Offset(p.x2 * sx, p.y2 * sy), strokeWidth = 3f)
-                        "RECT" -> drawRect(c, Offset(p.x1 * sx, p.y1 * sy), Size((p.x2 - p.x1) * sx, (p.y2 - p.y1) * sy), style = Stroke(width = 3f))
-                        "OVAL" -> drawOval(c, Offset(p.x1 * sx, p.y1 * sy), Size((p.x2 - p.x1) * sx, (p.y2 - p.y1) * sy), style = Stroke(width = 3f))
+                        "LINE" -> drawLine(c, pt(p.x1, p.y1), pt(p.x2, p.y2), strokeWidth = w, cap = StrokeCap.Round, pathEffect = effect)
+                        "ARROW" -> {
+                            val a = pt(p.x1, p.y1)
+                            val b = pt(p.x2, p.y2)
+                            drawLine(c, a, b, strokeWidth = w, cap = StrokeCap.Round)
+                            val ang = kotlin.math.atan2(b.y - a.y, b.x - a.x)
+                            val head = 14f * k * 1.6f
+                            for (spread in floatArrayOf(2.6f, -2.6f)) {
+                                drawLine(
+                                    c, b,
+                                    Offset(b.x + head * kotlin.math.cos(ang + spread), b.y + head * kotlin.math.sin(ang + spread)),
+                                    strokeWidth = w, cap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                        "RECT" -> drawRect(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
+                        "OVAL" -> drawOval(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
+                        "DOT" -> drawCircle(c, radius = (p.x2 * k * 1.6f).coerceAtLeast(2f), center = pt(p.x1, p.y1))
+                        "POLYLINE" -> if (p.points.size >= 4) {
+                            val path = Path().apply {
+                                val s = pt(p.points[0], p.points[1])
+                                moveTo(s.x, s.y)
+                                var i = 2
+                                while (i + 1 < p.points.size) {
+                                    val q = pt(p.points[i], p.points[i + 1])
+                                    lineTo(q.x, q.y)
+                                    i += 2
+                                }
+                            }
+                            drawPath(path, c, style = stroke)
+                        }
                     }
                 }
             }

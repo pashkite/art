@@ -77,6 +77,13 @@ class CheckQualityTest(unittest.TestCase):
         failures = check_quality(lessons, demos, diagrams)
         self.assertTrue(any(f.startswith("Q4") and "F01-03" in f for f in failures), failures)
 
+    def test_polyline_points_count_as_geometry(self):
+        lessons, demos, diagrams = build(10, distinct=True)
+        for i, d in enumerate(diagrams):
+            d["primitives"] = [{"shape": "POLYLINE", "x1": 0, "y1": 0, "x2": 1, "y2": 1,
+                                "points": [0, 0, i * 3, i * 5, 100, 100], "color": "#000"}]
+        self.assertEqual(check_quality(lessons, demos, diagrams), [])
+
 
 if __name__ == "__main__":
     unittest.main()

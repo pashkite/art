@@ -82,9 +82,15 @@ def _round(v):
 
 
 def _diagram_signature(diagram: dict) -> tuple:
+    """Geometry only: colour and caption changes never make a diagram 'new'."""
     prims = []
     for p in diagram.get("primitives", []):
-        prims.append(tuple(sorted((k, _round(v)) for k, v in p.items() if k != "color" and not isinstance(v, (list, dict)))))
+        items = []
+        for k, v in p.items():
+            if k == "color" or isinstance(v, dict):
+                continue
+            items.append((k, tuple(_round(x) for x in v) if isinstance(v, list) else _round(v)))
+        prims.append(tuple(sorted(items)))
     return tuple(prims)
 
 
@@ -158,6 +164,22 @@ def check_quality(lessons: list, demos: list, diagrams: list) -> list:
     if reused:
         failures.append(f"Q4 mistakes: {len(reused)} lessons reuse a step diagram's geometry as the mistake diagram, e.g. {reused[:3]}")
 
+    # Per-track breakdown: a track counts as "authored" when every lesson in it has theory,
+    # diagram geometry and demo geometry that no other lesson shares.
+    theory_owner = {lid: len(ids) == 1 for ids in theory_bodies.values() for lid in ids}
+    diagram_unique = {aid: len(ids) == 1 for ids in sig_groups.values() for aid in ids}
+    demo_unique = {lid: len(ids) == 1 for ids in demo_groups.values() for lid in ids}
+    complete_tracks = []
+    for tid, group in sorted(by_track.items()):
+        ok = all(
+            theory_owner.get(l["id"])
+            and demo_unique.get(l["id"])
+            and all(diagram_unique.get(a) for a in l.get("stepDiagramAssetIds", []) + l.get("mistakeDiagramAssetIds", []))
+            for l in group
+        )
+        if ok:
+            complete_tracks.append(tid)
+    print(f"[CONTENT QUALITY REPORT] tracks with fully distinct content: {len(complete_tracks)}/{len(by_track)} {complete_tracks}")
     print(
         f"[CONTENT QUALITY REPORT] distinct theory {unique_theory}/{total}, "
         f"distinct diagrams {unique_diagrams}/{len(diagrams)}, distinct demos {unique_demos}/{len(demos)}, "
