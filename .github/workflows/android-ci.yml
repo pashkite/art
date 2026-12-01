@@ -33,6 +33,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric downloads its Android runtime jars into ~/.m2 at test time; without a cache every
+      # run fetches them from Maven Central, and a transient network error fails unrelated tests.
+      - name: Cache Robolectric Android runtime jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       - name: Validate 300-Lesson / 600-Exercise Curriculum Bundle (structure)
         run: python3 tools/content_validator/validate_curriculum.py --structure-only
 
