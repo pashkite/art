@@ -34,7 +34,7 @@ class ArtiumShellTest {
                     practiceContent = { Text("practice") },
                     libraryContent = { Text("library") },
                     reviewContent = { Text("review") },
-                    studioContent = { Text("studio") },
+                    studioContent = { _ -> Text("studio") },
                     settingsContent = { Text("settings") },
                 )
             }

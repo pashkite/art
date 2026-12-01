@@ -3,11 +3,17 @@ package com.pashkite.artium.feature.studio
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.pashkite.artium.core.drawing.brush.DefaultBrushes
+import com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec
+import com.pashkite.artium.core.model.BrushType
+import com.pashkite.artium.core.model.DocumentCommand
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.Project
 import com.pashkite.artium.core.model.ProjectType
+import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StudioMode
 import com.pashkite.artium.core.model.UserSettings
+import com.pashkite.artium.core.model.Vec2
 import com.pashkite.artium.core.model.repository.ProjectRepository
 import com.pashkite.artium.core.model.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +128,145 @@ class StudioViewModelTest {
         assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.RECORDING)
         vm.cancelTimelapseRecording()
         assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.CANCELLED)
+    }
+
+    // ---- Regression: unsaved work must never be dropped when the open document changes ----
+
+    private fun StudioViewModel.drawStroke(strokeId: String) {
+        val c = drawingController
+        val layerId = c.state.value.layers.first().id
+        c.execute(
+            DocumentCommand.AddStroke(
+                sequenceId = c.nextSeq(),
+                timestampMs = 1L,
+                layerId = layerId,
+                stroke = StrokeRecord(
+                    strokeId = strokeId,
+                    layerId = layerId,
+                    rawPoints = emptyList(),
+                    renderedPoints = listOf(Vec2(4f, 4f), Vec2(40f, 30f)),
+                    style = DefaultBrushes.byType(BrushType.INK_PEN).toStrokeStyle(0xFF000000, sizePx = 6f),
+                    createdAtMs = 1L,
+                ),
+            ),
+        )
+    }
+
+    private fun strokeIdsIn(file: File): List<String> =
+        ArtiumDocumentCodec.load(file).commands
+            .filterIsInstance<DocumentCommand.AddStroke>()
+            .map { it.stroke.strokeId }
+
+    @Test
+    fun createNewProject_afterUnsavedStroke_persistsPreviousWorkBeforeReset() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+
+        vm.createNewProjectEntry("첫 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val first = projects.allProjects().single { it.name == "첫 작품" }
+        vm.drawStroke("unsaved_stroke")
+        assertThat(vm.drawingController.state.value.isDirty).isTrue()
+
+        // No explicit save: switching to a new project must write the stroke first.
+        vm.createNewProjectEntry("둘째 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+
+        assertThat(strokeIdsIn(File(first.filePath))).contains("unsaved_stroke")
+        assertThat(vm.drawingController.state.value.projectName).isEqualTo("둘째 작품")
+        val second = projects.allProjects().single { it.name == "둘째 작품" }
+        assertThat(strokeIdsIn(File(second.filePath))).doesNotContain("unsaved_stroke")
+    }
+
+    @Test
+    fun openProject_withUnsavedStroke_savesCurrentWorkBeforeLoading() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+
+        vm.createNewProjectEntry("A", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val a = projects.allProjects().single { it.name == "A" }
+        vm.createNewProjectEntry("B", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val b = projects.allProjects().single { it.name == "B" }
+
+        vm.drawStroke("b_stroke")
+        vm.openProject(a)
+        advanceUntilIdle()
+
+        assertThat(vm.drawingController.state.value.projectId).isEqualTo(a.id)
+        assertThat(strokeIdsIn(File(b.filePath))).contains("b_stroke")
+
+        // Re-opening the *same* project must not replace unsaved edits with the older file.
+        vm.drawStroke("a_stroke")
+        vm.openProject(a)
+        advanceUntilIdle()
+        assertThat(vm.drawingController.getCommandHistory().filterIsInstance<DocumentCommand.AddStroke>().map { it.stroke.strokeId })
+            .contains("a_stroke")
+    }
+
+    @Test
+    fun saveBeforeExit_writesPendingStrokeThenLeaves() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        vm.createNewProjectEntry("뒤로가기 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val project = projects.allProjects().single { it.name == "뒤로가기 작품" }
+
+        vm.drawStroke("before_back")
+        vm.notifyCanvasEdited() // debounce pending, not yet written
+        var exited = false
+        vm.saveBeforeExit { exited = true }
+        assertThat(exited).isFalse() // must not leave before the save completes
+        advanceUntilIdle()
+
+        assertThat(exited).isTrue()
+        assertThat(vm.drawingController.state.value.isDirty).isFalse()
+        assertThat(strokeIdsIn(File(project.filePath))).contains("before_back")
+    }
+
+    @Test
+    fun startupRestore_doesNotReplaceCanvasUserAlreadyDrewOn() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        // A previously saved project exists on disk.
+        val seed = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        seed.createNewProjectEntry("이전 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val previous = projects.allProjects().single { it.name == "이전 작품" }
+
+        // New studio session: the user draws before the restore coroutine has run.
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        val freshId = vm.drawingController.state.value.projectId
+        vm.drawStroke("early_stroke")
+        advanceUntilIdle()
+
+        assertThat(vm.drawingController.state.value.projectId).isEqualTo(freshId)
+        assertThat(vm.drawingController.state.value.projectId).isNotEqualTo(previous.id)
+        assertThat(vm.drawingController.getCommandHistory().filterIsInstance<DocumentCommand.AddStroke>().map { it.stroke.strokeId })
+            .contains("early_stroke")
+    }
+
+    @Test
+    fun startupRestore_opensLatestProjectWhenCanvasIsPristine() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val seed = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        seed.createNewProjectEntry("복원 대상", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val previous = projects.allProjects().single { it.name == "복원 대상" }
+
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        assertThat(vm.drawingController.state.value.projectId).isEqualTo(previous.id)
     }
 
     private class FakeSettingsRepository : SettingsRepository {

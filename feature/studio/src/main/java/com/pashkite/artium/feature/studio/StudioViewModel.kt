@@ -42,6 +42,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -182,7 +183,9 @@ class StudioViewModel(
             val latest = projectRepository.observeActiveProjects().firstOrNull()
                 ?.maxByOrNull { it.updatedAtMs }
             if (latest != null && File(latest.filePath).exists()) {
-                openProject(latest)
+                // Only restore into a pristine canvas: if the user already started drawing
+                // before the repository emitted, their strokes must not be replaced.
+                openProjectInternal(latest, onlyIfPristine = true)
             }
         }
     }
@@ -310,50 +313,90 @@ class StudioViewModel(
     }
 
     fun saveCurrentProject(isAutoSave: Boolean = false) {
+        viewModelScope.launch { saveNow(isAutoSave) }
+    }
+
+    /**
+     * Saves the current document and suspends until the write has finished.
+     * The write itself runs in [NonCancellable] so leaving the screen (which cancels
+     * [viewModelScope]) cannot abort a half-finished save.
+     */
+    suspend fun saveNow(isAutoSave: Boolean = false): Boolean = saveMutex.withLock {
+        persistCurrentLocked(isAutoSave)
+    }
+
+    /**
+     * Back navigation contract (PRODUCT_SPEC §2 "뒤로가기 시 자동 저장 후 복귀"):
+     * pending edits are written first, then [onDone] leaves the studio. If the save fails the
+     * studio stays open and shows the error so the user's work is never silently dropped.
+     */
+    fun saveBeforeExit(onDone: () -> Unit) {
+        autoSaveDebounceJob?.cancel()
         viewModelScope.launch {
-            saveMutex.withLock {
-                _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
-                val result = withContext(ioDispatcher) {
-                    runCatching {
-                        val s = drawingController.state.value
-                        val now = System.currentTimeMillis()
-                        val artiumFile = File(artworksDir, "${s.projectId}.artium")
-                        val thumbFile = File(artworksDir, "${s.projectId}.thumb.png")
+            val ok = if (drawingController.state.value.isDirty) saveNow(isAutoSave = true) else true
+            if (ok) onDone()
+        }
+    }
 
-                        drawingController.saveAtomic(artiumFile, nowMs = now)
-                        drawingController.exportThumbnail(thumbFile)
+    /** Caller must hold [saveMutex]. Returns true when the document is safely on disk. */
+    private suspend fun persistCurrentLocked(isAutoSave: Boolean): Boolean {
+        _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
+        val result = withContext(NonCancellable + ioDispatcher) {
+            runCatching {
+                val s = drawingController.state.value
+                val now = System.currentTimeMillis()
+                val artiumFile = File(artworksDir, "${s.projectId}.artium")
+                val thumbFile = File(artworksDir, "${s.projectId}.thumb.png")
 
-                        val existing = projectRepository.getById(s.projectId)
-                        val project = Project(
-                            id = s.projectId,
-                            name = s.projectName,
-                            type = existing?.type ?: ProjectType.FREE_DRAWING,
-                            widthPx = s.widthPx,
-                            heightPx = s.heightPx,
-                            filePath = artiumFile.absolutePath,
-                            thumbnailPath = thumbFile.absolutePath,
-                            timelapseEnabled = true,
-                            createdAtMs = existing?.createdAtMs ?: now,
-                            updatedAtMs = now,
-                        )
-                        projectRepository.upsert(project)
-                        now
-                    }
-                }
-                result.onSuccess { savedAt ->
-                    _uiState.value = _uiState.value.copy(
-                        saveStatus = SaveStatus.SAVED,
-                        lastSavedTimeMs = savedAt,
-                        statusBannerKo = if (isAutoSave) null else "'${drawingController.state.value.projectName}' 저장 완료",
-                    )
-                }.onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        saveStatus = SaveStatus.FAILED,
-                        statusBannerKo = "작품 저장 실패: ${err.message}",
-                    )
-                }
+                drawingController.saveAtomic(artiumFile, nowMs = now)
+                drawingController.exportThumbnail(thumbFile)
+
+                val existing = projectRepository.getById(s.projectId)
+                val project = Project(
+                    id = s.projectId,
+                    name = s.projectName,
+                    type = existing?.type ?: ProjectType.FREE_DRAWING,
+                    widthPx = s.widthPx,
+                    heightPx = s.heightPx,
+                    filePath = artiumFile.absolutePath,
+                    thumbnailPath = thumbFile.absolutePath,
+                    timelapseEnabled = existing?.timelapseEnabled ?: true,
+                    createdAtMs = existing?.createdAtMs ?: now,
+                    updatedAtMs = now,
+                )
+                projectRepository.upsert(project)
+                now
             }
         }
+        result.onSuccess { savedAt ->
+            _uiState.value = _uiState.value.copy(
+                saveStatus = SaveStatus.SAVED,
+                lastSavedTimeMs = savedAt,
+                statusBannerKo = if (isAutoSave) null else "'${drawingController.state.value.projectName}' 저장 완료",
+            )
+        }.onFailure { err ->
+            _uiState.value = _uiState.value.copy(
+                saveStatus = SaveStatus.FAILED,
+                statusBannerKo = "작품 저장 실패: ${err.message}",
+            )
+        }
+        return result.isSuccess
+    }
+
+    /**
+     * Caller must hold [saveMutex]. Writes unsaved edits before the open document is replaced.
+     * Returns false (and leaves the current document untouched) if that save failed.
+     */
+    private suspend fun flushDirtyBeforeSwitchLocked(): Boolean {
+        autoSaveDebounceJob?.cancel()
+        if (!drawingController.state.value.isDirty) return true
+        val ok = persistCurrentLocked(isAutoSave = true)
+        if (!ok) {
+            _uiState.value = _uiState.value.copy(
+                statusBannerKo = "현재 작품을 저장하지 못해 전환을 취소했습니다. 작업 내용은 그대로 유지됩니다.",
+            )
+        }
+        return ok
     }
 
     fun saveProjectAs(newName: String) {
@@ -412,28 +455,38 @@ class StudioViewModel(
     }
 
     fun openProject(project: Project) {
-        viewModelScope.launch {
-            saveMutex.withLock {
-                val res = withContext(ioDispatcher) {
-                    runCatching {
-                        val file = File(project.filePath)
-                        require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
-                        ArtiumDocumentCodec.load(file)
-                    }
+        viewModelScope.launch { openProjectInternal(project, onlyIfPristine = false) }
+    }
+
+    private suspend fun openProjectInternal(project: Project, onlyIfPristine: Boolean) {
+        saveMutex.withLock {
+            if (onlyIfPristine) {
+                val st = drawingController.state.value
+                if (st.isDirty || st.revision != 0L) return@withLock
+            } else if (!flushDirtyBeforeSwitchLocked()) {
+                // Also covers re-opening the same project: unsaved edits are written first
+                // instead of being replaced by the older copy on disk.
+                return@withLock
+            }
+            val res = withContext(ioDispatcher) {
+                runCatching {
+                    val file = File(project.filePath)
+                    require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
+                    ArtiumDocumentCodec.load(file)
                 }
-                res.onSuccess { doc ->
-                    drawingController.loadDocument(doc)
-                    _uiState.value = _uiState.value.copy(
-                        workspaceTab = StudioWorkspaceTab.CANVAS,
-                        saveStatus = SaveStatus.SAVED,
-                        lastSavedTimeMs = doc.manifest.updatedAtMs,
-                        statusBannerKo = "'${doc.manifest.name}' 작품을 불러왔습니다 (레이어 ${doc.layers.size}개).",
-                    )
-                }.onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        statusBannerKo = "작품 불러오기 실패: ${err.message}",
-                    )
-                }
+            }
+            res.onSuccess { doc ->
+                drawingController.loadDocument(doc)
+                _uiState.value = _uiState.value.copy(
+                    workspaceTab = StudioWorkspaceTab.CANVAS,
+                    saveStatus = SaveStatus.SAVED,
+                    lastSavedTimeMs = doc.manifest.updatedAtMs,
+                    statusBannerKo = "'${doc.manifest.name}' 작품을 불러왔습니다 (레이어 ${doc.layers.size}개).",
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    statusBannerKo = "작품 불러오기 실패: ${err.message}",
+                )
             }
         }
     }
@@ -458,11 +511,10 @@ class StudioViewModel(
 
     fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int) {
         viewModelScope.launch {
-            // Flush current dirty work before switching to a new project
-            if (drawingController.state.value.isDirty) {
-                saveCurrentProject(isAutoSave = true)
-            }
             saveMutex.withLock {
+                // Persist the current work *before* the document is reset (inside the same lock,
+                // so the save cannot run after the reset and capture the empty new canvas).
+                if (!flushDirtyBeforeSwitchLocked()) return@withLock
                 val now = System.currentTimeMillis()
                 val id = ArtiumId.newUuid()
                 val title = name.trim().ifBlank { "새 작품" }

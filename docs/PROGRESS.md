@@ -73,3 +73,11 @@
 - [x] `tools/content_validator/test_validate_curriculum.py` 단위 테스트 5개 (로컬 Python 3에서 PASS)
 - [x] CI: 구조 검증(차단) + 검증기 단위 테스트(차단) + 품질 게이트(알려진 실패, 경고로 노출)
 - [x] 추적표·KNOWN_ISSUES·NEXT_TASK 정정
+
+### 2026-12-01 — PR #4(rc2) 병합 및 저장 안전성 수정 (G02)
+- [x] `fix/1.0.0-rc2-device-validation` 병합(문서 충돌은 양쪽 내용 보존)
+- [x] 새 작품 생성·작품 열기 전 미저장 편집을 같은 Mutex 안에서 먼저 저장, 실패 시 전환 취소
+- [x] 뒤로가기(제스처·툴바 화살표) → 저장 완료 후 이탈(`BackHandler`, `saveBeforeExit`), 저장 쓰기 `NonCancellable`
+- [x] 시작 시 자동 복원은 손대지 않은 캔버스에만 적용
+- [x] `StudioViewModelTest` 회귀 5건 추가
+- [ ] CI 결과 확인 (로컬 환경은 `dl.google.com` 차단으로 Gradle/AGP 빌드 불가 → GitHub Actions에서 검증)

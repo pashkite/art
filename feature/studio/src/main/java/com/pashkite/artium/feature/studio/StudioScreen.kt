@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -102,6 +103,7 @@ import java.util.Locale
 @Composable
 fun StudioScreen(
     modifier: Modifier = Modifier,
+    onExit: (() -> Unit)? = null,
     viewModel: StudioViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.uiState.collectAsState()
@@ -120,6 +122,14 @@ fun StudioScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // PRODUCT_SPEC §2: back navigation saves pending edits first, then leaves the studio.
+    // The handler stays active until the save has finished; a failed save keeps the studio open.
+    if (onExit != null) {
+        BackHandler {
+            viewModel.saveBeforeExit(onDone = onExit)
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {

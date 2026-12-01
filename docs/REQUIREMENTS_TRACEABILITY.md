@@ -17,11 +17,11 @@
 | F09 | 12종 프로 브러시·수채/유화/블렌더·팔레트·스포이트 | `core/drawing/.../brush/BrushEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F10 | 참조 레이어 스마트 채색·틈 닫기·선택·변형·리퀴파이·메시·HSB | `core/drawing/.../tools/SmartFillEngine.kt`, `SelectionAndDeformEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F11 | 도형 자동 보정(원본 보존)·대칭/원근 자·격자·확장 스케치보드 | `core/drawing/.../assist/DrawingAssistants.kt` | `DrawingEngineAndVectorTest` | 완료 |
-| F12 | 200단계 Undo/Redo·원자적 저장·5+ 복구 체크포인트(B07) | `core/drawing/.../engine/DrawingEngineController.kt` | `DrawingEngineAndVectorTest` | 부분 구현 — 엔진(`DrawingEngineController`)의 Undo/체크포인트는 구현됐으나 `main`의 스튜디오는 문서(`.artium`) 저장·불러오기·자동 저장을 호출하지 않음(프로젝트 메타데이터만 기록). PR #4에서 연결 예정 → `KNOWN_ISSUES` G02 |
+| F12 | 200단계 Undo/Redo·원자적 저장·5+ 복구 체크포인트(B07) | `core/drawing/.../engine/DrawingEngineController.kt` | `DrawingEngineAndVectorTest` | 코드 완료 (2026-12-01, PR #4 병합 + 작업 유실 경로 4건 수정, `StudioViewModelTest` 회귀 5건) / CI·실기기 검증 대기 → `KNOWN_ISSUES` G02 |
 | F13 | `.artium` ZIP(Anti-Zip-Slip/SHA-256)·PNG/JPEG/WebP/PSD | `core/drawing/.../codec/ArtiumDocumentCodec.kt` | `CodecTimelapseAndMediaTest` | 완료 |
 | F14 | 편집 로그 타임랩스(T01-T08)·프라이버시 제외·H.264 MP4 | `core/drawing/.../timelapse/TimelapseEngine.kt` | `CodecTimelapseAndMediaTest` (JVM 스트리밍 파이프라인) | 코드 완료 / 실기기 MediaCodec 검증 대기 |
 | F15 | 웹툰(컷/스크린톤/말풍선/세로분할)·프레임 애니메이션(GIF89a/PNG/MP4) | `core/drawing/.../media/WebtoonAndAnimationEngine.kt`, `feature/studio/.../StudioScreen.kt` | `CodecTimelapseAndMediaTest`, `StudioViewModelTest` | 완료 |
-| F16 | 스튜디오 UX(초보자/전문가 즉시 전환·집중 모드·왼손 미러) | `feature/studio/.../StudioScreen.kt`, `StudioViewModel.kt` | `StudioViewModelTest` | 부분 구현 — 모드 전환·집중 모드는 구현, 명세 2절 '뒤로가기 시 자동 저장'은 `main`에 미연결 → `KNOWN_ISSUES` G02 |
+| F16 | 스튜디오 UX(초보자/전문가 즉시 전환·집중 모드·왼손 미러) | `feature/studio/.../StudioScreen.kt`, `StudioViewModel.kt` | `StudioViewModelTest` | 코드 완료 (2026-12-01, 뒤로가기 저장 후 이탈 `BackHandler`·툴바 화살표 통일) / CI·실기기 검증 대기 → `KNOWN_ISSUES` G02 |
 | F17 | 300개 정규 한국어 단원·600개 실습·1500개 오프라인 시각 자산 | `core/content/src/main/assets/curriculum/*`, `CurriculumLoader.kt` | `CurriculumAndEvaluatorTest`, `validate_curriculum.py` | **미충족** — 개수·ID는 맞으나 생성 스크립트가 제목만 치환한 템플릿. 이론 본문 고유 16/300, 도해 기하 고유 4/1,200, 시범 획 고유 13/300. 명세 '이름만 바꾼 콘텐츠 금지'·'직접 제작 도해' 위반 → `KNOWN_ISSUES` G01 |
 | F18 | 자동 콘텐츠 검증기 (300단원/600실습/DAG/SHA-256/중복) | `tools/content_validator/validate_curriculum.py` | CI 자동 실행 | 부분 구현 — 구조 검사는 완료. 콘텐츠 품질 게이트(Q1~Q4) 추가됨, 현재 콘텐츠로 **FAIL**(CI 경고로 노출, `KNOWN_ISSUES` CI-Q01) |
 | F19 | 객관 기하 평가(원본 획 균일 호길이 샘플링)·안티치트·진단 | `core/content/.../ObjectiveEvaluator.kt` | `CurriculumAndEvaluatorTest` | 완료 |
