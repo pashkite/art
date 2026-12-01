@@ -57,7 +57,9 @@ fun PracticeCanvas(
     var viewSizePx by remember { mutableIntStateOf(0) }
     val active = remember { mutableStateListOf<RawStylusPoint>() }
     var activePointerId by remember { mutableIntStateOf(-1) }
-    var stylusSeen by remember { mutableStateOf(false) }
+    // True only while a pen is touching or hovering: palm touches are rejected then, and finger
+    // drawing works again once the pen leaves (not "a pen was used once").
+    var stylusNear by remember { mutableStateOf(false) }
     val policy = remember { InputFilterPolicy() }
 
     fun viewport(): ViewportTransform =
@@ -74,14 +76,26 @@ fun PracticeCanvas(
             .testTag("practice_canvas")
             .pointerInteropFilter { event ->
                 if (viewSizePx <= 0 || mirrored) return@pointerInteropFilter false
+                fun isPen(index: Int): Boolean {
+                    val t = InputFilterPolicy.fromMotionToolType(event.getToolType(index))
+                    return t == StylusToolType.STYLUS || t == StylusToolType.ERASER
+                }
                 when (event.actionMasked) {
+                    MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                        stylusNear = isPen(0)
+                        true
+                    }
+                    MotionEvent.ACTION_HOVER_EXIT -> {
+                        stylusNear = false
+                        true
+                    }
                     MotionEvent.ACTION_DOWN -> {
                         val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
-                        if (tool == StylusToolType.STYLUS || tool == StylusToolType.ERASER) stylusSeen = true
+                        if (isPen(0)) stylusNear = true
                         val accept = policy.shouldAcceptPointer(
                             toolType = tool,
                             touchMajorPx = event.getTouchMajor(0),
-                            isStylusActiveOrHovering = stylusSeen && tool == StylusToolType.FINGER,
+                            isStylusActiveOrHovering = stylusNear && tool == StylusToolType.FINGER,
                         )
                         active.clear()
                         if (accept) {
@@ -110,11 +124,15 @@ fun PracticeCanvas(
                             if (idx >= 0) active.addAll(StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, viewport()))
                             if (active.size >= 2) onStrokeFinished(active.toList())
                         }
+                        // A lifted pen usually reports HOVER_ENTER next; if it leaves range instead,
+                        // nothing else would clear the flag, so finger input must not stay blocked.
+                        if (isPen(0)) stylusNear = false
                         activePointerId = -1
                         active.clear()
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
+                        stylusNear = false
                         activePointerId = -1
                         active.clear()
                         true

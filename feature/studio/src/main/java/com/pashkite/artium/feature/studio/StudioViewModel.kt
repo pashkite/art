@@ -48,7 +48,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -165,6 +167,10 @@ class StudioViewModel(
     private var timelapseExportJob: Job? = null
     private val timelapseCancelFlag = AtomicBoolean(false)
 
+    // T01: only edits made while recording are replayed. Null = no recording session (export whole process).
+    private var recordedSequenceIds: MutableSet<Long>? = null
+    private var recordingSegmentStart: Int? = null
+
     init {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
@@ -177,6 +183,14 @@ class StudioViewModel(
                     threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
                 )
             }
+        }
+        // Any document change schedules the debounced autosave, whichever input path made it
+        // (brush, smart fill, two/three-finger undo/redo, toolbar). Loading or saving clears isDirty.
+        viewModelScope.launch {
+            drawingController.state
+                .map { it.revision to it.isDirty }
+                .distinctUntilChanged()
+                .collect { (_, dirty) -> if (dirty) notifyCanvasEdited() }
         }
         // Automatically restore the most recently saved project on startup if available
         viewModelScope.launch {
@@ -363,6 +377,8 @@ class StudioViewModel(
                     timelapseEnabled = existing?.timelapseEnabled ?: true,
                     createdAtMs = existing?.createdAtMs ?: now,
                     updatedAtMs = now,
+                    // Saving an open project that was moved to the trash must not silently restore it.
+                    deletedAtMs = existing?.deletedAtMs,
                 )
                 projectRepository.upsert(project)
                 now
@@ -412,7 +428,7 @@ class StudioViewModel(
                         val artiumFile = File(artworksDir, "$newId.artium")
                         val thumbFile = File(artworksDir, "$newId.thumb.png")
 
-                        drawingController.saveAtomic(
+                        val savedRevision = drawingController.saveAtomic(
                             targetFile = artiumFile,
                             nowMs = now,
                             overrideProjectId = newId,
@@ -433,8 +449,9 @@ class StudioViewModel(
                             updatedAtMs = now,
                         )
                         projectRepository.upsert(project)
-                        val loaded = ArtiumDocumentCodec.load(artiumFile)
-                        drawingController.loadDocument(loaded)
+                        // Switch identity in place instead of reloading the file, so strokes drawn
+                        // while the copy was being written are kept (they leave the copy dirty).
+                        drawingController.adoptSavedCopy(newId, cleaned, savedRevision, now)
                         now
                     }
                 }
@@ -497,14 +514,29 @@ class StudioViewModel(
         viewModelScope.launch {
             saveMutex.withLock {
                 val now = System.currentTimeMillis()
-                projectRepository.upsert(project.copy(name = cleaned, updatedAtMs = now))
-                if (drawingController.state.value.projectId == project.id) {
-                    drawingController.renameProject(cleaned)
-                    withContext(ioDispatcher) {
-                        runCatching { drawingController.saveAtomic(File(project.filePath), nowMs = now) }
+                val isOpen = drawingController.state.value.projectId == project.id
+                // The name lives in the archive manifest too: write it there first, so opening the
+                // project (or restoring a backup) never brings the old name back.
+                val written = withContext(NonCancellable + ioDispatcher) {
+                    runCatching {
+                        val file = File(project.filePath)
+                        if (isOpen) {
+                            drawingController.renameProject(cleaned)
+                            drawingController.saveAtomic(file, nowMs = now)
+                        } else if (file.exists()) {
+                            val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
+                            copy.loadDocument(ArtiumDocumentCodec.load(file))
+                            copy.renameProject(cleaned)
+                            copy.saveAtomic(file, nowMs = now)
+                        }
                     }
                 }
-                _uiState.value = _uiState.value.copy(statusBannerKo = "작품 이름을 '$cleaned'(으)로 변경했습니다.")
+                written.onSuccess {
+                    projectRepository.upsert(project.copy(name = cleaned, updatedAtMs = now))
+                    _uiState.value = _uiState.value.copy(statusBannerKo = "작품 이름을 '$cleaned'(으)로 변경했습니다.")
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(statusBannerKo = "이름 변경 실패(작품 파일을 쓰지 못함): ${err.message}")
+                }
             }
         }
     }
@@ -618,6 +650,8 @@ class StudioViewModel(
         val cur = _uiState.value.timelapseState
         if (cur == TimelapseRecordingState.RECORDING || cur == TimelapseRecordingState.ENCODING) return
         val startIdx = (drawingController.getCommandHistory().size - 1).coerceAtLeast(0)
+        recordedSequenceIds = mutableSetOf()
+        recordingSegmentStart = drawingController.getCommandHistory().size
         _uiState.value = _uiState.value.copy(
             timelapseState = TimelapseRecordingState.RECORDING,
             timelapseStartCommandIndex = startIdx,
@@ -629,19 +663,43 @@ class StudioViewModel(
     fun toggleTimelapsePause() {
         val cur = _uiState.value.timelapseState
         when (cur) {
-            TimelapseRecordingState.RECORDING -> _uiState.value = _uiState.value.copy(
-                timelapseState = TimelapseRecordingState.PAUSED,
-                statusBannerKo = "타임랩스 녹화가 일시정지되었습니다.",
-            )
-            TimelapseRecordingState.PAUSED -> _uiState.value = _uiState.value.copy(
-                timelapseState = TimelapseRecordingState.RECORDING,
-                statusBannerKo = "타임랩스 녹화를 재개했습니다.",
-            )
+            TimelapseRecordingState.RECORDING -> {
+                closeRecordingSegment()
+                _uiState.value = _uiState.value.copy(
+                    timelapseState = TimelapseRecordingState.PAUSED,
+                    statusBannerKo = "타임랩스 녹화 일시정지: 지금부터의 편집은 영상에 기록되지 않습니다(작품에는 그대로 남고, 영상에서는 재개 시점에 결과만 나타납니다).",
+                )
+            }
+            TimelapseRecordingState.PAUSED -> {
+                recordingSegmentStart = drawingController.getCommandHistory().size
+                _uiState.value = _uiState.value.copy(
+                    timelapseState = TimelapseRecordingState.RECORDING,
+                    statusBannerKo = "타임랩스 녹화를 재개했습니다. 일시정지 동안의 편집 과정은 기록되지 않았습니다.",
+                )
+            }
             else -> Unit
         }
     }
 
+    private fun closeRecordingSegment() {
+        val start = recordingSegmentStart ?: return
+        val history = drawingController.getCommandHistory()
+        recordedSequenceIds?.addAll(history.subList(start.coerceAtMost(history.size), history.size).map { it.sequenceId })
+        recordingSegmentStart = null
+    }
+
+    /** Sequence ids recorded so far in this session; null when no recording session is active. */
+    internal fun recordedSequenceIdsSnapshot(): Set<Long>? {
+        closeRecordingSegment()
+        if (_uiState.value.timelapseState == TimelapseRecordingState.RECORDING) {
+            recordingSegmentStart = drawingController.getCommandHistory().size
+        }
+        return recordedSequenceIds?.toSet()
+    }
+
     fun cancelTimelapseRecording() {
+        recordedSequenceIds = null
+        recordingSegmentStart = null
         timelapseCancelFlag.set(true)
         timelapseExportJob?.cancel()
         _uiState.value = _uiState.value.copy(
@@ -665,6 +723,20 @@ class StudioViewModel(
             return
         }
 
+        // In a recording session only the recorded intervals are replayed (T01); otherwise the whole process.
+        val inSession = _uiState.value.timelapseState == TimelapseRecordingState.RECORDING ||
+            _uiState.value.timelapseState == TimelapseRecordingState.PAUSED
+        val recordedIds = if (inSession) recordedSequenceIdsSnapshot() else null
+        recordedSequenceIds = null
+        recordingSegmentStart = null
+        if (recordedIds != null && history.none { it.sequenceId in recordedIds && !it.isPrivateOrReference }) {
+            _uiState.value = _uiState.value.copy(
+                timelapseState = TimelapseRecordingState.FAILED,
+                statusBannerKo = "녹화 중에 그린 편집이 없습니다. 녹화를 켠 상태에서 그린 뒤 MP4를 생성하세요.",
+            )
+            return
+        }
+
         timelapseCancelFlag.set(false)
         _uiState.value = _uiState.value.copy(
             timelapseState = TimelapseRecordingState.ENCODING,
@@ -677,51 +749,59 @@ class StudioViewModel(
             val config = buildTimelapseConfig()
             val tempMp4 = File(timelapseTempDir, "artium_tl_${System.currentTimeMillis()}.mp4")
 
-            val result = withContext(ioDispatcher) {
-                runCatching {
-                    val exportRes = if (sinkFactory != null) {
-                        TimelapseMp4Exporter.export(
-                            canvasWidthPx = s.widthPx,
-                            canvasHeightPx = s.heightPx,
-                            commands = history,
-                            config = config,
-                            outputFile = tempMp4,
-                            onProgress = { p -> _uiState.value = _uiState.value.copy(timelapseProgress = p) },
-                            isCancelled = { timelapseCancelFlag.get() },
-                            sinkFactory = sinkFactory,
-                        )
-                    } else {
-                        TimelapseMp4Exporter.export(
-                            canvasWidthPx = s.widthPx,
-                            canvasHeightPx = s.heightPx,
-                            commands = history,
-                            config = config,
-                            outputFile = tempMp4,
-                            onProgress = { p -> _uiState.value = _uiState.value.copy(timelapseProgress = p) },
-                            isCancelled = { timelapseCancelFlag.get() },
-                        )
-                    }
-                    require(!timelapseCancelFlag.get()) { "사용자가 영상 생성을 취소했습니다." }
-                    require(exportRes.renderedFrames > 0) { "인코딩된 프레임이 없습니다." }
-
-                    // Validate real MP4 container/track/duration before publishing to Gallery (skip on mock sink tests)
-                    if (sinkFactory == null) {
-                        val report = Mp4VideoValidator.validate(tempMp4)
-                        require(report.isValid) {
-                            report.errorMessage ?: "생성된 MP4 파일이 유효하지 않습니다."
+            // T07: the temporary MP4 is removed on success, failure and cancellation alike.
+            val result = try {
+                withContext(ioDispatcher) {
+                    runCatching {
+                        val exportRes = if (sinkFactory != null) {
+                            TimelapseMp4Exporter.export(
+                                canvasWidthPx = s.widthPx,
+                                canvasHeightPx = s.heightPx,
+                                commands = history,
+                                config = config,
+                                outputFile = tempMp4,
+                                onProgress = { p -> _uiState.value = _uiState.value.copy(timelapseProgress = p) },
+                                isCancelled = { timelapseCancelFlag.get() },
+                                sinkFactory = sinkFactory,
+                                recordedSequenceIds = recordedIds,
+                            )
+                        } else {
+                            TimelapseMp4Exporter.export(
+                                canvasWidthPx = s.widthPx,
+                                canvasHeightPx = s.heightPx,
+                                commands = history,
+                                config = config,
+                                outputFile = tempMp4,
+                                onProgress = { p -> _uiState.value = _uiState.value.copy(timelapseProgress = p) },
+                                isCancelled = { timelapseCancelFlag.get() },
+                                recordedSequenceIds = recordedIds,
+                            )
                         }
+                        require(!timelapseCancelFlag.get()) { "사용자가 영상 생성을 취소했습니다." }
+                        require(exportRes.renderedFrames > 0) { "인코딩된 프레임이 없습니다." }
+
+                        // Validate real MP4 container/track/duration before publishing to Gallery (skip on mock sink tests)
+                        if (sinkFactory == null) {
+                            val report = Mp4VideoValidator.validate(tempMp4)
+                            require(report.isValid) {
+                                report.errorMessage ?: "생성된 MP4 파일이 유효하지 않습니다."
+                            }
+                            val res = exportRes.resolution
+                            require(report.widthPx >= res.widthPx && report.heightPx >= res.heightPx) {
+                                "영상 해상도가 요청(${res.widthPx}×${res.heightPx})보다 작습니다: ${report.widthPx}×${report.heightPx}"
+                            }
+                        }
+
+                        GalleryMediaStoreExporter.exportMp4ToGallery(
+                            context = appContext,
+                            sourceMp4File = tempMp4,
+                            projectName = s.projectName,
+                        ).getOrThrow()
                     }
-
-                    GalleryMediaStoreExporter.exportMp4ToGallery(
-                        context = appContext,
-                        sourceMp4File = tempMp4,
-                        projectName = s.projectName,
-                    ).getOrThrow()
                 }
+            } finally {
+                withContext(NonCancellable + ioDispatcher) { runCatching { if (tempMp4.exists()) tempMp4.delete() } }
             }
-
-            // Always clean up internal temp MP4
-            withContext(ioDispatcher) { runCatching { if (tempMp4.exists()) tempMp4.delete() } }
 
             if (timelapseCancelFlag.get()) {
                 _uiState.value = _uiState.value.copy(

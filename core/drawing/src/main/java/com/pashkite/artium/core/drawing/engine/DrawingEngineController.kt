@@ -559,6 +559,20 @@ class DrawingEngineController(
 
     fun getCommandHistory(): List<DocumentCommand> = commandHistory.toList()
 
+    /**
+     * After "Save As": the open document now *is* the saved copy. Identity switches in place
+     * (no reload), so edits made while the copy was being written stay on the canvas and in undo;
+     * the document is dirty only if it changed after the snapshot at [savedRevision].
+     */
+    fun adoptSavedCopy(projectId: String, projectName: String, savedRevision: Long, savedAtMs: Long) {
+        _state.value = _state.value.copy(
+            projectId = projectId,
+            projectName = projectName,
+            isDirty = _state.value.revision != savedRevision,
+            lastSavedAtMs = savedAtMs,
+        )
+    }
+
     fun renameProject(newName: String) {
         val cleaned = newName.trim().ifBlank { "새 작품" }
         _state.value = _state.value.copy(projectName = cleaned, isDirty = true)
@@ -701,7 +715,7 @@ class DrawingEngineController(
         nowMs: Long = System.currentTimeMillis(),
         overrideProjectId: String? = null,
         overrideProjectName: String? = null,
-    ) {
+    ): Long {
         val s = _state.value
         val layersSnapshot = cloneLayers(s.layers)
         val commandsSnapshot = commandHistory.toList()
@@ -738,6 +752,7 @@ class DrawingEngineController(
                     lastSavedAtMs = nowMs,
                 )
             }
+            return s.revision
         } finally {
             preview.recycle()
             layersSnapshot.forEach {
