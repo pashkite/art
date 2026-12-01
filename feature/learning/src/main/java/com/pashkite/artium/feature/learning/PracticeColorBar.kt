@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -77,7 +78,13 @@ fun PracticeColorBar(
                 }
             }
         }
-        if (spec.freeColor) {
+        // With a palette the sliders are optional and start folded to save canvas space; free-colour-only
+        // exercises need them, so they start open.
+        var slidersOpen by remember { mutableStateOf(spec.palette.isEmpty()) }
+        if (spec.freeColor && spec.palette.isNotEmpty()) {
+            TextButton(onClick = { slidersOpen = !slidersOpen }) { Text(if (slidersOpen) "색 직접 조절 접기" else "색 직접 조절 열기") }
+        }
+        if (spec.freeColor && slidersOpen) {
             // Slider state follows the chosen colour; a palette tap moves the sliders too.
             var hue by remember { mutableFloatStateOf(measured.hueDeg.toFloat()) }
             var sat by remember { mutableFloatStateOf(measured.saturation.toFloat()) }

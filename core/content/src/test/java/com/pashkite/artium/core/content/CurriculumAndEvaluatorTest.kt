@@ -349,6 +349,9 @@ class CurriculumAndEvaluatorTest {
             val first = ColorScience.parseHex(regions.first()["example"]!!.jsonPrimitive.content)
             val flat = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, paintRegions(spec) { first })
             assertWithMessage("${ex.id} one colour: ${flat.detailsKo}").that(flat.score!!).isLessThan(good.score!! - 15)
+            // A grey picture names no hue: every exercise asks for colour, so it must not pass.
+            val grey = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, paintRegions(spec) { 0xFF808080 })
+            assertWithMessage("${ex.id} all grey: ${grey.detailsKo}").that(grey.score!!).isAtMost(60)
             // With free colour off, the example answers are pickable from the palette.
             if (spec["freeColor"]?.jsonPrimitive?.content == "false") {
                 val palette = spec["palette"]!!.jsonArray.map { it.jsonPrimitive.content.uppercase() }

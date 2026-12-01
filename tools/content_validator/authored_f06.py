@@ -268,7 +268,7 @@ _g03_regions = [
 _pal03 = [hexc(38, 0.85, 1.0), hexc(205, 0.8, 0.7), hexc(32, 0.6, 0.9), hexc(200, 0.45, 0.95), hexc(0, 0.0, 0.6), hexc(120, 0.6, 0.6)]
 _i03_regions = [
     region("front", "앞 언덕", [(60, 780), (540, 700), (1020, 800), (1020, 1020), (60, 1020)], hexc(28, 0.75, 0.85), hue=hue(0, 60)),
-    region("mid", "가운데 언덕", [(60, 560), (500, 480), (1020, 580), (1020, 760), (540, 680), (60, 760)], hexc(150, 0.35, 0.7)),
+    region("mid", "가운데 언덕", [(60, 560), (500, 480), (1020, 580), (1020, 760), (540, 680), (60, 760)], hexc(150, 0.35, 0.7), saturation=rng(0.12, 1.0)),
     region("back", "먼 산", [(60, 400), (380, 240), (700, 330), (1020, 260), (1020, 540), (500, 450), (60, 540)], hexc(225, 0.45, 0.8), hue=hue(190, 260)),
 ]
 
@@ -315,10 +315,10 @@ LESSONS["F06-03"] = {
 # F06-04 유사색
 _petals04 = [ellipse_poly(540 + 230 * math.cos(math.radians(a)), 470 + 230 * math.sin(math.radians(a)), 120, 120) for a in (-90, -18, 54, 126, 198)]
 _g04_regions = [
-    region("p0", "위 꽃잎", _petals04[0], hexc(52, 0.9, 1.0)),
-    region("p1", "오른쪽 꽃잎", _petals04[1], hexc(38, 0.9, 1.0)),
-    region("p3", "왼쪽 아래 꽃잎", _petals04[3], hexc(24, 0.9, 0.98)),
-    region("core", "꽃 가운데", ellipse_poly(540, 470, 95, 95), hexc(12, 0.85, 0.9)),
+    region("p0", "위 꽃잎", _petals04[0], hexc(52, 0.9, 1.0), hue=hue(40, 65)),
+    region("p1", "오른쪽 꽃잎", _petals04[1], hexc(38, 0.9, 1.0), hue=hue(26, 50)),
+    region("p3", "왼쪽 아래 꽃잎", _petals04[3], hexc(24, 0.9, 0.98), hue=hue(12, 36)),
+    region("core", "꽃 가운데", ellipse_poly(540, 470, 95, 95), hexc(12, 0.85, 0.9), hue=hue(355, 25)),
 ]
 _pal04 = [hexc(52, 0.9, 1.0), hexc(215, 0.8, 0.85), hexc(24, 0.9, 0.98), hexc(280, 0.6, 0.8), hexc(12, 0.85, 0.9), hexc(38, 0.9, 1.0)]
 _g04_rel = [rel("HUE_DIFF", "p0", "p1", 8, 30), rel("HUE_DIFF", "p1", "p3", 8, 30), rel("HUE_DIFF", "p3", "core", 5, 30), rel("HUE_DIFF", "p0", "core", 25, 60)]
@@ -671,7 +671,7 @@ _i10_regions = [
     region("top", "윗면", _i10_top, hexc(48, 0.45, 0.98), hue=hue(30, 65)),
     region("left", "왼쪽 면", _i10_left, hexc(42, 0.6, 0.8), hue=hue(25, 60)),
     region("right", "오른쪽 면(그림자)", _i10_right, hexc(25, 0.6, 0.5), hue=hue(5, 50)),
-    region("cast", "바닥 그림자", [(840, 700), (1020, 640), (1020, 820), (560, 900)], hexc(250, 0.25, 0.35), lightness=rng(0.15, 0.5)),
+    region("cast", "바닥 그림자", [(840, 700), (1020, 640), (1020, 820), (560, 900)], hexc(250, 0.25, 0.35), hue=hue(195, 295), lightness=rng(0.15, 0.5)),
 ]
 
 LESSONS["F06-10"] = {
@@ -720,12 +720,19 @@ LESSONS["F06-10"] = {
 # F06-11 그라데이션과 경계
 _g11_bands = [rect_poly(110 + i * 172, 300, 282 + i * 172, 780) for i in range(5)]
 _g11_cols = [hexc(225, 0.75, 0.45), hexc(240, 0.55, 0.6), hexc(285, 0.4, 0.72), hexc(330, 0.42, 0.85), hexc(22, 0.55, 0.98)]
-_g11_regions = [region(f"g{i}", f"{i + 1}번 띠", b, c) for i, (b, c) in enumerate(zip(_g11_bands, _g11_cols))]
+_g11_hues = [(210, 245), (230, 265), (265, 305), (310, 350), (10, 40)]
+_g11_regions = [region(f"g{i}", f"{i + 1}번 띠", b, c, hue=hue(*_g11_hues[i]), saturation=rng(0.25, 1.0))
+                for i, (b, c) in enumerate(zip(_g11_bands, _g11_cols))]
 _g11_rel = [rel("LIGHTER", f"g{i + 1}", f"g{i}", 0.04, 0.2) for i in range(4)] + [rel("HUE_DIFF", f"g{i}", f"g{i + 1}", 8, 60) for i in range(4)]
 _pal11 = _g11_cols[2:] + [hexc(120, 0.6, 0.7)] + _g11_cols[:2]
 _i11_bands = [rect_poly(200, 100 + i * 220, 880, 300 + i * 220) for i in range(4)]
 _i11_cols = [hexc(232, 0.7, 0.42), hexc(222, 0.5, 0.62), hexc(205, 0.3, 0.82), hexc(38, 0.35, 0.98)]
-_i11_regions = [region(f"s{i}", ("맨 위 하늘", "위쪽 하늘", "아래쪽 하늘", "지평선 근처")[i], b, c) for i, (b, c) in enumerate(zip(_i11_bands, _i11_cols))]
+_i11_rules = [dict(hue=hue(210, 255), saturation=rng(0.35, 1.0), lightness=rng(0.0, 0.5)),
+              dict(hue=hue(200, 250), saturation=rng(0.25, 1.0)),
+              dict(hue=hue(180, 245), saturation=rng(0.12, 0.7)),
+              dict(hue=hue(15, 60), saturation=rng(0.15, 0.8))]
+_i11_regions = [region(f"s{i}", ("맨 위 하늘", "위쪽 하늘", "아래쪽 하늘", "지평선 근처")[i], b, c, **_i11_rules[i])
+                for i, (b, c) in enumerate(zip(_i11_bands, _i11_cols))]
 
 LESSONS["F06-11"] = {
     "summary": "그라데이션은 색과 명도가 한 방향으로 고르게 변하는 것입니다. 단계 사이의 차이를 일정하게 유지하고, 경계를 부드럽게 할 곳과 선명하게 둘 곳을 구분합니다.",
@@ -784,7 +791,7 @@ _g12_regions = [
 _pal12 = [hexc(210, 0.22, 0.88), hexc(105, 0.3, 0.55), hexc(110, 0.65, 0.6), hexc(0, 0.0, 0.7), hexc(30, 0.3, 0.8), hexc(280, 0.3, 0.6)]
 _i12_regions = [
     region("cup_side", "컵 아래쪽(식탁보 반사)", _bot12, hexc(355, 0.3, 0.75), hue=hue(330, 20), saturation=rng(0.12, 0.5)),
-    region("cup_top", "컵 위쪽(창문빛)", _top12, hexc(50, 0.12, 0.98), lightness=rng(0.85, 1.0)),
+    region("cup_top", "컵 위쪽(창문빛)", _top12, hexc(50, 0.12, 0.98), lightness=rng(0.85, 1.0), saturation=rng(0.0, 0.25)),
     region("cloth", "빨간 식탁보", [(60, 800), (1020, 800), (1020, 1020), (60, 1020)], hexc(355, 0.8, 0.75), hue=hue(335, 15)),
 ]
 
@@ -854,15 +861,15 @@ _far13 = _rf13 + _rm13[::-1]
 _mid13 = _rm13 + _rn13[::-1]
 _near13 = _rn13 + [(1020, 1020), (60, 1020)]
 _g13_regions = [
-    region("near", "가까운 산", _near13, hexc(130, 0.6, 0.38), lightness=rng(0.2, 0.5)),
-    region("mid", "중간 산", _mid13, hexc(170, 0.38, 0.55)),
+    region("near", "가까운 산", _near13, hexc(130, 0.6, 0.38), hue=hue(85, 160), saturation=rng(0.4, 1.0), lightness=rng(0.2, 0.5)),
+    region("mid", "중간 산", _mid13, hexc(170, 0.38, 0.55), hue=hue(145, 200), saturation=rng(0.2, 0.6)),
     region("far", "먼 산", _far13, hexc(215, 0.2, 0.78), hue=hue(185, 250), lightness=rng(0.65, 0.92)),
 ]
 _pal13 = [hexc(130, 0.6, 0.38), hexc(215, 0.2, 0.78), hexc(170, 0.38, 0.55), hexc(30, 0.7, 0.8), hexc(130, 0.8, 0.2)]
 _rel13 = [rel("LIGHTER", "far", "mid", 0.1), rel("LIGHTER", "mid", "near", 0.1), rel("MORE_SATURATED", "near", "mid", 0.1), rel("MORE_SATURATED", "mid", "far", 0.08)]
 _i13_regions = [
     region("t_near", "가까운 나무", ellipse_poly(250, 700, 170, 260), hexc(100, 0.7, 0.45), hue=hue(70, 140)),
-    region("t_mid", "중간 나무", ellipse_poly(600, 560, 100, 150), hexc(150, 0.4, 0.6)),
+    region("t_mid", "중간 나무", ellipse_poly(600, 560, 100, 150), hexc(150, 0.4, 0.6), hue=hue(100, 195)),
     region("t_far", "먼 나무", ellipse_poly(860, 470, 60, 90), hexc(205, 0.2, 0.78), hue=hue(170, 240)),
 ]
 
@@ -911,7 +918,7 @@ LESSONS["F06-13"] = {
 # =============================================================================================
 # F06-14 색 보정과 대비
 _g14_regions = [
-    region("hero", "주인공(우산)", [(420, 300), (660, 300), (720, 440), (360, 440)], hexc(5, 0.85, 0.9), saturation=rng(0.6, 1.0)),
+    region("hero", "주인공(우산)", [(420, 300), (660, 300), (720, 440), (360, 440)], hexc(5, 0.85, 0.9), hue=hue(345, 20), saturation=rng(0.6, 1.0)),
     region("crowd_l", "왼쪽 군중", rect_poly(80, 420, 330, 900), hexc(220, 0.15, 0.5), saturation=rng(0.0, 0.3)),
     region("crowd_r", "오른쪽 군중", rect_poly(750, 420, 1000, 900), hexc(200, 0.15, 0.55), saturation=rng(0.0, 0.3)),
     region("street", "거리", rect_poly(80, 920, 1000, 1010), hexc(230, 0.12, 0.35), saturation=rng(0.0, 0.3)),
@@ -973,7 +980,7 @@ _g15_regions = [
     region("lit", "과일 밝은 면", ellipse_poly(470, 560, 130, 110), hexc(28, 0.75, 1.0), hue=hue(15, 45), lightness=rng(0.68, 0.92)),
     region("shade", "과일 그림자 면", [(612, 520), (700, 600), (640, 760), (520, 790), (596, 676)], hexc(5, 0.65, 0.55), hue=hue(330, 25), lightness=rng(0.3, 0.6)),
     region("cast", "바닥 그림자", ellipse_poly(700, 830, 200, 50), hexc(250, 0.3, 0.42), hue=hue(220, 290), lightness=rng(0.2, 0.55)),
-    region("bg", "배경", rect_poly(80, 80, 1000, 380), hexc(195, 0.2, 0.7), saturation=rng(0.0, 0.35)),
+    region("bg", "배경", rect_poly(80, 80, 1000, 380), hexc(195, 0.2, 0.7), hue=hue(160, 225), saturation=rng(0.08, 0.35)),
 ]
 _pal15 = [hexc(28, 0.75, 1.0), hexc(5, 0.65, 0.55), hexc(250, 0.3, 0.42), hexc(195, 0.2, 0.7), hexc(0, 0.0, 0.2), hexc(110, 0.8, 0.8), hexc(28, 0.9, 0.6)]
 _rel15 = [rel("LIGHTER", "lit", "shade", 0.2), rel("WARMER", "lit", "cast", 0.5), rel("MORE_SATURATED", "lit", "bg", 0.4)]

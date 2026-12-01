@@ -400,7 +400,12 @@ def check_color_spec(spec: dict):
     and with free colour off, every example must be in the palette the learner can pick from."""
     brush = spec.get("brushPx", 40)
     strokes = []
+    free = spec.get("freeColor", not spec.get("palette"))
     for r in spec["regions"]:
+        # With free colour every region needs its own colour rule: relations alone let e.g. a grey stand
+        # in for the "dark blue sky" an instruction asks for.
+        if free and not any(k in r for k in ("hue", "saturation", "lightness", "matchColor")):
+            raise ValueError(f"colour region {r['id']} has no colour rule of its own in a free-colour exercise")
         if "example" not in r:
             raise ValueError(f"colour region {r['id']} needs an example answer colour")
         poly = list(zip(r["polygon"][0::2], r["polygon"][1::2]))
