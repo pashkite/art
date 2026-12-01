@@ -203,6 +203,12 @@ def simplify(pts, tol):
     if len(pts) < 3:
         return list(pts)
     a, b = pts[0], pts[-1]
+    if math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6:
+        # Closed loop: a chord-distance test is meaningless, so split at the farthest vertex.
+        far = max(range(len(pts)), key=lambda i: math.hypot(pts[i][0] - a[0], pts[i][1] - a[1]))
+        if far in (0, len(pts) - 1):
+            return [a, b]
+        return simplify(pts[: far + 1], tol)[:-1] + simplify(pts[far:], tol)
     dx, dy = b[0] - a[0], b[1] - a[1]
     n = math.hypot(dx, dy) or 1e-9
     best, idx = -1.0, 0
