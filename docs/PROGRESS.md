@@ -80,4 +80,4 @@
 - [x] 뒤로가기(제스처·툴바 화살표) → 저장 완료 후 이탈(`BackHandler`, `saveBeforeExit`), 저장 쓰기 `NonCancellable`
 - [x] 시작 시 자동 복원은 손대지 않은 캔버스에만 적용
 - [x] `StudioViewModelTest` 회귀 5건 추가
-- [ ] CI 결과 확인 (로컬 환경은 `dl.google.com` 차단으로 Gradle/AGP 빌드 불가 → GitHub Actions에서 검증)
+- [x] CI PASS — GitHub Actions run 46626032572 (`b086bf7`): 구조 검증·검증기 테스트·lintDebug·testDebugUnitTest·assembleDebug 통과, 품질 게이트는 예상대로 FAIL(경고). 로컬은 `dl.google.com` 차단으로 Gradle 빌드 불가
