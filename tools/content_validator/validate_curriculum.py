@@ -26,6 +26,7 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import defaultdict, deque
@@ -357,7 +358,14 @@ def main() -> None:
         for key in ("file", "sha256", "title", "provider", "sourceUrl", "license", "modificationNote", "attribution"):
             if not str(im.get(key, "")).strip():
                 fail(f"Image {iid} has no {key}")
-        if not img_allowed.search(im["license"]):
+        if im.get("personalUseOnly"):
+            # ADR-0005: the owner's own study material without a public licence. Allowed only while the
+            # repository is private (CI passes ARTIUM_REPO_PRIVATE), and the source must still be recorded.
+            if os.environ.get("ARTIUM_REPO_PRIVATE", "").lower() != "true":
+                fail(f"Image {iid} is personal-use-only but the repository is not private (ADR-0005)")
+            if not im.get("author", "").strip():
+                fail(f"Image {iid} is personal-use-only and must name its author")
+        elif not img_allowed.search(im["license"]):
             fail(f"Image {iid} has a licence the app cannot rely on: {im['license']}")
         if re.search(r"\bBY\b", im["license"], re.I) and not im.get("author", "").strip() and "작가" not in im["attribution"]:
             fail(f"Image {iid} is CC BY(-SA) but has no author/attribution")

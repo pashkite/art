@@ -37,10 +37,12 @@ data class ReferenceImage(
     val uses: List<String> = emptyList(),
     val whyKo: String = "",
     val bundledDate: String = "",
+    /** Owner's own study material without a public licence (ADR-0005): private builds only, never distributed. */
+    val personalUseOnly: Boolean = false,
 ) {
     /** One line for captions: title · author · provider · licence. */
     val creditKo: String
-        get() = listOf(title, author.ifBlank { "작가 미상" }, provider, license).joinToString(" · ")
+        get() = listOf(title, author.ifBlank { "작가 미상" }, provider, if (personalUseOnly) "개인 학습용(배포 금지)" else license).joinToString(" · ")
 }
 
 /**

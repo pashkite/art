@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - '**'
+    # Private repositories have a monthly Actions budget (ADR-0005): documents alone do not need a build.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
     branches:
       - main
@@ -43,6 +47,8 @@ jobs:
           restore-keys: robolectric-${{ runner.os }}-
 
       - name: Validate 300-Lesson / 600-Exercise Curriculum Bundle (structure)
+        env:
+          ARTIUM_REPO_PRIVATE: ${{ github.event.repository.private }}
         run: python3 tools/content_validator/validate_curriculum.py --structure-only
 
       - name: Content validator unit tests
