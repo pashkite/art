@@ -5,13 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,7 +38,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 
@@ -274,37 +275,37 @@ private fun CopyStudyTabContent(ui: PracticeUiState, viewModel: PracticeViewMode
     val cs = ui.copyStudy
     val original = ui.copyOriginals.firstOrNull { it.id == ui.copyOriginalId }
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("원본 고르기 (${ui.copyOriginals.size}점)", style = MaterialTheme.typography.titleSmall)
+        Text("모작 원본 고르기 · ${ui.copyOriginals.size}점", style = MaterialTheme.typography.titleSmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(ui.copyOriginals, key = { it.id }) { img ->
                 val thumb = remember(img.id) { viewModel.images.bitmap(img, 240) }
                 val selected = img.id == ui.copyOriginalId
                 Box(
                     Modifier
-                        .size(72.dp)
-                        .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
-                        .padding(3.dp)
+                        .size(width = 76.dp, height = 96.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color(0xFFF4EFE8))
+                        .padding(if (selected) 3.dp else 0.dp)
                         .clickable { viewModel.selectCopyOriginal(img.id) },
                 ) {
                     thumb?.let {
-                        Image(it.asImageBitmap(), contentDescription = img.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Image(it.asImageBitmap(), contentDescription = img.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)))
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            CopyStudyDisplayMode.entries.forEach { mode ->
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(CopyStudyDisplayMode.entries.toList()) { mode ->
                 FilterChip(selected = cs.displayMode == mode, onClick = { viewModel.setCopyDisplayMode(mode) }, label = { Text(mode.labelKo) })
             }
+            item { FilterChip(selected = cs.grayscaleReference, onClick = viewModel::toggleCopyGrayscale, label = { Text("흑백") }) }
+            item { FilterChip(selected = cs.flipHorizontal, onClick = viewModel::toggleCopyFlip, label = { Text("좌우 반전") }) }
+            item { FilterChip(selected = cs.showGrid, onClick = viewModel::toggleCopyGrid, label = { Text("격자") }) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("흑백")
-            Switch(checked = cs.grayscaleReference, onCheckedChange = { viewModel.toggleCopyGrayscale() })
-            Text("좌우 반전")
-            Switch(checked = cs.flipHorizontal, onCheckedChange = { viewModel.toggleCopyFlip() })
-            if (cs.displayMode != CopyStudyDisplayMode.SPLIT) {
-                Text("원본 투명도 ${(cs.overlayOpacity * 100).toInt()}%")
-                Slider(value = cs.overlayOpacity, onValueChange = viewModel::setCopyOpacity, valueRange = 0.05f..1f, modifier = Modifier.width(160.dp))
+        if (cs.displayMode != CopyStudyDisplayMode.SPLIT) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("원본 투명도 ${(cs.overlayOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                Slider(value = cs.overlayOpacity, onValueChange = viewModel::setCopyOpacity, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -324,7 +325,7 @@ private fun CopyStudyTabContent(ui: PracticeUiState, viewModel: PracticeViewMode
             } else {
                 // Overlay compare / tracing: the original lies under the drawing at the chosen opacity.
                 Box(Modifier.fillMaxSize()) {
-                    ReferenceImageView(original, viewModel, Modifier.fillMaxSize(), cs.grayscaleReference, cs.flipHorizontal, alpha = cs.overlayOpacity)
+                    ReferenceImageView(original, viewModel, Modifier.fillMaxSize(), cs.grayscaleReference, cs.flipHorizontal, alpha = cs.overlayOpacity, grid = cs.showGrid)
                     SketchPadTransparent(Modifier.fillMaxSize(), clearKey = original?.id ?: "")
                 }
             }

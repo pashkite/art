@@ -207,6 +207,11 @@ class PracticeViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(copyStudy = c.copy(grayscaleReference = !c.grayscaleReference))
     }
 
+    fun toggleCopyGrid() {
+        val cs = _uiState.value.copyStudy
+        _uiState.value = _uiState.value.copy(copyStudy = cs.copy(showGrid = !cs.showGrid))
+    }
+
     fun toggleCopyFlip() {
         val c = _uiState.value.copyStudy
         _uiState.value = _uiState.value.copy(copyStudy = c.copy(flipHorizontal = !c.flipHorizontal))
