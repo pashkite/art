@@ -6,6 +6,8 @@ Sources (official APIs only, AGENTS.md "외부 자료는 원본 링크 또는 �
   * Wikimedia Commons MediaWiki Action API: only files whose extmetadata licence is public domain,
     CC0, CC BY or CC BY-SA, with the author and licence URL recorded.
 
+Adult nude figure works (anatomy) are kept with `adultNudity: true` and shown only after the user opts
+in; works with minors, sexual subjects or cadavers are never collected. Images are also reviewed by eye.
 Every kept record is checked: its record (licence, author, page URL) must come back from the official
 API and its image URL must answer HTTP 200. The public web pages rate-limit automated requests, so page
 URLs are the ones those API records give. Records whose tags,
@@ -33,7 +35,10 @@ UA = "ArtiumContentTools/1.0 (+https://github.com/pashkite/art)"
 MET_SEARCH = "https://collectionapi.metmuseum.org/public/collection/v1.1/search"
 MET_OBJECT = "https://collectionapi.metmuseum.org/public/collection/v1/objects/"
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
-NUDE = re.compile(r"\b(nude|nudes|nudity|naked|erotic|bather|bathers|venus|bathsheba|susanna|leda|danae|odalisque|aphrodite|apollo|kouros|cadaver|[eé]corch[eé]|anatom\w*|wrestl\w*|academy figure|acad[eé]mie)\b", re.I)
+# Adult nude figure works are kept but flagged (shown only after the user's explicit opt-in, PRODUCT_SPEC §65).
+NUDE = re.compile(r"\b(nude|nudes|nudity|naked|bather|bathers|venus|aphrodite|apollo|kouros|torso|acad[eé]mie|academy figure|male figure|female figure)\b", re.I)
+# Never collected, whatever the setting: minors, sexual or erotic subjects, cadavers.
+EXCLUDE = re.compile(r"\b(child|children|infant|baby|babies|boy|boys|girl|girls|putto|putti|cherub\w*|amor|cupid|eros|erotic\w*|sexual\w*|lovers|bathsheba|susanna|leda|danae|odalisque|cadaver|[eé]corch[eé])\b", re.I)
 ALLOWED_COMMONS = re.compile(r"^(public domain|pd\b|pd-|cc0|cc by(-sa)? \d|cc-by(-sa)?-\d)", re.I)
 
 # lesson -> [(source, query, why_ko)]. Queries pick works that show the lesson's concept.
@@ -144,19 +149,19 @@ QUERIES = {
     "F07-14": [("met", "Bruegel", "많은 요소를 무리 지어 정리한 장면(브뤼헐)")],
     "F07-15": [("met", "Degas", "인물을 화면 가장자리로 밀어낸 대담한 구도(드가)")],
     "H01-01": [("met", "dancer drawing Degas", "동세선이 살아 있는 무용수 드로잉")],
-    "H01-02": [("commons", "artist's mannequin wooden", "목각 마네킹(덩어리 단순화)")],
-    "H01-03": [("met", "draped female statue marble standing", "한쪽 다리에 체중을 실은 착의 조각")],
+    "H01-02": [("commons", "artist's mannequin wooden", "목각 마네킹(덩어리 단순화)"), ("met", "Cambiaso figure drawing", "덩어리로 단순화한 인체(캄비아소, 성인 누드 해부학 자료)")],
+    "H01-03": [("met", "draped female statue marble standing", "한쪽 다리에 체중을 실은 착의 조각"), ("met", "Greek statue contrapposto", "골반이 기운 콘트라포스토 조각(성인 누드 해부학 자료)")],
     "H01-04": [("met", "figure bending drawing", "숙인 자세의 척추 흐름")],
     "H01-05": [("met", "standing figure drapery study", "어깨와 골반이 반대로 기운 착의 입상")],
-    "H01-06": [("commons", "human body proportions diagram heads", "등신 비례 도해")],
+    "H01-06": [("commons", "human body proportions diagram heads", "등신 비례 도해"), ("commons", "Vitruvian Man Leonardo", "인체 비례 연구(레오나르도 비트루비우스 인체도)")],
     "H01-07": [("met", "standing man drawing", "지지발에 체중을 실은 입상")],
     "H01-08": [("met", "standing woman drawing", "서 있는 착의 인물 드로잉")],
     "H01-09": [("met", "seated woman drawing", "앉은 인물 드로잉")],
     "H01-10": [("commons", "Muybridge walking", "걷는 동작의 연속 사진(머이브리지, 동물)")],
     "H01-11": [("commons", "Muybridge running", "달리는 동작의 연속 사진(머이브리지, 동물)")],
-    "H01-12": [("met", "Degas dancer turning", "몸을 비튼 무용수(드가)")],
-    "H01-13": [("met", "sleeping figure drawing", "누운 인물의 단축")],
-    "H01-14": [("met", "two figures dancing", "함께 움직이는 두 인물")],
+    "H01-12": [("met", "Degas dancer turning", "몸을 비튼 무용수(드가)"), ("met", "Michelangelo figure study", "몸통을 비튼 인체 습작(미켈란젤로, 성인 누드 해부학 자료)")],
+    "H01-13": [("met", "sleeping figure drawing", "누운 인물의 단축"), ("met", "Tintoretto reclining figure", "단축된 누운 인체(틴토레토, 성인 누드 해부학 자료)")],
+    "H01-14": [("met", "two figures dancing", "함께 움직이는 두 인물"), ("met", "Anshutz wrestling figures", "힘을 주고받는 두 인체(성인 누드 해부학 자료)")],
     "H01-15": [("met", "sketches of figures in costume", "착의 인물 크로키 모음")],
 }
 
@@ -207,7 +212,7 @@ def met_candidates(query, used, want=1):
             continue
         o = json.loads(ob)
         text = " ".join([o.get("title", ""), o.get("objectName", "")] + [t.get("term", "") for t in (o.get("tags") or [])])
-        if not o.get("isPublicDomain") or not o.get("primaryImageSmall") or NUDE.search(text):
+        if not o.get("isPublicDomain") or not o.get("primaryImageSmall") or EXCLUDE.search(text):
             continue
         rec = {
             "provider": "The Metropolitan Museum of Art (Open Access)",
@@ -219,6 +224,7 @@ def met_candidates(query, used, want=1):
             "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
             "sourceUrl": o.get("objectURL"),
             "imageUrl": o.get("primaryImageSmall"),
+            "adultNudity": bool(NUDE.search(text)),
             "key": key,
         }
         # The object record came from the official API (HTTP 200) with isPublicDomain; the image must load.
@@ -259,7 +265,7 @@ def commons_candidates(query, used, want=1):
         m = ii.get("extmetadata", {})
         lic = strip_html(m.get("LicenseShortName", {}).get("value", ""))
         cats = strip_html(m.get("Categories", {}).get("value", ""))
-        if not ALLOWED_COMMONS.search(lic) or NUDE.search(title + " " + cats) or not ii.get("mime", "").startswith("image/"):
+        if not ALLOWED_COMMONS.search(lic) or EXCLUDE.search(title + " " + cats) or not ii.get("mime", "").startswith("image/"):
             continue
         author = strip_html(m.get("Artist", {}).get("value", "")) or "Unknown"
         rec = {
@@ -272,6 +278,7 @@ def commons_candidates(query, used, want=1):
             "licenseUrl": m.get("LicenseUrl", {}).get("value", "") or ("https://creativecommons.org/publicdomain/mark/1.0/" if "public domain" in lic.lower() or lic.upper().startswith("PD") else ""),
             "sourceUrl": ii["descriptionurl"],
             "imageUrl": ii["url"].split("?")[0],  # original on upload.wikimedia.org, tracking query removed
+            "adultNudity": bool(NUDE.search(title + " " + cats)),
             "key": f"commons:{title}",
         }
         # The file record (licence, author, page URL) came from the official API; the image must load.
@@ -297,7 +304,7 @@ def write_library_kotlin(refs):
         rows.append("        VerifiedReference(" + ", ".join([
             _kt(r["id"]), _kt(r["lessonIds"][0]), _kt(TRACK_META[track][0]), _kt(r["title"]), _kt(r["author"]), _kt(r["date"]),
             _kt(r["provider"]), _kt(r["license"]), _kt(r["licenseUrl"]), _kt(r["sourceUrl"]), _kt(r["imageUrl"]),
-            _kt(r["whyKo"]), _kt(r["verifiedDate"])]) + "),")
+            _kt(r["whyKo"]), _kt(r["verifiedDate"]), "true" if r.get("adultNudity") else "false"]) + "),")
     LIB_KT.write_text(
         "// GENERATED by tools/content_validator/fetch_references.py from core/content/.../references.json. Do not edit.\n"
         "package com.pashkite.artium.feature.library\n\n"
@@ -305,7 +312,7 @@ def write_library_kotlin(refs):
         "data class VerifiedReference(\n"
         "    val id: String,\n    val lessonId: String,\n    val trackName: String,\n    val title: String,\n    val author: String,\n"
         "    val date: String,\n    val provider: String,\n    val license: String,\n    val licenseUrl: String,\n    val sourceUrl: String,\n"
-        "    val imageUrl: String,\n    val whyKo: String,\n    val verifiedDate: String,\n)\n\n"
+        "    val imageUrl: String,\n    val whyKo: String,\n    val verifiedDate: String,\n    val adultNudity: Boolean = false,\n)\n\n"
         "object VerifiedReferenceData {\n    val ALL: List<VerifiedReference> = listOf(\n" + "\n".join(rows) + "\n    )\n}\n",
         encoding="utf-8")
 
@@ -324,6 +331,8 @@ def main():
             for c in cands:
                 used.add(c["key"])
                 c.pop("key")
+                if "성인 누드" in why:
+                    c["adultNudity"] = True
                 got.append({"id": f"REF-{lid}-{len(got) + 1}", "lessonIds": [lid], "whyKo": why, "verifiedDate": today, **c})
         if not got:
             missing.append(lid)
@@ -350,7 +359,10 @@ def refetch(lesson_ids):
                 cands = []
             for c in cands:
                 used.add(c.pop("key"))
-                refs.append({"id": f"REF-{lid}-1", "lessonIds": [lid], "whyKo": why, "verifiedDate": today, **c})
+                if "성인 누드" in why:  # anatomy queries are gated as adult nudity whatever the tags say
+                    c["adultNudity"] = True
+                n = sum(r["lessonIds"][0] == lid for r in refs) + 1
+                refs.append({"id": f"REF-{lid}-{n}", "lessonIds": [lid], "whyKo": why, "verifiedDate": today, **c})
         print(f"{lid}: {sum(r['lessonIds'][0] == lid for r in refs)}", file=sys.stderr, flush=True)
     refs.sort(key=lambda r: r["id"])
     OUT.write_text(json.dumps(refs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -361,7 +373,9 @@ def sync_text():
     """Applies corrected lesson notes (whyKo) from QUERIES to the stored records."""
     refs = json.loads(OUT.read_text(encoding="utf-8"))
     for r in refs:
-        r["whyKo"] = QUERIES[r["lessonIds"][0]][0][2]
+        qs = QUERIES[r["lessonIds"][0]]
+        k = int(r["id"].rsplit("-", 1)[-1]) - 1
+        r["whyKo"] = qs[min(k, len(qs) - 1)][2]
     OUT.write_text(json.dumps(refs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     write_library_kotlin(refs)
 

@@ -92,6 +92,8 @@ data class LessonReference(
     val licenseUrl: String = "",
     val sourceUrl: String,
     val imageUrl: String = "",
+    /** Adult nude figure reference (anatomy); shown only when the user opted in (UserSettings). */
+    val adultNudity: Boolean = false,
 )
 
 data class BundledCurriculum(

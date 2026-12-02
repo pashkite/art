@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -49,6 +50,9 @@ import com.pashkite.artium.core.model.repository.BackupRepository
 import com.pashkite.artium.core.model.repository.ProjectRepository
 import com.pashkite.artium.core.model.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.InputStream
+import java.io.OutputStream
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,9 +60,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.InputStream
-import java.io.OutputStream
-import javax.inject.Inject
 
 data class SettingsUiState(
     val hasAiKey: Boolean = false,
@@ -268,6 +269,28 @@ fun SettingsScreen(
                         value = s.dailyStudyMinutes.toFloat(),
                         onValueChange = { m -> viewModel.updateSettings { it.copy(dailyStudyMinutes = m.toInt()) } },
                         valueRange = 5f..120f,
+                    )
+                }
+            }
+        }
+
+        // Adult anatomy references (explicit opt-in, PRODUCT_SPEC §65)
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("인체 해부학 참고 자료", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("성인 누드 해부학 자료 보기", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = s.showAdultNudeReferences,
+                            onCheckedChange = { c -> viewModel.updateSettings { it.copy(showAdultNudeReferences = c) } },
+                            modifier = Modifier.testTag("setting_adult_nude_references"),
+                        )
+                    }
+                    Text(
+                        "인체 비례와 구조를 정확히 익히도록 고전 조각·아카데미 인체 습작 같은 성인 누드 참고 자료를 단원과 자료실에 함께 보여 줍니다. " +
+                            "기본은 꺼짐(착의 자료만)입니다. 미성년자가 나오거나 성적 표현이 목적인 자료는 설정과 관계없이 수집하지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }

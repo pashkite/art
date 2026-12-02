@@ -44,6 +44,7 @@ class SettingsRepositoryImplTest {
         assertThat(initial.timelapseLearningDefaultOn).isFalse()
         assertThat(initial.timelapseStorageBudgetMb).isEqualTo(512)
         assertThat(initial.aiCritiqueEnabled).isFalse()
+        assertThat(initial.showAdultNudeReferences).isFalse() // explicit opt-in only (PRODUCT_SPEC §65)
         assertThat(initial.aiDailyLimit).isEqualTo(10)
         assertThat(initial.cacheLimitMb).isEqualTo(500)
         assertThat(initial.onboardingCompleted).isFalse()
@@ -58,6 +59,7 @@ class SettingsRepositoryImplTest {
                 inputMode = InputMode.STYLUS_ONLY,
                 sPenOnly = true,
                 aiCritiqueEnabled = true,
+                showAdultNudeReferences = true,
                 studioMode = StudioMode.ADVANCED,
                 themeMode = ThemeMode.DARK,
                 onboardingCompleted = true,
@@ -71,6 +73,7 @@ class SettingsRepositoryImplTest {
         assertThat(updated.inputMode).isEqualTo(InputMode.STYLUS_ONLY)
         assertThat(updated.sPenOnly).isTrue()
         assertThat(updated.aiCritiqueEnabled).isTrue()
+        assertThat(updated.showAdultNudeReferences).isTrue()
         assertThat(updated.studioMode).isEqualTo(StudioMode.ADVANCED)
         assertThat(updated.themeMode).isEqualTo(ThemeMode.DARK)
         assertThat(updated.onboardingCompleted).isTrue()

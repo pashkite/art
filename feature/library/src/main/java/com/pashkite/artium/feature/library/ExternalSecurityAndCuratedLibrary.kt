@@ -104,7 +104,7 @@ object CuratedReferenceCatalog {
             licenseUrl = ref.licenseUrl.ifBlank { null },
             author = ref.author,
             canonicalUrl = ref.sourceUrl,
-            isClothedSafe = true, // nudity-tagged works are excluded when the catalogue is built
+            isClothedSafe = !ref.adultNudity, // adult anatomy works are shown only after the user opts in
             tags = listOf(ref.provider, ref.trackName, ref.lessonId, "확인일 ${ref.verifiedDate}"),
             createdAtMs = 1_700_000_000_000L,
             updatedAtMs = 1_700_000_000_000L,

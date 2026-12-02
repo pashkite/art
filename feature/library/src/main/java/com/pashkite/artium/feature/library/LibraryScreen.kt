@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -64,7 +65,13 @@ data class LibraryUiState(
 class LibraryViewModel @Inject constructor(
     private val assetRepository: AssetRepository,
     private val boardRepository: ReferenceBoardRepository,
+    settingsRepository: com.pashkite.artium.core.model.repository.SettingsRepository,
 ) : ViewModel() {
+
+    /** Adult nude anatomy references are listed only after the explicit opt-in (PRODUCT_SPEC §65). */
+    private val showAdultNude: StateFlow<Boolean> = settingsRepository.settings
+        .map { it.showAdultNudeReferences }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -90,7 +97,8 @@ class LibraryViewModel @Inject constructor(
         val s = _uiState.value
         val q = s.searchQuery.trim()
         return CuratedReferenceCatalog.ALL_CURATED_ASSETS.filter { asset ->
-            (s.selectedCategory == null || asset.category == s.selectedCategory) &&
+            (asset.isClothedSafe || showAdultNude.value) &&
+                (s.selectedCategory == null || asset.category == s.selectedCategory) &&
                 (q.isEmpty() || asset.title.contains(q, ignoreCase = true) || asset.provider.contains(q, ignoreCase = true))
         }
     }
