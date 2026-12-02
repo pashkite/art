@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -231,7 +235,7 @@ private fun PropertySlider(label: String, value: String, v: Float, range: Closed
 
 /** Small curve drawn with the preset's pressure response: thin → thick → thin, faded by opacity influence. */
 @Composable
-private fun StrokePreview(b: BrushPreset, modifier: Modifier) {
+private fun StrokePreview(b: BrushPreset, modifier: Modifier, ink: Color = Color(0xFFE6E6E8)) {
     Canvas(modifier) {
         val n = 24
         for (i in 0 until n) {
@@ -241,7 +245,7 @@ private fun StrokePreview(b: BrushPreset, modifier: Modifier) {
             val p = kotlin.math.sin(t0 * 3.14f) // light → hard → light
             val w = (1f - b.pressureSizeInfluence + b.pressureSizeInfluence * p) * size.height * 0.28f
             val a = (1f - b.pressureOpacityInfluence + b.pressureOpacityInfluence * p).coerceIn(0.15f, 1f)
-            drawLine(Color(0xFFE6E6E8).copy(alpha = a), pt(t0), pt(t1), strokeWidth = w.coerceAtLeast(1f), cap = StrokeCap.Round)
+            drawLine(ink.copy(alpha = a), pt(t0), pt(t1), strokeWidth = w.coerceAtLeast(1f), cap = StrokeCap.Round)
         }
     }
 }
@@ -357,4 +361,163 @@ private fun blendKo(name: String) = when (name) {
     "OVERLAY" -> "오버레이"
     "ADD" -> "더하기"
     else -> name
+}
+
+/** Brush families for the pen picker tabs (like CLIP STUDIO's tool groups). */
+private enum class BrushFamily(val labelKo: String) { ALL("전체"), PEN("펜"), PENCIL("연필"), PAINT("붓·채색"), AIR("에어·질감"), BLEND("섞기"), ERASER("지우개") }
+
+private fun BrushPreset.family(): BrushFamily = when (brushType.name) {
+    "INK_PEN", "MARKER" -> BrushFamily.PEN
+    "PENCIL" -> BrushFamily.PENCIL
+    "ROUND_BRUSH", "WATERCOLOR_STYLE", "OIL_STYLE" -> BrushFamily.PAINT
+    "AIRBRUSH", "TEXTURE" -> BrushFamily.AIR
+    "SMUDGE" -> BrushFamily.BLEND
+    else -> BrushFamily.ERASER
+}
+
+/**
+ * Pen picker window: brush families, every brush with a stroke preview, and the selected brush's
+ * settings. Values the engine does not let the user edit yet (pressure curve, spacing) are shown
+ * read-only rather than as controls that do nothing.
+ */
+@Composable
+internal fun BrushPickerWindow(
+    ui: StudioUiState,
+    canvas: CanvasState,
+    viewModel: StudioViewModel,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var family by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(BrushFamily.ALL) }
+    val shown = ui.brushes.filter { family == BrushFamily.ALL || it.family() == family }
+    val sel = canvas.selectedBrush
+    Surface(color = PanelBg, shape = RoundedCornerShape(16.dp), tonalElevation = 8.dp, modifier = modifier) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("브러시 선택", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose) { Text("닫기") }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BrushFamily.entries.forEach { f ->
+                    val on = f == family
+                    Surface(
+                        onClick = { family = f },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (on) Color(0xFF3D6FD8) else Color(0xFF34363C),
+                    ) {
+                        Text(f.labelKo, style = MaterialTheme.typography.labelMedium, color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+            }
+            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(shown, key = { it.id }) { b ->
+                    val selected = sel.id == b.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) Selected else Color.Transparent)
+                            .clickable {
+                                viewModel.drawingController.selectBrush(b)
+                                viewModel.selectTool(if (b.isEraser()) StudioTool.ERASER else StudioTool.BRUSH)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StrokePreview(b, Modifier.width(96.dp).height(30.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(b.nameKo, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(
+                                    b.family().labelKo,
+                                    "필압 크기 ${(b.pressureSizeInfluence * 100).toInt()}%",
+                                    if (b.tiltSupported) "기울기" else null,
+                                    if (b.textureGrain > 0f) "질감" else null,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFA9A9B0),
+                            )
+                        }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+            Text("${sel.nameKo} 설정", style = MaterialTheme.typography.labelLarge)
+            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF4F1EA)), contentAlignment = Alignment.Center) {
+                StrokePreview(sel, Modifier.fillMaxWidth(0.9f).height(34.dp), ink = Color(canvas.selectedColorArgb.toInt()))
+            }
+            PropertySlider("브러시 크기", "${canvas.brushSizePx.toInt()} px", canvas.brushSizePx, 1f..400f) { viewModel.drawingController.setBrushSize(it) }
+            PropertySlider("불투명도", "${(canvas.brushOpacity * 100).toInt()}%", canvas.brushOpacity, 0.05f..1f) { viewModel.drawingController.setBrushOpacity(it) }
+            PropertySlider("손떨림 보정", "${canvas.stabilization}", canvas.stabilization.toFloat(), 0f..100f) { viewModel.drawingController.setStabilization(it.toInt()) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("도형 자동 보정", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(
+                    checked = canvas.shapeAutoCorrectionEnabled,
+                    onCheckedChange = viewModel.drawingController::setShapeAutoCorrection,
+                )
+            }
+            Text(
+                "필압 → 크기 ${(sel.pressureSizeInfluence * 100).toInt()}% · 농도 ${(sel.pressureOpacityInfluence * 100).toInt()}% · 경도 ${(sel.hardness * 100).toInt()}% · 간격 ${(sel.spacingRatio * 100).toInt()}%" +
+                    if (sel.tiltSupported) " · 기울기 반영" else "",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFA9A9B0),
+            )
+        }
+    }
+}
+
+/**
+ * Phone "full tools" layout: a quick size/opacity bar above a bottom bar with every tool, the current
+ * colour, the pen picker and the layer panel.
+ */
+@Composable
+internal fun MobileToolBars(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel, onOpenBrushPicker: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(StripBg)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(onClick = onOpenBrushPicker, shape = RoundedCornerShape(8.dp), color = Color(0xFF34363C)) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StrokePreview(canvas.selectedBrush, Modifier.width(40.dp).height(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(canvas.selectedBrush.nameKo, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 72.dp))
+                }
+            }
+            Text("${canvas.brushSizePx.toInt()}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(28.dp))
+            Slider(value = canvas.brushSizePx, onValueChange = viewModel.drawingController::setBrushSize, valueRange = 1f..400f, modifier = Modifier.weight(1f).semantics { contentDescription = "브러시 크기" })
+            Text("${(canvas.brushOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(34.dp))
+            Slider(value = canvas.brushOpacity, onValueChange = viewModel.drawingController::setBrushOpacity, valueRange = 0.05f..1f, modifier = Modifier.weight(0.7f).semantics { contentDescription = "불투명도" })
+        }
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            TOOLS.forEach { t ->
+                val selected = ui.activeTool == t.tool
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) Color(0xFF3D6FD8) else Color.Transparent)
+                        .clickable { viewModel.selectTool(t.tool) }
+                        .semantics { contentDescription = t.labelKo },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(t.icon, contentDescription = null, tint = Color(0xFFE6E6E8)) }
+            }
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(canvas.selectedColorArgb.toInt()))
+                    .border(2.dp, Color.White, CircleShape)
+                    .clickable { viewModel.toggleColorPanel() }
+                    .semantics { contentDescription = "색상" },
+            )
+            IconButton(onClick = viewModel::toggleLayerPanel) { Icon(Icons.Filled.Layers, contentDescription = "레이어") }
+        }
+    }
 }

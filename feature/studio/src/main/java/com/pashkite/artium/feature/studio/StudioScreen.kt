@@ -310,6 +310,12 @@ private fun DrawingWorkspaceContent(
                         IconButton(onClick = viewModel::toggleFocusMode) {
                             Icon(Icons.Filled.Fullscreen, contentDescription = "집중 모드")
                         }
+                        val full = ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.FULL
+                        TextButton(onClick = {
+                            viewModel.setMobileLayout(
+                                if (full) com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE else com.pashkite.artium.core.model.MobileStudioLayout.FULL,
+                            )
+                        }) { Text(if (full) "간단히" else "전체 도구") }
                     }
                 }
             }
@@ -374,7 +380,7 @@ private fun DrawingWorkspaceContent(
                 }
             }
 
-            if (!ui.focusMode && !wide) {
+            if (!ui.focusMode && !wide && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE) {
                 val railAlignment = if (ui.handMode == HandMode.LEFT) Alignment.CenterEnd else Alignment.CenterStart
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -589,63 +595,17 @@ private fun DrawingWorkspaceContent(
             }
 
             if (ui.showBrushPanel) {
-                Surface(
-                    tonalElevation = 6.dp,
-                    shape = RoundedCornerShape(16.dp),
+                BrushPickerWindow(
+                    ui = ui,
+                    canvas = canvasState,
+                    viewModel = viewModel,
+                    onClose = viewModel::toggleBrushPanel,
                     modifier = Modifier
-                        .align(panelAlignment)
+                        .align(if (wide) Alignment.CenterStart else Alignment.BottomCenter)
                         .padding(12.dp)
-                        .width(260.dp)
-                        .fillMaxHeight(0.85f),
-                ) {
-                    LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item { Text("브러시 및 보정", style = MaterialTheme.typography.titleMedium) }
-                        item {
-                            Text("크기: ${canvasState.brushSizePx.toInt()} px")
-                            Slider(
-                                value = canvasState.brushSizePx,
-                                onValueChange = viewModel.drawingController::setBrushSize,
-                                valueRange = 1f..160f,
-                            )
-                            Text("불투명도: ${(canvasState.brushOpacity * 100).toInt()}%")
-                            Slider(
-                                value = canvasState.brushOpacity,
-                                onValueChange = viewModel.drawingController::setBrushOpacity,
-                                valueRange = 0.05f..1f,
-                            )
-                            Text("손떨림 보정: ${canvasState.stabilization}%")
-                            Slider(
-                                value = canvasState.stabilization.toFloat(),
-                                onValueChange = { viewModel.drawingController.setStabilization(it.toInt()) },
-                                valueRange = 0f..100f,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("도형 자동 보정")
-                                Switch(
-                                    checked = canvasState.shapeAutoCorrectionEnabled,
-                                    onCheckedChange = viewModel.drawingController::setShapeAutoCorrection,
-                                )
-                            }
-                        }
-                        items(ui.brushes) { preset ->
-                            FilterChip(
-                                selected = canvasState.selectedBrush.id == preset.id,
-                                onClick = { viewModel.drawingController.selectBrush(preset) },
-                                label = {
-                                    Text(if (preset.tiltSupported) "${preset.nameKo} · 기울기" else preset.nameKo)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
+                        .then(if (wide) Modifier.width(360.dp) else Modifier.fillMaxWidth())
+                        .heightIn(max = 620.dp),
+                )
             }
 
             if (ui.showColorPanel) {
@@ -871,6 +831,9 @@ private fun DrawingWorkspaceContent(
         if (wide && !ui.focusMode) {
             ColorAndLayerPanel(ui, canvasState, viewModel)
         }
+        }
+        if (!wide && !ui.focusMode && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.FULL) {
+            MobileToolBars(ui, canvasState, viewModel, onOpenBrushPicker = viewModel::toggleBrushPanel)
         }
     }
     }

@@ -224,6 +224,21 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    Text("휴대폰 화면 스튜디오 배치", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.pashkite.artium.core.model.MobileStudioLayout.entries.forEach { ml ->
+                            FilterChip(
+                                selected = s.mobileStudioLayout == ml,
+                                onClick = { viewModel.updateSettings { it.copy(mobileStudioLayout = ml) } },
+                                label = { Text(if (ml == com.pashkite.artium.core.model.MobileStudioLayout.FULL) "전체 도구" else "간단히") },
+                            )
+                        }
+                    }
+                    Text(
+                        "전체 도구: 아래 도구 막대·크기/불투명도 막대·색/브러시/레이어 버튼. 간단히: 떠 있는 도구 막대만. 태블릿은 항상 전체 패널.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("S펜 전용 드로잉 (손가락 터치 차단)")
                         Switch(

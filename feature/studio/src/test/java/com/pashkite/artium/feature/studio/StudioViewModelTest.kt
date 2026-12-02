@@ -19,6 +19,7 @@ import com.pashkite.artium.core.model.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -75,6 +76,20 @@ class StudioViewModelTest {
 
         vm.animationController.addFrame()
         assertThat(vm.animationController.state.value.frames).hasSize(5)
+    }
+
+    @Test
+    fun mobileLayout_defaultsToFullTools_andSwitchIsSaved() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val fakeSettings = FakeSettingsRepository()
+        val vm = StudioViewModel(ctx, FakeProjectRepository(), fakeSettings, testDispatcher)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.mobileLayout).isEqualTo(com.pashkite.artium.core.model.MobileStudioLayout.FULL)
+
+        vm.setMobileLayout(com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.mobileLayout).isEqualTo(com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE)
+        assertThat(fakeSettings.settings.first().mobileStudioLayout).isEqualTo(com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE)
     }
 
     @Test

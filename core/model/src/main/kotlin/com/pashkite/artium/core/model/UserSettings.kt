@@ -21,6 +21,16 @@ enum class StudioMode {
     ADVANCED,
 }
 
+/** Studio layout on phone-width screens (tablets always show the full palettes). */
+@Serializable
+enum class MobileStudioLayout {
+    /** Floating tool rail only: most room for the canvas. */
+    SIMPLE,
+
+    /** Bottom tool bar with every tool, quick size/opacity bar and colour, brush and layer buttons. */
+    FULL,
+}
+
 @Serializable
 enum class ThemeMode {
     SYSTEM,
@@ -54,4 +64,5 @@ data class UserSettings(
      * collected, whatever this setting says.
      */
     val showAdultNudeReferences: Boolean = true,
+    val mobileStudioLayout: MobileStudioLayout = MobileStudioLayout.FULL,
 )

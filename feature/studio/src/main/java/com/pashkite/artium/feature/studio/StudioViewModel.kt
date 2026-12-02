@@ -93,6 +93,7 @@ data class StudioUiState(
     val studioMode: StudioMode = StudioMode.BEGINNER,
     val focusMode: Boolean = false,
     val handMode: HandMode = HandMode.RIGHT,
+    val mobileLayout: com.pashkite.artium.core.model.MobileStudioLayout = com.pashkite.artium.core.model.MobileStudioLayout.FULL,
     val inputMode: InputMode = InputMode.STYLUS_AND_TOUCH,
     val sPenOnly: Boolean = false,
     val twoFingerUndoEnabled: Boolean = true,
@@ -183,6 +184,7 @@ class StudioViewModel(
                 _uiState.value = _uiState.value.copy(
                     studioMode = settings.studioMode,
                     handMode = settings.handMode,
+                    mobileLayout = settings.mobileStudioLayout,
                     inputMode = settings.inputMode,
                     sPenOnly = settings.sPenOnly,
                     twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
@@ -221,6 +223,11 @@ class StudioViewModel(
     /**
      * Instant Beginner <-> Advanced toggle without resetting or losing canvas state (S01, S02; B06).
      */
+    fun setMobileLayout(layout: com.pashkite.artium.core.model.MobileStudioLayout) {
+        _uiState.value = _uiState.value.copy(mobileLayout = layout)
+        viewModelScope.launch { settingsRepository.update { it.copy(mobileStudioLayout = layout) } }
+    }
+
     fun toggleStudioMode() {
         val next = if (_uiState.value.studioMode == StudioMode.BEGINNER) StudioMode.ADVANCED else StudioMode.BEGINNER
         _uiState.value = _uiState.value.copy(
