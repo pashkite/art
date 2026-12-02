@@ -3,6 +3,7 @@ package com.pashkite.artium.feature.studio
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -138,7 +139,8 @@ fun StudioScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    MaterialTheme(colorScheme = StudioDarkColors) {
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (!ui.focusMode) {
             TabRow(selectedTabIndex = ui.workspaceTab.ordinal) {
                 Tab(
@@ -208,6 +210,7 @@ fun StudioScreen(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -231,8 +234,17 @@ private fun DrawingWorkspaceContent(
         }
     }
 
+    val projects by viewModel.activeProjects.collectAsState()
+    val projectDpi = projects.firstOrNull { it.id == canvasState.projectId }?.dpi
+    MaterialTheme(colorScheme = StudioDarkColors) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Tablet landscape: CLIP STUDIO-style fixed palettes. Narrow screens keep the floating panels.
+    val wide = maxWidth >= 900.dp
     Column(modifier = Modifier.fillMaxSize()) {
-        if (!ui.focusMode) {
+        if (!ui.focusMode && wide) {
+            StudioTopBar(ui, canvasState, projectDpi, viewModel)
+        }
+        if (!ui.focusMode && !wide) {
             Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -263,7 +275,10 @@ private fun DrawingWorkspaceContent(
                         }
                         Text(saveBadge, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    ) {
                         IconButton(onClick = viewModel::toggleFilePanel) {
                             Icon(Icons.Filled.Save, contentDescription = "저장 및 내보내기")
                         }
@@ -300,7 +315,12 @@ private fun DrawingWorkspaceContent(
             }
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        if (wide && !ui.focusMode) {
+            StudioToolStrip(ui, viewModel)
+            SubToolPanel(ui, canvasState, viewModel)
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             StudioCanvasView(
                 controller = viewModel.drawingController,
                 activeTool = ui.activeTool,
@@ -354,7 +374,7 @@ private fun DrawingWorkspaceContent(
                 }
             }
 
-            if (!ui.focusMode) {
+            if (!ui.focusMode && !wide) {
                 val railAlignment = if (ui.handMode == HandMode.LEFT) Alignment.CenterEnd else Alignment.CenterStart
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -848,6 +868,12 @@ private fun DrawingWorkspaceContent(
                 }
             }
         }
+        if (wide && !ui.focusMode) {
+            ColorAndLayerPanel(ui, canvasState, viewModel)
+        }
+        }
+    }
+    }
     }
 }
 
