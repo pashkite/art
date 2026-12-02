@@ -46,3 +46,11 @@ Artium은 저작권과 출처 투명성을 최우선으로 합니다. 모든 번
 | CLIP STUDIO TIPS "간단한 애니메이션풍 채색"(Nicca) | https://www.clipstudio.net/drawing/archives/163414 | 공식 강좌 사이트(명세가 허용한 CLIP STUDIO TIPS). 셀 채색 | 한국어, 무료 | 접속 확인 필요 |
 
 제외: ArtSenpai(채널 설명이 스페인어이고 그림 강좌 외 내용 비중이 커 우선순위 낮음), 유료 클래스 예고 영상(강좌 본편이 아님).
+
+## 5. 외부 후보 검증: 그록봇 수집 목록 (2026-12-02)
+사용자가 그록봇에게 모으게 한 후보 96개(구글 드라이브 CSV 2개)를 원본에서 다시 확인했다. 결과: `tools/content_validator/external_candidates_grok_20261202.json`.
+- **확인 방법**: The Met·Cleveland Museum of Art·Wellcome Collection은 각 기관 공식 API의 라이선스 필드, Wikimedia Commons는 파일 메타데이터(LicenseShortName), YouTube는 oEmbed(영상 존재·제목·채널), 그 밖의 강좌 페이지는 HTTP 200과 페이지 제목.
+- **결과**: 92개 확인, 4개 제외·보류(YouTube 2개 삭제·비공개로 oEmbed 404, Commons 2개는 요청 제한으로 미확인 → 재시도).
+- **이미지 39개**: Met CC0 9, Cleveland CC0 7, Wellcome PDM 8 + CC BY 9, Commons PD/CC0 3 + CC BY-SA 7(그중 일부는 요청 제한으로 미리보기 미확인). 확인된 이미지를 모두 눈으로 검토: 해부 도해, 성인 누드 습작, 손·옷 주름·표정 습작, 제스처 드로잉. 미성년자·성적 목적 자료 없음. 성인 누드 12개는 `adultNudity`로 표시.
+- **CC BY / CC BY-SA**: 앱에서 보여 줄 때 작가·원본 링크·라이선스·수정 내역(크기 줄임)을 항상 함께 표시한다. BY-SA 자료를 줄인 이미지도 같은 라이선스로 표시한다.
+- **링크 전용**: 강좌 페이지(CLIP STUDIO TIPS 26, YouTube 19, 기타 4)는 내용을 앱에 넣지 않고 원본 링크와 확인일만 강좌 카탈로그에 넣는다.
