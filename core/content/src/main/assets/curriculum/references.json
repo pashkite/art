@@ -347,14 +347,14 @@
   "whyKo": "지붕 경사를 비교해 볼 수 있는 집 드로잉",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Terracotta painted gorgoneion antefix (roof tile)",
-  "author": "Unknown",
-  "date": "ca. 540 BCE",
-  "medium": "Terracotta, paint",
+  "title": "Tétouan from the Terrace of Cohen’s House, Morocco",
+  "author": "David Roberts",
+  "date": "April 10, 1833",
+  "medium": "Watercolor and gouache over soft dark graphite on gray paper",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/253581",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/DP233549.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/901386",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP-30739-001.jpg"
  },
  {
   "id": "REF-F02-07-1",
@@ -510,6 +510,23 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DP-25893-001.jpg"
  },
  {
+  "id": "REF-F03-01-1",
+  "lessonIds": [
+   "F03-01"
+  ],
+  "whyKo": "정육면체 선 도해(네커 큐브)",
+  "verifiedDate": "2026-12-02",
+  "provider": "Wikimedia Commons",
+  "title": "Necker cube",
+  "author": "BenFrantzDale",
+  "date": "2007-05-01",
+  "medium": "",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Necker_cube.svg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e7/Necker_cube.svg"
+ },
+ {
   "id": "REF-F03-02-1",
   "lessonIds": [
    "F03-02"
@@ -561,23 +578,6 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/eg/web-large/vs11.154.4.jpg"
  },
  {
-  "id": "REF-F03-05-1",
-  "lessonIds": [
-   "F03-05"
-  ],
-  "whyKo": "원뿔 입체 도해",
-  "verifiedDate": "2026-12-02",
-  "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Rhyton in the shape of an ibex",
-  "author": "Unknown",
-  "date": "ca. 500 BCE",
-  "medium": "Ceramic",
-  "license": "CC0 1.0 (Public Domain)",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/325695",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/an/web-large/DT890.jpg"
- },
- {
   "id": "REF-F03-06-1",
   "lessonIds": [
    "F03-06"
@@ -602,14 +602,14 @@
   "whyKo": "한 대상을 여러 방향에서 본 머리 습작",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Écorché: Three Studies of a Male Cadaver",
-  "author": "Eugène Delacroix",
-  "date": "n.d.",
-  "medium": "Pen and brown ink, graphite",
+  "title": "Studies of the Head of an Infant (after a three-dimensional model)",
+  "author": "Poppi (Francesco Morandini)",
+  "date": "1572–74",
+  "medium": "Black chalk",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/342873",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP836023.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/363040",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP811180.jpg"
  },
  {
   "id": "REF-F03-08-1",
@@ -703,15 +703,15 @@
   ],
   "whyKo": "부품을 입체로 분해한 분해도",
   "verifiedDate": "2026-12-02",
-  "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Study for \"The Well\"",
-  "author": "Morton Schamberg",
-  "date": "ca. 1916",
-  "medium": "Graphite on paper",
-  "license": "CC0 1.0 (Public Domain)",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/489689",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ma/web-large/LC-68_115_1_overall_20241118_005.jpg"
+  "provider": "Wikimedia Commons",
+  "title": "Gear pump exploded",
+  "author": "Д.Ильин, Duk, cmglee",
+  "date": "2005-01-11, 05:11 (UTC)",
+  "medium": "",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gear_pump_exploded.svg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/8/88/Gear_pump_exploded.svg"
  },
  {
   "id": "REF-F03-15-1",
@@ -952,6 +952,23 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/as/web-large/LC-36_100_44-001.jpg"
  },
  {
+  "id": "REF-F04-14-1",
+  "lessonIds": [
+   "F04-14"
+  ],
+  "whyKo": "단축된 팔 습작",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Study of a Left Arm and Hand",
+  "author": "Eugène Delacroix",
+  "date": "1815–63",
+  "medium": "Graphite on laid paper",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/344515",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP805853.jpg"
+ },
+ {
   "id": "REF-F04-15-1",
   "lessonIds": [
    "F04-15"
@@ -1027,14 +1044,14 @@
   "whyKo": "면마다 명도가 다른 상자·책 정물",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Still Life: Fish",
-  "author": "William Merritt Chase",
-  "date": "by 1908",
-  "medium": "Oil on canvas",
+  "title": "[Still Life with Books]",
+  "author": "William Notman",
+  "date": "1870s–80s",
+  "medium": "Albumen silver print from glass negative",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10476",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DP361299.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/286175",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ph/web-large/DP139567.jpg"
  },
  {
   "id": "REF-F05-05-1",
@@ -1282,14 +1299,31 @@
   "whyKo": "보라와 노랑의 보색 대비(반 고흐 붓꽃)",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "The Potato Peeler (reverse: Self-Portrait with a Straw Hat)",
+  "title": "Irises",
   "author": "Vincent van Gogh",
-  "date": "1885",
+  "date": "1890",
   "medium": "Oil on canvas",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438722",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DT1503.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436528",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DP346474.jpg"
+ },
+ {
+  "id": "REF-F06-06-1",
+  "lessonIds": [
+   "F06-06"
+  ],
+  "whyKo": "삼각색 배색 도해",
+  "verifiedDate": "2026-12-02",
+  "provider": "Wikimedia Commons",
+  "title": "Triadic colors",
+  "author": "Weegaweek",
+  "date": "2018-10-08",
+  "medium": "",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Triadic_colors.svg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Triadic_colors.svg"
  },
  {
   "id": "REF-F06-07-1",
@@ -1316,14 +1350,14 @@
   "whyKo": "같은 대상을 다른 빛의 색으로 그린 연작(모네 건초더미)",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Portail de la Calende, Rouen Cathédral",
-  "author": "Edmond Bacot",
-  "date": "1852–54",
-  "medium": "Salted paper print from glass negative",
+  "title": "Haystacks, Morning, Eragny",
+  "author": "Camille Pissarro",
+  "date": "1899",
+  "medium": "Oil on canvas",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/282158",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ph/web-large/DP139279.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438738",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DP-20613-001.jpg"
  },
  {
   "id": "REF-F06-09-1",
@@ -1333,14 +1367,14 @@
   "whyKo": "피부색의 미묘한 변화(사전트 초상)",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Egyptian Woman",
+  "title": "Madame X (Virginie Amélie Avegno Gautreau)",
   "author": "John Singer Sargent",
-  "date": "1890–91",
+  "date": "1883–84",
   "medium": "Oil on canvas",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12072",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DT212007.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12127",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DP-29006-001.jpg"
  },
  {
   "id": "REF-F06-10-1",
@@ -1375,6 +1409,23 @@
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/11326",
   "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/ap74.30.jpg"
+ },
+ {
+  "id": "REF-F06-12-1",
+  "lessonIds": [
+   "F06-12"
+  ],
+  "whyKo": "야외의 빛과 주변 색이 비치는 인물 수채(사전트)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Tiepolo Ceiling, Milan",
+  "author": "John Singer Sargent",
+  "date": "ca. 1898–1900",
+  "medium": "Watercolor and graphite on white wove paper",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12435",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DT212015.jpg"
  },
  {
   "id": "REF-F06-13-1",
@@ -1486,14 +1537,14 @@
   "whyKo": "거대한 산과 작은 인물의 크기 대비(비어슈타트)",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Landscape containing \"Seven Secretly Hidden Silhouettes\"",
-  "author": "Friedrich Ludwig Neubauer",
-  "date": "ca. 1793",
-  "medium": "Etching",
+  "title": "The Rocky Mountains, Lander's Peak",
+  "author": "Albert Bierstadt",
+  "date": "1863",
+  "medium": "Oil on canvas",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/825579",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP886267.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10154",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DT82.jpg"
  },
  {
   "id": "REF-F07-05-1",
@@ -1564,23 +1615,6 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/246952.jpg"
  },
  {
-  "id": "REF-F07-09-1",
-  "lessonIds": [
-   "F07-09"
-  ],
-  "whyKo": "흑백 덩어리로 구성된 목판화(발로통)",
-  "verifiedDate": "2026-12-02",
-  "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Bowl with Black and White Geometric Decoration",
-  "author": "Unknown",
-  "date": "9th century",
-  "medium": "Earthenware; white slip with black slip decoration under transparent glaze",
-  "license": "CC0 1.0 (Public Domain)",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/449059",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/is/web-large/36.20.28.JPG"
- },
- {
   "id": "REF-F07-10-1",
   "lessonIds": [
    "F07-10"
@@ -1605,14 +1639,14 @@
   "whyKo": "구도를 잡는 작은 습작",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Sketch Page of Facial Studies, likely Maharao Kishor Singh",
-  "author": "Unknown",
-  "date": "ca. 1830",
-  "medium": "Ink on paper",
+  "title": "Study for \"Underneath the Cork Oaks\"",
+  "author": "Henri-Edmond Cross (Henri-Edmond Delacroix)",
+  "date": "ca. 1908",
+  "medium": "Watercolor over graphite",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/74715",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/as/web-large/DP166109.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/334357",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP805781.jpg"
  },
  {
   "id": "REF-F07-12-1",
@@ -1706,15 +1740,15 @@
   ],
   "whyKo": "목각 마네킹(덩어리 단순화)",
   "verifiedDate": "2026-12-02",
-  "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Apollo Driving the Chariot of the Rising Sun",
-  "author": "Luca Cambiaso",
-  "date": "1527–85",
-  "medium": "Pen and brown ink, brush and brown wash, over black chalk; squared in red chalk",
-  "license": "CC0 1.0 (Public Domain)",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/335650",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP808159.jpg"
+  "provider": "Wikimedia Commons",
+  "title": "Wooden Mannequin",
+  "author": "Petr Kratochvil",
+  "date": "Unknown date",
+  "medium": "",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wooden_Mannequin.jpg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/d/de/Wooden_Mannequin.jpg"
  },
  {
   "id": "REF-H01-03-1",
@@ -1724,14 +1758,14 @@
   "whyKo": "한쪽 다리에 체중을 실은 착의 조각",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Marble statue of Aphrodite",
+  "title": "Marble statue of a member of the imperial family",
   "author": "Unknown",
-  "date": "1st or 2nd century CE",
+  "date": "27 BCE–68 CE",
   "medium": "Marble",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/251115",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/DP117040.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/257641",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/DP-1353-002.jpg"
  },
  {
   "id": "REF-H01-04-1",
@@ -1809,14 +1843,14 @@
   "whyKo": "서 있는 착의 인물 드로잉",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Study of a Standing Figure",
-  "author": "Romain Cazes",
-  "date": "1828–81",
-  "medium": "Black chalk highlighted with white chalk",
+  "title": "Standing Woman",
+  "author": "Lucas Cranach the Elder",
+  "date": "ca. 1505–10",
+  "medium": "Pen and ink",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/355530",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP804717.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/338135",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP802899.jpg"
  },
  {
   "id": "REF-H01-09-1",
@@ -1877,14 +1911,14 @@
   "whyKo": "몸을 비튼 무용수(드가)",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Figure study",
-  "author": "Félicien Rops",
-  "date": "",
-  "medium": "Graphite",
+  "title": "Dancer",
+  "author": "Edgar Degas",
+  "date": "1880–85",
+  "medium": "Pastel on paper, laid down on board",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/336691",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP802633.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438518",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DT2652.jpg"
  },
  {
   "id": "REF-H01-13-1",
@@ -1894,14 +1928,14 @@
   "whyKo": "누운 인물의 단축",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Reclining Male Figure",
-  "author": "Jacopo Tintoretto (Jacopo Robusti)",
-  "date": "1560s",
-  "medium": "Black chalk on blue paper; squared in black chalk.",
+  "title": "Bottle, Sleeping Figure",
+  "author": "Unknown",
+  "date": "3rd–6th century",
+  "medium": "Ceramic, slip, pigment",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459446",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/rl/web-large/DP-13665-038.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/310198",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ao/web-large/1976.287.7.JPG"
  },
  {
   "id": "REF-H01-14-1",
@@ -1911,14 +1945,14 @@
   "whyKo": "함께 움직이는 두 인물",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Two Male Figures Wrestling",
-  "author": "Thomas Anshutz",
-  "date": "",
-  "medium": "Charcoal on off-white laid paper",
+  "title": "Two figures dancing?",
+  "author": "Unknown",
+  "date": "5th century BCE",
+  "medium": "Amber",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10079",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DP170089.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/257797",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/sf19922677_edited-1.jpg"
  },
  {
   "id": "REF-H01-15-1",
@@ -1928,13 +1962,13 @@
   "whyKo": "착의 인물 크로키 모음",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Architectural Sketches and a Figure (recto); Figure and Anatomical Sketches (verso)",
-  "author": "Anonymous, Italian, 16th century",
-  "date": "16th century",
-  "medium": "Pen and brown ink, brown wash",
+  "title": "Sketches of East Asian Legendary Figures",
+  "author": "Kawanabe Kyōsai 河鍋暁斎",
+  "date": "late 19th century",
+  "medium": "Ink on paper",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/342278",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP801919.jpg"
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/57238",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/as/web-large/LC-37_138-001.jpg"
  }
 ]
