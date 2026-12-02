@@ -1,23 +1,24 @@
 package com.pashkite.artium.feature.studio
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -87,10 +89,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -1024,15 +1026,57 @@ private fun WebtoonWorkspaceContent(
                 Text("말풍선 추가")
             }
         }
-        item { Text("배치된 컷 (${ui.webtoonDoc.panels.size}) · 말풍선 (${ui.webtoonDoc.bubbles.size})", style = MaterialTheme.typography.titleSmall) }
-        itemsIndexed(ui.webtoonDoc.panels) { idx, panel ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("컷 #${idx + 1}", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "영역: (${panel.bounds.left.toInt()}, ${panel.bounds.top.toInt()}) ~ (${panel.bounds.right.toInt()}, ${panel.bounds.bottom.toInt()}) · 스크린톤: ${panel.screentone?.name ?: "없음"}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+        item { Text("미리보기 · 컷 ${ui.webtoonDoc.panels.size}개 · 말풍선 ${ui.webtoonDoc.bubbles.size}개 · 점선은 ${ui.webtoonDoc.sliceHeightPx}px 분할 위치", style = MaterialTheme.typography.titleSmall) }
+        item {
+            val doc = ui.webtoonDoc
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                androidx.compose.foundation.Canvas(
+                    Modifier
+                        .width(240.dp)
+                        .aspectRatio(doc.widthPx / doc.heightPx.toFloat().coerceAtLeast(1f))
+                        .background(Color.White),
+                ) {
+                    val k = size.width / doc.widthPx
+                    doc.panels.forEach { p ->
+                        val tl = androidx.compose.ui.geometry.Offset(p.bounds.left * k, p.bounds.top * k)
+                        val sz = androidx.compose.ui.geometry.Size((p.bounds.right - p.bounds.left) * k, (p.bounds.bottom - p.bounds.top) * k)
+                        drawRect(Color(p.backgroundColorArgb.toInt()), tl, sz)
+                        if (p.screentone != null) {
+                            val step = (p.screentoneDensityPx * k).coerceAtLeast(3f)
+                            var y = tl.y + step / 2
+                            while (y < tl.y + sz.height) {
+                                var x = tl.x + step / 2
+                                while (x < tl.x + sz.width) {
+                                    drawCircle(Color(0x55000000), radius = step * 0.18f, center = androidx.compose.ui.geometry.Offset(x, y))
+                                    x += step
+                                }
+                                y += step
+                            }
+                        }
+                        drawRect(Color(p.borderColorArgb.toInt()), tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(width = (p.borderWidthPx * k).coerceAtLeast(1f)))
+                    }
+                    doc.bubbles.forEach { b ->
+                        val tl = androidx.compose.ui.geometry.Offset(b.bounds.left * k, b.bounds.top * k)
+                        val sz = androidx.compose.ui.geometry.Size((b.bounds.right - b.bounds.left) * k, (b.bounds.bottom - b.bounds.top) * k)
+                        drawOval(Color.White, tl, sz)
+                        drawOval(Color(0xFF111111), tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
+                        if (b.textKo.isNotBlank()) {
+                            drawText(
+                                measurer,
+                                b.textKo,
+                                topLeft = androidx.compose.ui.geometry.Offset(tl.x + sz.width * 0.15f, tl.y + sz.height * 0.3f),
+                                style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), color = Color(0xFF111111)),
+                                size = androidx.compose.ui.geometry.Size((sz.width * 0.7f).coerceAtLeast(1f), (sz.height * 0.5f).coerceAtLeast(1f)),
+                            )
+                        }
+                    }
+                    var cut = doc.sliceHeightPx.toFloat()
+                    while (cut < doc.heightPx) {
+                        drawLine(Color(0xFF5B8DEF), androidx.compose.ui.geometry.Offset(0f, cut * k), androidx.compose.ui.geometry.Offset(size.width, cut * k), strokeWidth = 1.5f,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
+                        cut += doc.sliceHeightPx
+                    }
                 }
             }
         }
