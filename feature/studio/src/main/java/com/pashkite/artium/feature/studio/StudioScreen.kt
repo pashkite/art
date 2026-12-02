@@ -1001,7 +1001,7 @@ private fun WebtoonWorkspaceContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("웹툰 세로 스크롤 스튜디오 (UI20)", style = MaterialTheme.typography.titleMedium)
+            Text("웹툰 세로 스크롤", style = MaterialTheme.typography.titleMedium)
             Text(
                 "캔버스: ${ui.webtoonDoc.widthPx}×${ui.webtoonDoc.heightPx}px · 분할 높이: ${ui.webtoonDoc.sliceHeightPx}px",
                 style = MaterialTheme.typography.bodySmall,

@@ -394,7 +394,7 @@ private fun PaperSketchTabContent() {
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("종이 스케치 촬영 및 보정 (B03)", style = MaterialTheme.typography.titleLarge)
+        Text("종이 스케치 촬영 및 보정", style = MaterialTheme.typography.titleLarge)
         Text(
             "종이 스케치북에 그린 그림을 카메라/갤러리로 불러오면 4모서리 원근 보정(Homography), 90° 회전, 명암 대비 정리 후 오프라인 루브릭 점검으로 연결할 수 있습니다.",
             style = MaterialTheme.typography.bodyMedium,

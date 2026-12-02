@@ -344,7 +344,7 @@ fun SettingsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SAF ZIP 백업·복원 및 저장공간 (UI19)", style = MaterialTheme.typography.titleMedium)
+                    Text("백업·복원 및 저장공간", style = MaterialTheme.typography.titleMedium)
                     Text("백업에는 API 키 등 비밀값이 제외되며, 복원 시 SHA-256 검증 및 실패 시 원자적 롤백을 수행합니다.", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         RestoreConflictStrategy.entries.forEach { st ->

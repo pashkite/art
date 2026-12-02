@@ -217,7 +217,7 @@ fun ReviewScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item {
-                        Text("오프라인 자가 점검 루브릭 (UI15)", style = MaterialTheme.typography.titleMedium)
+                        Text("자가 점검 (오프라인)", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "선택형 AI 첨삭 상태: ${if (settings.aiCritiqueEnabled) "활성 (일일 한도 ${settings.aiDailyLimit}회)" else "기본 꺼짐 (100% 오프라인 동작)"}",
                             style = MaterialTheme.typography.bodySmall,

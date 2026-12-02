@@ -349,7 +349,7 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Text("멀티 레퍼런스 보드 (오프라인 저장 · B11)", style = MaterialTheme.typography.titleMedium)
+                        Text("레퍼런스 보드 (기기에만 저장)", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(
                             value = noteInput,
