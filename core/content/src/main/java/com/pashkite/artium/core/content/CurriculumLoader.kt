@@ -72,6 +72,28 @@ data class ContentAssetManifestEntry(
     val modificationNote: String,
 )
 
+/**
+ * A verified external reference work for a lesson (tools/content_validator/fetch_references.py):
+ * collected only from official open-access APIs, licence recorded, URLs checked on [verifiedDate].
+ * Nothing of the work is bundled; the lesson links to the original page (needs internet).
+ */
+@Serializable
+data class LessonReference(
+    val id: String,
+    val lessonIds: List<String>,
+    val whyKo: String,
+    val verifiedDate: String,
+    val provider: String,
+    val title: String,
+    val author: String,
+    val date: String = "",
+    val medium: String = "",
+    val license: String,
+    val licenseUrl: String = "",
+    val sourceUrl: String,
+    val imageUrl: String = "",
+)
+
 data class BundledCurriculum(
     val lessons: List<Lesson>,
     val exercises: List<Exercise>,
@@ -79,6 +101,7 @@ data class BundledCurriculum(
     val demosByAssetId: Map<String, DemoStrokeSequence>,
     val diagramsByAssetId: Map<String, DiagramSpec>,
     val manifestEntries: List<ContentAssetManifestEntry>,
+    val referencesByLessonId: Map<String, List<LessonReference>> = emptyMap(),
 )
 
 /**
@@ -102,6 +125,10 @@ class CurriculumLoader @Inject constructor(
             val demos = ArtiumJson.decodeFromString<List<DemoStrokeSequence>>(readAsset("curriculum/demos.json"))
             val diagrams = ArtiumJson.decodeFromString<List<DiagramSpec>>(readAsset("curriculum/diagrams.json"))
             val manifest = ArtiumJson.decodeFromString<List<ContentAssetManifestEntry>>(readAsset("curriculum/assets_manifest.json"))
+            // Optional: lessons stay fully usable offline without any reference list.
+            val references = runCatching {
+                ArtiumJson.decodeFromString<List<LessonReference>>(readAsset("curriculum/references.json"))
+            }.getOrDefault(emptyList())
 
             return BundledCurriculum(
                 lessons = lessons,
@@ -110,6 +137,10 @@ class CurriculumLoader @Inject constructor(
                 demosByAssetId = demos.associateBy { it.assetId },
                 diagramsByAssetId = diagrams.associateBy { it.assetId },
                 manifestEntries = manifest,
+                referencesByLessonId = references
+                    .filter { it.sourceUrl.startsWith("https://") }
+                    .flatMap { ref -> ref.lessonIds.map { it to ref } }
+                    .groupBy({ it.first }, { it.second }),
             ).also { cached = it }
         }
     }

@@ -320,9 +320,33 @@ def main() -> None:
     if visited != 300:
         fail(f"Prerequisite DAG contains a cycle! Visited only {visited}/300 lessons")
 
+    # 7. Verified external references (optional file; every record must be complete and licensable)
+    refs_path = ROOT / "core/content/src/main/assets/curriculum/references.json"
+    refs = json.loads(refs_path.read_text(encoding="utf-8")) if refs_path.exists() else []
+    allowed = re.compile(r"^(CC0|Public domain|PD|CC BY(-SA)? \d|CC-BY(-SA)?-\d)", re.I)
+    seen = set()
+    for r in refs:
+        rid = r.get("id")
+        if not rid or rid in seen:
+            fail(f"Reference id missing or duplicated: {rid}")
+        seen.add(rid)
+        for key in ("title", "author", "provider", "license", "sourceUrl", "imageUrl", "whyKo", "verifiedDate"):
+            if not str(r.get(key, "")).strip():
+                fail(f"Reference {rid} has no {key}")
+        if not allowed.search(r["license"]):
+            fail(f"Reference {rid} has a licence the app cannot rely on: {r['license']}")
+        if not (r["sourceUrl"].startswith("https://") and r["imageUrl"].startswith("https://")):
+            fail(f"Reference {rid} must use https URLs")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["verifiedDate"]):
+            fail(f"Reference {rid} verifiedDate must be YYYY-MM-DD")
+        for lid in r.get("lessonIds", []) or [None]:
+            if lid not in EXPECTED_LESSON_IDS:
+                fail(f"Reference {rid} points at unknown lesson {lid}")
+
     print(
         f"[CONTENT VALIDATION PASSED] 300 lessons, 600 distinct exercises, {len(skills)} skills, "
-        f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG."
+        f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG, "
+        f"{len(refs)} verified external references."
     )
 
     if not args.structure_only:

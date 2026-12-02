@@ -239,6 +239,7 @@ private fun LessonDetailView(
     val exercises = remember(lesson.id) { viewModel.getExercisesForLesson(lesson.id) }
     val demo = remember(lesson.id) { viewModel.getDemoForLesson(lesson) }
     val diagrams = remember(lesson.id) { viewModel.getDiagramsForLesson(lesson) }
+    val references = remember(lesson.id) { viewModel.getReferencesForLesson(lesson.id) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -301,6 +302,37 @@ private fun LessonDetailView(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("복습 질문", style = MaterialTheme.typography.titleSmall)
                     Text(lesson.reviewPrompt, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        if (references.isNotEmpty()) {
+            item { LessonReferencesCard(references) }
+        }
+    }
+}
+
+/**
+ * Verified external reference works (official open-access sources, licence and check date shown).
+ * Works are not bundled: "원본 열기" opens the original page, so this part needs internet while the
+ * lesson itself stays offline.
+ */
+@Composable
+private fun LessonReferencesCard(references: List<com.pashkite.artium.core.content.LessonReference>) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Card(modifier = Modifier.fillMaxWidth().testTag("lesson_references")) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("참고 자료 (외부 원본)", style = MaterialTheme.typography.titleSmall)
+            Text("공식 공개 자료에서 라이선스를 확인한 작품입니다. 원본 열기는 인터넷이 필요합니다.", style = MaterialTheme.typography.labelSmall)
+            references.forEach { ref ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(ref.whyKo, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${ref.title} — ${ref.author}" + (if (ref.date.isNotBlank()) " (${ref.date})" else ""),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text("${ref.provider} · ${ref.license} · 확인일 ${ref.verifiedDate}", style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { runCatching { uriHandler.openUri(ref.sourceUrl) } }) { Text("원본 열기") }
                 }
             }
         }

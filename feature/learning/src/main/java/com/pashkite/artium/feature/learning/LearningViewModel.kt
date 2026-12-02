@@ -165,6 +165,10 @@ class LearningViewModel @Inject constructor(
         return (dueLessons + listOfNotNull(nextNew)).distinctBy { it.id }.ifEmpty { b.lessons.take(3) }
     }
 
+    /** Verified external reference works for a lesson (links to original pages; may be empty). */
+    fun getReferencesForLesson(lessonId: String): List<com.pashkite.artium.core.content.LessonReference> =
+        bundle?.referencesByLessonId?.get(lessonId).orEmpty()
+
     fun selectTrack(trackId: String) {
         _uiState.value = _uiState.value.copy(selectedTrackId = trackId, subScreen = LearningSubScreen.TRACK_MAP)
     }
