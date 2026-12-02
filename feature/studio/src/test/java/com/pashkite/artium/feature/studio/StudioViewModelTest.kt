@@ -118,9 +118,9 @@ class StudioViewModelTest {
         advanceUntilIdle()
         assertThat(fakeProjects.allProjects().any { it.name == "이름변경 완료" }).isTrue()
 
-        // Timelapse state transitions: IDLE -> RECORDING -> PAUSED -> RECORDING -> CANCELLED
-        assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.IDLE)
-        vm.startTimelapseRecording()
+        // T01: a free drawing project records by default -> PAUSED -> RECORDING -> CANCELLED
+        assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.RECORDING)
+        vm.startTimelapseRecording() // already recording: no change
         assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.RECORDING)
         vm.toggleTimelapsePause()
         assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.PAUSED)
@@ -371,6 +371,30 @@ class StudioViewModelTest {
             .associate { it.stroke.strokeId to it.sequenceId }
         assertThat(ids).containsAtLeast(bySeq["recorded_1"], bySeq["recorded_2"])
         assertThat(ids).doesNotContain(bySeq["while_paused"])
+    }
+
+    @Test
+    fun newFreeDrawing_recordsTimelapseByDefault_andKeepsEarlierEdits() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val vm = StudioViewModel(ctx, FakeProjectRepository(), FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.RECORDING) // fresh canvas
+
+        vm.createNewProjectEntry("자동 녹화", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.RECORDING)
+        vm.drawStroke("auto_1")
+        vm.drawStroke("auto_2")
+        val ids = vm.recordedSequenceIdsSnapshot()!!
+        val bySeq = vm.drawingController.getCommandHistory()
+            .filterIsInstance<DocumentCommand.AddStroke>()
+            .associate { it.stroke.strokeId to it.sequenceId }
+        assertThat(ids).containsAtLeast(bySeq["auto_1"], bySeq["auto_2"])
+
+        // Animation projects do not record by default.
+        vm.createNewProjectEntry("애니", ProjectType.ANIMATION, 64, 64)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.IDLE)
     }
 
     private class FakeSettingsRepository : SettingsRepository {

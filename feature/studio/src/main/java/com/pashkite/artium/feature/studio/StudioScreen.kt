@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +58,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -216,6 +219,17 @@ private fun DrawingWorkspaceContent(
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
+    val psdPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+            viewModel.importPsd(uri, name)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (!ui.focusMode) {
@@ -411,7 +425,10 @@ private fun DrawingWorkspaceContent(
                         .width(300.dp),
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier
+                            .heightIn(max = 640.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("작품 저장 및 내보내기", style = MaterialTheme.typography.titleMedium)
@@ -487,6 +504,48 @@ private fun DrawingWorkspaceContent(
                                 }
                             }
                         }
+                        HorizontalDivider()
+                        Text("다른 앱과 주고받기 (PSD)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "레이어가 나뉜 PSD로 저장합니다. 클립 스튜디오, 포토샵, 이비스페인트, 인피니트 페인터에서 레이어 그대로 열 수 있습니다. " +
+                                "저장 위치: 내 파일 > 다운로드 > Artium",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        val psdNotes = remember(canvasState.layers) { viewModel.psdExportNotes().notesKo }
+                        psdNotes.forEach { note ->
+                            Text("· $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            onClick = viewModel::exportPsdToDownloads,
+                            enabled = !ui.psdBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (ui.psdBusy) "PSD 처리 중..." else "PSD로 내보내기 (레이어 유지)")
+                        }
+                        ui.lastExportedPsd?.let { psd ->
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            GalleryMediaStoreExporter.createShareIntent(psd.uri, "image/vnd.adobe.photoshop", "PSD 보내기"),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("다른 앱으로 PSD 보내기")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { psdPicker.launch(arrayOf("image/vnd.adobe.photoshop", "image/x-photoshop", "application/octet-stream", "*/*")) },
+                            enabled = !ui.psdBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("PSD 불러오기 (새 작품으로)")
+                        }
+                        HorizontalDivider()
                         OutlinedButton(
                             onClick = {
                                 viewModel.toggleFilePanel()

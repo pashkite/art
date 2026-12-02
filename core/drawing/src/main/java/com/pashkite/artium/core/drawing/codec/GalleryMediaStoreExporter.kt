@@ -92,6 +92,51 @@ object GalleryMediaStoreExporter {
         }
     }
 
+    /**
+     * Writes a file into Download/Artium (MediaStore.Downloads, Android 10+, no permission). Used for
+     * PSD, which other apps (CLIP STUDIO PAINT, Photoshop, ibisPaint, Infinite Painter) open from there.
+     * Written to a temporary file first, so a failed export never leaves a broken entry.
+     */
+    fun exportToDownloads(
+        context: Context,
+        projectName: String,
+        extension: String,
+        mimeType: String,
+        writer: (java.io.OutputStream) -> Unit,
+    ): Result<GalleryExportResult> = runCatching {
+        val resolver = context.contentResolver
+        val safeName = sanitizeFileName(projectName, "Artium_Artwork")
+        val displayName = "${safeName}_${timestampSuffix()}.$extension"
+        val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/Artium"
+        val tmp = File.createTempFile("artium_export_", ".$extension", context.cacheDir)
+        try {
+            java.io.BufferedOutputStream(java.io.FileOutputStream(tmp)).use { writer(it) }
+            require(tmp.length() > 0L) { "내보낼 파일이 비어 있습니다." }
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("다운로드 폴더 항목을 만들 수 없습니다.")
+            try {
+                var written = 0L
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(tmp).use { written = it.copyTo(out, 64 * 1024) }
+                } ?: error("다운로드 폴더 출력 스트림을 열 수 없습니다.")
+                require(written == tmp.length()) { "파일이 끝까지 저장되지 않았습니다." }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                GalleryExportResult(uri = uri, displayName = displayName, relativePath = relativePath, bytesWritten = written)
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
     fun exportMp4ToGallery(
         context: Context,
         sourceMp4File: File,

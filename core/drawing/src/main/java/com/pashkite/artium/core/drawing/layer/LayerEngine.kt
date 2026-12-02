@@ -211,7 +211,7 @@ object LayerCompositor {
         }
     }
 
-    private fun applyMask(source: Bitmap, mask: Bitmap): Bitmap {
+    internal fun applyMask(source: Bitmap, mask: Bitmap): Bitmap {
         val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         canvas.drawBitmap(source, 0f, 0f, null)
