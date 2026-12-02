@@ -70,14 +70,14 @@ def ground(y, x0=120, x1=960):
 # --------------------------------------------------------------------------------------------- poses
 # Spine/neck angles: 180 = upright; below 180 leans toward +x (screen right), above 180 toward -x.
 # A figure facing +x (facing=1) leans forward with angles < 180; facing -x, with angles > 180.
-CONTRA = F.Pose((540, 540), 104, pelvis_tilt=8, spine=(186, 176, 174), shoulder_tilt=-7, neck=176,
-                l_arm=(8, 5), r_arm=(-14, -28), l_leg=(-6, 2, 95), r_leg=(12, -2, -80))
-CONTRA_R = F.Pose((540, 540), 104, pelvis_tilt=-9, spine=(174, 184, 186), shoulder_tilt=8, neck=184,
-                  l_arm=(30, 60), r_arm=(-8, -4), l_leg=(-12, 4, 80), r_leg=(5, -2, -95))
+CONTRA = F.Pose((540, 540), 104, pelvis_tilt=-8, spine=(186, 176, 174), shoulder_tilt=7, neck=176,
+                l_arm=(8, 5), r_arm=(-14, -28), l_leg=(-10, -6, 95), r_leg=(10, -26, -90))  # relaxed free knee keeps the foot on the floor
+CONTRA_R = F.Pose((540, 540), 104, pelvis_tilt=9, spine=(174, 184, 186), shoulder_tilt=-8, neck=184,
+                  l_arm=(30, 60), r_arm=(-8, -4), l_leg=(-12, 4, 80), r_leg=(10, 6, -95))
 REACH = F.Pose((560, 620), 92, pelvis_tilt=-5, spine=(190, 200, 205), shoulder_tilt=12, neck=200,
                l_arm=(150, 160), r_arm=(-30, -10), l_leg=(10, 0, 90), r_leg=(-20, -10, -90))
-HIPS = F.Pose((540, 540), 104, pelvis_tilt=-7, spine=(176, 182, 184), shoulder_tilt=6, neck=183,
-              l_arm=(45, -55), r_arm=(-45, 55), l_leg=(-14, 3, 85), r_leg=(4, 0, -95))
+HIPS = F.Pose((540, 540), 104, pelvis_tilt=7, spine=(176, 182, 184), shoulder_tilt=-6, neck=183,
+              l_arm=(45, -55), r_arm=(-45, 55), l_leg=(-14, 3, 85), r_leg=(9, 5, -95))
 SIDE_STAND = F.Pose((540, 540), 104, spine=(172, 190, 186), neck=178, l_arm=(4, 18), r_arm=(-4, 10), l_leg=(2, -2, 90), r_leg=(-2, -2, 90),
                      view="side", facing=1)
 SIDE_BEND = F.Pose((420, 600), 96, spine=(152, 136, 128), neck=142, l_arm=(40, 30), r_arm=(30, 20), l_leg=(-4, -6, 90), r_leg=(4, -4, 90),
@@ -92,8 +92,18 @@ RUN_L = F.Pose((560, 470), 98, spine=(200, 198, 192), neck=195, l_arm=(50, -30),
                view="side", facing=-1)
 SIT = F.Pose((470, 600), 104, spine=(178, 180, 184), neck=184, l_arm=(20, 80), r_arm=(10, 70), l_leg=(90, 0, 90), r_leg=(85, -5, 90),
              view="side", facing=1)
-SIT_GROUND = F.Pose((420, 780), 96, spine=(166, 160, 168), neck=168, l_arm=(70, 100), r_arm=(60, 95), l_leg=(130, 8, 90), r_leg=(125, 5, 90),
-                    view="side", facing=1)
+def _seated_on_floor(origin, H, thighs, **kw):
+    """Floor-seated pose whose feet rest exactly on the floor through the bottom of the pelvis."""
+    floor = origin[1] + 0.45 * H
+    legs = []
+    for th in thighs:
+        knee_y = origin[1] + math.cos(math.radians(th)) * F.L["thigh"] * H
+        c = (floor - knee_y) / (F.L["shin"] * H)
+        legs.append((th, math.degrees(math.acos(max(-1.0, min(1.0, c)))), 90))  # shin down and slightly forward
+    return F.Pose(origin, H, l_leg=legs[0], r_leg=legs[1], view="side", facing=1, **kw), floor
+
+
+SIT_GROUND, SIT_FLOOR = _seated_on_floor((420, 780), 96, (112, 106), spine=(166, 160, 168), neck=168, l_arm=(70, 100), r_arm=(60, 95))
 FLAMINGO = F.Pose((540, 520), 100, spine=(182, 178, 178), neck=180, l_arm=(30, 50), r_arm=(-20, -30), l_leg=(0, -2, 90), r_leg=(70, -50, 60),
                   view="side", facing=1)
 PULL_A = F.Pose((330, 560), 88, spine=(200, 202, 196), neck=192, l_arm=(70, 80), r_arm=(65, 78), l_leg=(28, 15, 90), r_leg=(40, 25, 90),
@@ -225,7 +235,7 @@ LESSONS["H01-03"] = {
         ("3단계: 골반 상자를 같은 기울기로 그리고 고관절에서 넓적다리를 잇습니다.", dp(_no_pelvis(CONTRA), GUIDE, 2) + dp(_pelvis_target(CONTRA), GOOD, 3) + check_at(800, 300)),
     ],
     "mistake": ("흔한 실수: 골반선을 반대로(힘을 뺀 다리 쪽을 높게) 기울여 체중이 엉뚱한 다리에 실린 것처럼 보이는 예",
-                dp(_no_pelvis(CONTRA), GUIDE, 2) + dp([[F.rot(CONTRA.j["l_hip"], CONTRA.j["pelvis"], -16), F.rot(CONTRA.j["r_hip"], CONTRA.j["pelvis"], -16)]], WRONG, 4) + cross_at(800, 300)),
+                dp(_no_pelvis(CONTRA), GUIDE, 2) + dp([[(CONTRA.j["l_hip"][0], CONTRA.j["r_hip"][1]), (CONTRA.j["r_hip"][0], CONTRA.j["l_hip"][1])]], WRONG, 4) + cross_at(800, 300)),
     "G": {
         "policy": "OBJECTIVE", "guide": "KEY_POINTS",
         "instructions": "골반이 빠진 회색 마네킹에 골반을 그리세요: 양쪽 고관절(표시된 점)을 잇는 골반선, 그 기울기를 따른 골반 상자, 고관절에서 무릎까지의 넓적다리 두 개입니다. 체중은 화면 오른쪽 다리에 실렸습니다. " + LINE_NOTE,
@@ -334,7 +344,7 @@ LESSONS["H01-05"] = {
          dp(_legs_hips(CONTRA), GUIDE, 2) + dp([[CONTRA.j["l_shoulder"], CONTRA.j["r_shoulder"]]] + _sides(CONTRA), GOOD, 4) + check_at(800, 300)),
     ],
     "mistake": ("흔한 실수: 어깨를 골반과 같은 방향으로 기울여 몸 전체가 한쪽으로 쓰러지는 것처럼 보이는 예",
-                dp(_legs_hips(CONTRA), GUIDE, 2) + dp([[F.rot(CONTRA.j["l_shoulder"], CONTRA.j["neck"], 15), F.rot(CONTRA.j["r_shoulder"], CONTRA.j["neck"], 15)]], WRONG, 4) + cross_at(800, 300)),
+                dp(_legs_hips(CONTRA), GUIDE, 2) + dp([[(CONTRA.j["l_shoulder"][0], CONTRA.j["r_shoulder"][1]), (CONTRA.j["r_shoulder"][0], CONTRA.j["l_shoulder"][1])]], WRONG, 4) + cross_at(800, 300)),
     "G": {
         "policy": "OBJECTIVE", "guide": "KEY_POINTS",
         "instructions": "회색 골반선과 다리, 머리가 주어졌습니다. 골반과 반대로 기운 어깨선을 긋고, 같은 쪽 어깨 끝과 고관절을 잇는 몸통 옆선 두 개를 그리세요. 표시된 점은 양 어깨 끝입니다. " + LINE_NOTE,
@@ -454,12 +464,24 @@ def _pose_lesson(lid, g_pose, i_pose, g_extra, i_extra, meta, g_support="l", i_s
             (meta["steps"][1], dp(g_extra, INK, 2) + dp([F.bezier(g_gest)], GUIDE, 2) + dp(g_pose.masses(), GOOD, 3)),
             (meta["steps"][2], dp(g_extra, INK, 2) + dp(g_pose.mannequin(), GOOD, 3) + check_at(860, 200)),
         ],
-        "mistake": (meta["mistake"][0], dp(g_extra, INK, 2) + dp(meta["mistake"][1].mannequin(), WRONG, 3) + cross_at(860, 200)),
+        "mistake": (meta["mistake"][0], dp(g_extra, INK, 2)
+                    + dp(meta["mistake"][1].mannequin() if hasattr(meta["mistake"][1], "mannequin") else meta["mistake"][1], WRONG, 3) + cross_at(860, 200)),
         "G": {"policy": "OBJECTIVE", "guide": "KEY_POINTS", "instructions": meta["G"] + " " + LINE_NOTE,
               "spec": _spec(g_pose.mannequin(), g_ref, tol=24.0)},
         "I": {"policy": "OBJECTIVE", "instructions": meta["I"] + " " + LINE_NOTE, "spec": _spec(i_pose.mannequin(), i_ref, tol=26.0)},
         "demo": ["마네킹 {n}"],
     }
+
+
+def _distorted(p, legs=1.0, arms=1.0):
+    """Mannequin drawn with wrong limb lengths (for mistake diagrams): legs and arms scaled from hip/shoulder."""
+    j = p.j
+    out = p.masses() + [[j["neck"], j["chin"]], [j["l_shoulder"], j["r_shoulder"]], [j["l_hip"], j["r_hip"]]]
+    for side in "lr":
+        for root, chain, k in ((f"{side}_shoulder", ["elbow", "wrist", "hand"], arms), (f"{side}_hip", ["knee", "ankle", "toe"], legs)):
+            o = j[root]
+            out.append([o] + [(o[0] + (j[f"{side}_{n}"][0] - o[0]) * k, o[1] + (j[f"{side}_{n}"][1] - o[1]) * k) for n in chain])
+    return out
 
 
 _chair09 = [[(330, 620), (610, 620)], [(340, 620), (340, 900)], [(600, 620), (600, 900)], [(340, 620), (340, 380)]]
@@ -485,12 +507,12 @@ _pose_lesson("H01-08", CONTRA, HIPS, ground(CONTRA.j["l_ankle"][1] + 8), ground(
     },
     "steps": ["1단계: 동세선과 관절 점의 위치를 확인합니다.", "2단계: 머리·흉곽·골반 덩어리를 올립니다.", "3단계: 관절 점을 이어 팔다리와 손발을 그려 마네킹을 완성합니다."],
     "mistake": ("흔한 실수: 관절 점을 무시하고 다리를 몸통보다 짧게, 팔을 너무 길게 그려 비례가 무너진 마네킹",
-                F.Pose((540, 600), 104, pelvis_tilt=0, spine=(180, 180, 180), l_arm=(15, 15), r_arm=(-15, -15), l_leg=(-3, 0, 90), r_leg=(3, 0, -90))),
+                _distorted(F.Pose((540, 600), 104, pelvis_tilt=0, spine=(180, 180, 180), l_arm=(15, 15), r_arm=(-15, -15), l_leg=(-3, 0, 90), r_leg=(3, 0, -90)), legs=0.6, arms=1.35)),
     "G": "회색 동세선과 관절 십자 표시를 따라 서 있는 자세의 마네킹을 그리세요: 머리·흉곽·골반 덩어리, 어깨선·골반선, 목, 팔(어깨-팔꿈치-손목-손), 다리(고관절-무릎-발목-발끝).",
     "I": "가이드 없이, 허리에 손을 얹고 선 자세의 마네킹을 같은 방법으로 그리세요. 회색 동세선과 관절 십자 표시가 기준입니다.",
 }, i_support="r")
 
-_pose_lesson("H01-09", SIT, SIT_GROUND, _chair09, ground(SIT_GROUND.j["pelvis"][1] + 0.45 * SIT_GROUND.H + 4), {
+_pose_lesson("H01-09", SIT, SIT_GROUND, _chair09, ground(SIT_FLOOR), {
     "text": {
         "summary": "앉으면 체중이 엉덩이와 의자(또는 바닥)로 옮겨 가고, 넓적다리가 수평에 가까워집니다. 지지면이 바뀐 자세의 마네킹을 세웁니다.",
         "skill": "체중이 엉덩이로 옮겨 간 앉은 자세의 마네킹을 지지면에 맞게 세우는 능력",
@@ -635,6 +657,9 @@ LESSONS["H01-12"] = {
 }
 
 # ============================================================================================= H01-13 단축 자세
+_LYING_ANCHORS = [(0, 0.24, 2.4), (0, 0.2, 1.05), (-0.216, 0.16, 0.1), (0.216, 0.16, 0.1), (-0.234, 0.12, -0.6), (0.234, 0.12, -0.6)]
+
+
 def _lying(cam):
     head = s3.sphere(0.24).moved(0, 0.24, 2.4)
     chest = s3.box(0.75, 0.42, 0.8).moved(0, 0.25, 1.7)
@@ -645,8 +670,12 @@ def _lying(cam):
     return s3.scene_lines(solids, cam)
 
 
-_fs_g = _lying(PCam(eye=(0.0, 1.1, -1.6), pitch=-24, focal=820, cx=540, cy=360))
-_fs_i = _lying(PCam(eye=(0.2, 1.9, 3.6), yaw=180, pitch=-42, focal=700, cx=540, cy=330))
+_cam13g = PCam(eye=(0.0, 1.1, -1.6), pitch=-24, focal=820, cx=540, cy=360)
+_cam13i = PCam(eye=(0.2, 1.9, 3.6), yaw=180, pitch=-42, focal=700, cx=540, cy=330)
+_fs_g, _fs_i = _lying(_cam13g), _lying(_cam13i)
+# Placement anchors: head centre, pelvis centre, both knees, both feet (fix camera, scale and position).
+_anc13g = [_cam13g.project(p) for p in _LYING_ANCHORS]
+_anc13i = [_cam13i.project(p) for p in _LYING_ANCHORS]
 _side13 = _lying(PCam(eye=(3.2, 0.6, 1.0), yaw=-90, pitch=-8, focal=520, cx=540, cy=560))
 LESSONS["H01-13"] = {
     "summary": "누운 인물을 발끝 쪽에서 보면 다리는 짧고 크게, 머리는 작고 멀리 보입니다. 덩어리를 겹쳐 앞이 뒤를 가리게 그려 단축을 표현합니다.",
@@ -674,12 +703,12 @@ LESSONS["H01-13"] = {
     "G": {
         "policy": "OBJECTIVE", "guide": "KEY_POINTS",
         "instructions": "발끝 쪽에서 내려다본 누운 마네킹(원기둥 다리, 상자 골반·흉곽, 구 머리)의 보이는 윤곽을 그리세요. 가까운 다리는 크고, 뒤의 덩어리는 가려진 부분을 그리지 않습니다. " + LINE_NOTE,
-        "spec": _spec(_fs_g, [], tol=26.0),
+        "spec": _spec(_fs_g, [], tol=26.0, key_points=_anc13g),
     },
     "I": {
         "policy": "OBJECTIVE",
-        "instructions": "가이드 없이, 같은 누운 마네킹을 이번에는 머리 쪽에서 내려다본 모습으로 그리세요. 머리가 가장 크고 가까우며, 다리는 멀어져 작아집니다. " + LINE_NOTE,
-        "spec": _spec(_fs_i, [], tol=28.0),
+        "instructions": "가이드 없이, 같은 누운 마네킹을 이번에는 머리 쪽에서 내려다본 모습으로 그리세요. 회색 십자는 머리 중심, 골반 중심, 두 무릎, 두 발끝의 위치입니다(위치와 크기의 기준). 머리가 가장 크고 가까우며, 다리는 멀어져 작아집니다. " + LINE_NOTE,
+        "spec": _spec(_fs_i, crosses(_anc13i, 12), tol=28.0),
     },
     "demo": ["윤곽 {n}"],
 }
@@ -771,3 +800,16 @@ LESSONS["H01-15"] = {
     },
     "demo": ["{n}"],
 }
+
+
+# ---------------------------------------------------------------------------------------------- self-checks
+# Lesson content must demonstrate its own principle (review findings on PR #9):
+for _pose, _support in ((CONTRA, "l"), (CONTRA_R, "r"), (HIPS, "r")):
+    _free = "r" if _support == "l" else "l"
+    assert _pose.j[f"{_support}_hip"][1] < _pose.j[f"{_free}_hip"][1], "the supporting hip must be the higher one"
+    assert _pose.j[f"{_support}_shoulder"][1] > _pose.j[f"{_free}_shoulder"][1], "shoulders tilt opposite to the pelvis"
+for _pose, _support, _gy in ((CONTRA, "l", _gy07), (FLAMINGO, "l", _gy07i)):
+    _line, _base = _plumb(_pose, _support, _gy)
+    assert _base[0][0] <= _line[0][0] <= _base[1][0], "the plumb line must fall inside the support base"
+for _pose, _floor_y in ((SIT_GROUND, SIT_FLOOR), (CONTRA, _gy07), (FLAMINGO, _gy07i)):
+    assert all(y <= _floor_y + 1.0 for pl in _pose.mannequin() for _, y in pl), "no part of a figure may go below its floor"
