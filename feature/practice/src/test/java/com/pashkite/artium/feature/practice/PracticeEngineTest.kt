@@ -77,4 +77,14 @@ class PracticeEngineTest {
         assertThat(rendered.width).isEqualTo(128)
         assertThat(rendered.height).isEqualTo(128)
     }
+
+    @org.junit.Test
+    fun croquisPresets_buildTheAdvertisedSessionLength() {
+        for (p in CroquisPreset.entries) {
+            val steps = OfflineCroquisPool.buildSession(p)
+            assertThat(steps.map { it.durationSeconds }).isEqualTo(p.durations)
+            assertThat(steps.sumOf { it.durationSeconds }).isEqualTo(p.totalSeconds)
+        }
+        assertThat(CroquisPreset.STAGED_15.totalSeconds).isEqualTo(900)
+    }
 }

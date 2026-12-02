@@ -35,6 +35,9 @@ data class PracticeUiState(
     val clothedOnlyFilter: Boolean = true,
     val selectedCroquisCategory: CroquisCategory? = null,
     val croquisSteps: List<CroquisStageStep> = OfflineCroquisPool.build15MinuteStagedClass(),
+    val croquisPreset: CroquisPreset = CroquisPreset.STAGED_15,
+    /** A few of the bundled croquis images, shown before a session starts (follows the nude setting). */
+    val croquisPreview: List<com.pashkite.artium.core.content.ReferenceImage> = emptyList(),
     val currentCroquisIndex: Int = 0,
     val croquisRemainingSeconds: Int = 30,
     val croquisPaused: Boolean = true,
@@ -68,6 +71,7 @@ class PracticeViewModel @Inject constructor(
             val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
             val originals = images.forUse("copy", nude)
             _uiState.value = _uiState.value.copy(
+                croquisPreview = images.forUse("croquis", nude).take(12),
                 copyOriginals = originals,
                 copyOriginalId = originals.firstOrNull()?.id,
                 copyStartedAtMs = System.currentTimeMillis(),
@@ -113,8 +117,14 @@ class PracticeViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(activeTab = tab)
     }
 
-    fun start15MinCroquisClass() {
-        val steps = OfflineCroquisPool.build15MinuteStagedClass(clothedOnly = _uiState.value.clothedOnlyFilter)
+    fun start15MinCroquisClass() = startCroquis(CroquisPreset.STAGED_15)
+
+    fun selectCroquisPreset(preset: CroquisPreset) {
+        if (!_uiState.value.croquisRunning) _uiState.value = _uiState.value.copy(croquisPreset = preset)
+    }
+
+    fun startCroquis(preset: CroquisPreset = _uiState.value.croquisPreset) {
+        val steps = OfflineCroquisPool.buildSession(preset, clothedOnly = _uiState.value.clothedOnlyFilter)
         timer = MonotonicCroquisTimer(steps)
         viewModelScope.launch {
             val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
@@ -124,6 +134,7 @@ class PracticeViewModel @Inject constructor(
             timer.startOrResume()
             _uiState.value = _uiState.value.copy(
                 croquisSteps = steps,
+                croquisPreset = preset,
                 croquisImages = chosen,
                 currentCroquisIndex = 0,
                 croquisRemainingSeconds = timer.remainingSeconds(),
@@ -148,7 +159,7 @@ class PracticeViewModel @Inject constructor(
                     id = sid,
                     type = SessionType.CROQUIS_CLASS,
                     status = SessionStatus.IN_PROGRESS,
-                    title = "15분 단계 크로키 수업",
+                    title = "크로키 · ${preset.labelKo}",
                     startedAtMs = now,
                     updatedAtMs = now,
                 ),

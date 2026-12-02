@@ -24,6 +24,18 @@ data class OfflineCroquisPose(
     val supportFoot: String, // "LEFT", "RIGHT", "BOTH"
 )
 
+/** Croquis session lengths offered on the croquis screen. */
+enum class CroquisPreset(val labelKo: String, val durations: List<Int>) {
+    STAGED_15("15분 단계 수업", List(6) { 30 } + List(4) { 60 } + List(4) { 120 }),
+    QUICK_30S("30초 × 10", List(10) { 30 }),
+    ONE_MIN("1분 × 10", List(10) { 60 }),
+    TWO_MIN("2분 × 5", List(5) { 120 }),
+    FIVE_MIN("5분 × 3", List(3) { 300 }),
+    ;
+
+    val totalSeconds: Int get() = durations.sum()
+}
+
 data class CroquisStageStep(
     val index: Int,
     val durationSeconds: Int,
@@ -74,6 +86,11 @@ object OfflineCroquisPool {
     /**
      * Builds the exact 15-minute Staged Croquis Class (30s×6 + 60s×4 + 120s×4 = 900s, B10).
      */
+    fun buildSession(preset: CroquisPreset, clothedOnly: Boolean = true): List<CroquisStageStep> {
+        val pool = filterSafePool(clothedOnly = clothedOnly)
+        return preset.durations.mapIndexed { i, sec -> CroquisStageStep(index = i, durationSeconds = sec, pose = pool[i % pool.size]) }
+    }
+
     fun build15MinuteStagedClass(clothedOnly: Boolean = true): List<CroquisStageStep> {
         val pool = filterSafePool(clothedOnly = clothedOnly)
         val durations = listOf(

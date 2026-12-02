@@ -188,35 +188,78 @@ private fun CroquisTabContent(ui: PracticeUiState, viewModel: PracticeViewModel)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!ui.croquisRunning) {
-                Button(onClick = viewModel::start15MinCroquisClass) { Text(if (ui.croquisFinished) "다시 시작" else "15분 단계 수업 시작") }
+        if (!ui.croquisRunning) {
+            Text("크로키", style = MaterialTheme.typography.titleLarge)
+            Text("시간 안에 포즈의 흐름과 비율만 빠르게 잡는 연습입니다. 자료는 앱에 들어 있는 인체 습작·조각·해부도에서 매번 다르게 고릅니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CroquisPreset.entries.toList()) { p ->
+                    FilterChip(
+                        selected = ui.croquisPreset == p,
+                        onClick = { viewModel.selectCroquisPreset(p) },
+                        label = { Text("${p.labelKo} · ${p.totalSeconds / 60}분") },
+                    )
+                }
+            }
+            Button(onClick = { viewModel.startCroquis() }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (ui.croquisFinished) "다시 시작 (${ui.croquisPreset.labelKo})" else "시작 (${ui.croquisPreset.labelKo})")
+            }
+            if (ui.croquisFinished) {
+                Text("수고했어요. 방금 그린 그림은 아래에서 원본과 비교해 볼 수 있습니다.", style = MaterialTheme.typography.bodyMedium)
             } else {
+                val preview = ui.croquisPreview
+                Text("이런 자료가 나옵니다", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(preview, key = { it.id }) { img ->
+                        val thumb = remember(img.id) { viewModel.images.bitmap(img, 240) }
+                        Box(Modifier.size(width = 84.dp, height = 112.dp).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
+                            thumb?.let { Image(it.asImageBitmap(), contentDescription = img.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                        }
+                    }
+                }
+            }
+        } else if (step != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${ui.currentCroquisIndex + 1} / ${ui.croquisSteps.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = viewModel::toggleCroquisPause) { Text(if (ui.croquisPaused) "재개" else "일시정지") }
-                OutlinedButton(onClick = viewModel::nextCroquisPose) { Text("다음 포즈") }
+                OutlinedButton(onClick = viewModel::nextCroquisPose) { Text("다음") }
                 OutlinedButton(onClick = viewModel::stopCroquis) { Text("끝내기") }
             }
-            if (step != null && ui.croquisRunning) {
-                Text(
-                    "${ui.currentCroquisIndex + 1} / ${ui.croquisSteps.size} · ${step.durationSeconds}초 포즈 · 남은 ${ui.croquisRemainingSeconds}초",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-        }
-        if (!ui.croquisRunning && !ui.croquisFinished) {
-            Text("30초×6 → 60초×4 → 120초×4. 일시정지해도 자료는 가리지 않습니다. 자료는 앱에 들어 있는 인체 습작·조각·해부도에서 무작위로 고릅니다.", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { 1f - ui.croquisRemainingSeconds / step.durationSeconds.toFloat().coerceAtLeast(1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         if (ui.croquisRunning || ui.croquisFinished) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val wide = maxWidth > maxHeight
+                val ref: @Composable (Modifier) -> Unit = { m ->
+                    Box(m) {
+                        ReferenceImageView(image, viewModel, Modifier.fillMaxSize())
+                        if (ui.croquisRunning) {
+                            Surface(
+                                color = androidx.compose.ui.graphics.Color(0xCC1E1F22),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            ) {
+                                val r = ui.croquisRemainingSeconds
+                                Text(
+                                    (if (ui.croquisPaused) "일시정지 " else "") + "%d:%02d".format(r / 60, r % 60),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = androidx.compose.ui.graphics.Color.White,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
                 if (wide) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReferenceImageView(image, viewModel, Modifier.weight(1f).fillMaxSize())
+                        ref(Modifier.weight(1f).fillMaxSize())
                         SketchPad(Modifier.weight(1f).fillMaxSize(), clearKey = ui.currentCroquisIndex)
                     }
                 } else {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReferenceImageView(image, viewModel, Modifier.fillMaxWidth().weight(1f))
+                        ref(Modifier.fillMaxWidth().weight(1f))
                         SketchPad(Modifier.fillMaxWidth().weight(1f), clearKey = ui.currentCroquisIndex)
                     }
                 }
