@@ -498,6 +498,8 @@ _g09 = [
     K.region("tree", "나무 줄기", K.rect_poly(250, 540, 330, 900), "#1A1A1A", lightness=K.rng(0.0, 0.25)),
     K.region("ground", "땅", K.rect_poly(360, 760, 990, 900), "#1A1A1A", lightness=K.rng(0.0, 0.25)),
     K.region("path", "길", K.rect_poly(360, 560, 990, 740), "#FFFFFF", lightness=K.rng(0.85, 1.0)),
+    # The focal contrast: the moon must stay white inside the black sky (scored, not just a hole).
+    K.region("moon", "달(초점)", _moon09, "#FFFFFF", lightness=K.rng(0.85, 1.0)),
 ]
 _pal09 = ["#FFFFFF", "#1A1A1A", K.at_light(0, 0, 0.6), K.at_light(0, 0, 0.4)]
 _i09 = [
@@ -534,8 +536,8 @@ LESSONS["F07-09"] = {
                 K.layout(_g09, {"sky_l": K.at_light(0, 0, 0.6), "moon_bg": K.at_light(0, 0, 0.4), "tree": "#1A1A1A", "ground": K.at_light(0, 0, 0.6), "path": K.at_light(0, 0, 0.4)}) + cross_at(540, 330)),
     "G": {
         "policy": "OBJECTIVE", "guide": "KEY_POINTS",
-        "instructions": "검정과 흰색 두 가지로 명암 구도를 칠하세요: 달 주변 하늘(오른쪽 위), 나무 줄기, 땅은 검정, 왼쪽 하늘과 길은 흰색입니다. 회색은 쓰지 않습니다. " + COLOR_NOTE,
-        "spec": K.cspec(_g09, palette=_pal09, brush=40),
+        "instructions": "검정과 흰색 두 가지로 명암 구도를 칠하세요: 달 주변 하늘(오른쪽 위), 나무 줄기, 땅은 검정, 왼쪽 하늘과 길, 그리고 초점인 달은 흰색입니다. 회색은 쓰지 않습니다. " + COLOR_NOTE,
+        "spec": K.cspec(_g09, palette=_pal09, brush=36, relations=[K.rel("LIGHTER", "moon", "moon_bg", 0.6)]),
     },
     "I": {
         "policy": "OBJECTIVE",
@@ -603,12 +605,12 @@ LESSONS["F07-10"] = {
 _tf11 = [(60, 240, 360, 440), (390, 240, 690, 440), (720, 240, 1020, 440)]
 _g11 = [[(x1, y1 + (y2 - y1) * f), (x2, y1 + (y2 - y1) * f)] for (x1, y1, x2, y2), f in zip(_tf11, (2 / 3, 1 / 2, 1 / 3))]
 _g11 += [[(_tf11[0][0] + 200, _tf11[0][1] + 133.3), (_tf11[0][0] + 200, _tf11[0][1] + 60)],
-         [(_tf11[2][0] + 100, _tf11[2][1] + 66.7), (_tf11[2][0] + 100, _tf11[2][1] + 160)]]
+         [(_tf11[2][0] + 100, _tf11[2][1] + 66.7), (_tf11[2][0] + 100, _tf11[2][1] + 12)]]
 _tf11i = [(90, 180, 510, 416), (570, 180, 990, 416), (90, 560, 510, 796), (570, 560, 990, 796)]
 _i11 = [[(_tf11i[0][0] + 140, _tf11i[0][1] + 30), (_tf11i[0][0] + 140, _tf11i[0][3] - 30)],
         [(_tf11i[1][0] + 210, _tf11i[1][1] + 30), (_tf11i[1][0] + 210, _tf11i[1][3] - 30)],
         [(_tf11i[2][0] + 30, _tf11i[2][3] - 30), (_tf11i[2][2] - 30, _tf11i[2][1] + 30)],
-        [(_tf11i[3][0], _tf11i[3][1] + 157.3), (_tf11i[3][2], _tf11i[3][1] + 157.3)]]
+        [(_tf11i[3][0], _tf11i[3][1] + 78.7), (_tf11i[3][2], _tf11i[3][1] + 78.7)]]  # upper third of a 236-high frame
 
 LESSONS["F07-11"] = {
     "summary": "본 그림 전에 작은 썸네일 여러 장으로 구도를 비교하면 가장 좋은 배치를 빠르게 찾을 수 있습니다. 같은 장면을 수평선 높이와 주인공 위치만 바꿔 여러 번 시도합니다.",
@@ -682,11 +684,22 @@ def _scene12(cam):
         hy = f(0, cam.horizon_y())[1]
         if 60 <= hy <= 1020:
             hz = [(80, hy), (1000, hy)]
+    # Placement anchors: each building's ground corner nearest the camera, plus the top of the tallest
+    # building's nearest edge (fixes position and scale for an unguided drawing).
+    anchors = []
+    for b in _bld12:
+        near = max((v for v in b.verts if v[1] < 1e-6), key=cam.nearness)
+        anchors.append(f(*cam.project(near)))
+    tall = _bld12[1]
+    near_top = max((v for v in tall.verts if v[1] > 3.5), key=cam.nearness)
+    anchors.append(f(*cam.project(near_top)))
+    _scene12.anchors = anchors
     return lines, hz
 
 
 _low12, _low_hz = _scene12(PCam(eye=(0.0, 0.35, -4.2), pitch=12, focal=520, cx=540, cy=760))
 _high12, _high_hz = _scene12(PCam(eye=(0.0, 7.5, -4.5), pitch=-48, focal=520, cx=540, cy=420))
+_high_anchors = _scene12.anchors
 
 LESSONS["F07-12"] = {
     "summary": "같은 장면도 카메라(눈) 높이에 따라 전혀 다른 감정을 줍니다. 낮은 카메라는 대상을 웅장하게, 높은 카메라는 작고 전체가 보이게 만듭니다. 눈높이선 위치로 두 시점을 구분해 그립니다.",
@@ -718,8 +731,8 @@ LESSONS["F07-12"] = {
     },
     "I": {
         "policy": "OBJECTIVE",
-        "instructions": "가이드 없이, 하이앵글: 높은 곳에서 내려다본 같은 건물 세 채의 보이는 모서리를 그리세요. 윗면이 모두 보이고 세로 모서리는 아래로 갈수록 모입니다. " + LINE_NOTE,
-        "spec": _spec(_high12, [], tol=28.0),
+        "instructions": "가이드 없이, 하이앵글: 높은 곳에서 내려다본 같은 건물 세 채의 보이는 모서리를 그리세요. 회색 십자 셋은 각 건물이 땅에 닿는 가장 가까운 모서리, 위쪽 십자는 가장 높은 건물의 그 모서리 꼭대기입니다(위치와 크기의 기준). 윗면이 모두 보이고 세로 모서리는 아래로 갈수록 모입니다. " + LINE_NOTE,
+        "spec": _spec(_high12, [m for a in _high_anchors for m in cross_mark(a, 12)], tol=28.0),
     },
     "demo": ["{n}"],
 }

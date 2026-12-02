@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 /**
  * COLOR_REGIONS: the learner paints given regions (polygons in exercise space) with chosen colours.
  * Each region is sampled on a grid; a sample takes the colour of the last stroke whose brush covers it
- * (later paint lies on top). Per region we measure how much is painted and the painted colour's hue,
+ * (later paint lies on top), and the region's colour is the one covering most of its samples. Per region we measure how much is painted and the painted colour's hue,
  * saturation, lightness or distance to a target colour against the region's rule; relations compare two
  * regions (lighter, warmer, hue difference...). Score = 15% coverage + 85% mean of all colour checks, each
  * check scaled by its region's coverage factor, so a fully painted wrong colour earns little and a region
@@ -180,16 +180,18 @@ internal object ColorRegionEvaluator {
             y += SAMPLE_STEP
         }
         if (samples.isEmpty()) return Measured(0.0, null)
-        val linears = strokes.map { ColorScience.toLinear(it.style.colorArgb) }
         val painted = samples.mapNotNull { (sx, sy) ->
             // Topmost stroke wins: walk from the last stroke backwards.
             for (i in strokes.indices.reversed()) {
-                if (covers(strokes[i], sx, sy)) return@mapNotNull linears[i]
+                if (covers(strokes[i], sx, sy)) return@mapNotNull strokes[i].style.colorArgb and 0xFFFFFFL
             }
             null
         }
         val coverage = painted.size.toDouble() / samples.size
-        return Measured(coverage, if (painted.isEmpty()) null else ColorScience.measure(ColorScience.average(painted)))
+        // The region's colour is the paint covering most of it: a marker spilling a little over the edge of a
+        // neighbouring region is brushwork, which is not scored, and must not shift that region's colour.
+        val dominant = painted.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        return Measured(coverage, dominant?.let { ColorScience.measure(0xFF000000L or it) })
     }
 
     private fun covers(stroke: StrokeRecord, x: Float, y: Float): Boolean {

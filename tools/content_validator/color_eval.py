@@ -128,12 +128,13 @@ def _measure_region(poly, strokes, contains=None):
     for sx, sy in samples:
         for s in reversed(strokes):
             if _covers(s, sx, sy):
-                painted.append(s["lin"])
+                painted.append(s["hex"].upper())
                 break
     if not painted:
         return 0.0, None
-    avg = tuple(sum(c[i] for c in painted) / len(painted) for i in range(3))
-    return len(painted) / len(samples), measure(avg)
+    # Dominant colour (as in the app): spill from a neighbouring region's marker is brushwork, not colour.
+    dominant = max(set(painted), key=painted.count)
+    return len(painted) / len(samples), measure_hex(dominant)
 
 
 def _falloff(d, tol):
