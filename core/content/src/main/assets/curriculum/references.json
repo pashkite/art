@@ -578,6 +578,24 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/eg/web-large/vs11.154.4.jpg"
  },
  {
+  "id": "REF-F03-05-1",
+  "lessonIds": [
+   "F03-05"
+  ],
+  "whyKo": "원뿔 입체 도해",
+  "verifiedDate": "2026-12-02",
+  "provider": "Wikimedia Commons",
+  "title": "Cone (geometry)",
+  "author": "User:Louperivois On Wiki fr",
+  "date": "2007-03-24",
+  "medium": "",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cone_(geometry).svg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/7/75/Cone_%28geometry%29.svg",
+  "adultNudity": false
+ },
+ {
   "id": "REF-F03-06-1",
   "lessonIds": [
    "F03-06"
@@ -1069,6 +1087,24 @@
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/380376",
   "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP803357.jpg"
+ },
+ {
+  "id": "REF-F05-06-1",
+  "lessonIds": [
+   "F05-06"
+  ],
+  "whyKo": "빛을 받은 원뿔의 명암",
+  "verifiedDate": "2026-12-02",
+  "provider": "Wikimedia Commons",
+  "title": "Cone of shame (6198999385)",
+  "author": "Christopher Michel",
+  "date": "2011-09-30 03:10",
+  "medium": "",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cone_of_shame_(6198999385).jpg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Cone_of_shame_%286198999385%29.jpg",
+  "adultNudity": false
  },
  {
   "id": "REF-F05-07-1",
@@ -1615,6 +1651,24 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/246952.jpg"
  },
  {
+  "id": "REF-F07-09-1",
+  "lessonIds": [
+   "F07-09"
+  ],
+  "whyKo": "흑백 덩어리로 구성된 목판화",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Black and White Print of Butterfly and Flower (a Pink)",
+  "author": "Utagawa Hiroshige",
+  "date": "",
+  "medium": "Woodblock print; ink and color on paper",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/56702",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/as/web-large/DP121507.jpg",
+  "adultNudity": false
+ },
+ {
   "id": "REF-F07-10-1",
   "lessonIds": [
    "F07-10"
@@ -1741,14 +1795,33 @@
   "whyKo": "목각 마네킹(덩어리 단순화)",
   "verifiedDate": "2026-12-02",
   "provider": "Wikimedia Commons",
-  "title": "Wooden Mannequin",
-  "author": "Petr Kratochvil",
-  "date": "Unknown date",
+  "title": "Mannequin-1090714",
+  "author": "Hannah Alkadi",
+  "date": "2014-02-16",
   "medium": "",
   "license": "CC0",
   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
-  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wooden_Mannequin.jpg",
-  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/d/de/Wooden_Mannequin.jpg"
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Mannequin-1090714.jpg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/9/92/Mannequin-1090714.jpg",
+  "adultNudity": false
+ },
+ {
+  "id": "REF-H01-02-2",
+  "lessonIds": [
+   "H01-02"
+  ],
+  "whyKo": "덩어리로 단순화한 인체(캄비아소, 성인 누드 해부학 자료)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Apollo Driving the Chariot of the Rising Sun",
+  "author": "Luca Cambiaso",
+  "date": "1527–85",
+  "medium": "Pen and brown ink, brush and brown wash, over black chalk; squared in red chalk",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/335650",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP808159.jpg",
+  "adultNudity": true
  },
  {
   "id": "REF-H01-03-1",
@@ -1765,7 +1838,26 @@
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/257641",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/DP-1353-002.jpg"
+  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/DP-1353-002.jpg",
+  "adultNudity": false
+ },
+ {
+  "id": "REF-H01-03-2",
+  "lessonIds": [
+   "H01-03"
+  ],
+  "whyKo": "골반이 기운 콘트라포스토 조각(성인 누드 해부학 자료)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Marble statue of Aphrodite",
+  "author": "Unknown",
+  "date": "1st or 2nd century CE",
+  "medium": "Marble",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/251115",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/DP117040.jpg",
+  "adultNudity": true
  },
  {
   "id": "REF-H01-04-1",
@@ -1816,7 +1908,26 @@
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
   "sourceUrl": "https://commons.wikimedia.org/wiki/File:Human_development_neoteny_body_and_head_proportions_pedomorphy_maturation_aging_growth.png",
-  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2a/Human_development_neoteny_body_and_head_proportions_pedomorphy_maturation_aging_growth.png"
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2a/Human_development_neoteny_body_and_head_proportions_pedomorphy_maturation_aging_growth.png",
+  "adultNudity": false
+ },
+ {
+  "id": "REF-H01-06-2",
+  "lessonIds": [
+   "H01-06"
+  ],
+  "whyKo": "인체 비례 연구(레오나르도 비트루비우스 인체도)",
+  "verifiedDate": "2026-12-02",
+  "provider": "Wikimedia Commons",
+  "title": "Vitruvian Man",
+  "author": "Leonardo da Vinci",
+  "date": "1492date QS:P571,+1492-00-00T00:00:00Z/9",
+  "medium": "",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Vitruvian.jpg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/1/17/Vitruvian.jpg",
+  "adultNudity": false
  },
  {
   "id": "REF-H01-07-1",
@@ -1918,7 +2029,26 @@
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/438518",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DT2652.jpg"
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DT2652.jpg",
+  "adultNudity": false
+ },
+ {
+  "id": "REF-H01-12-2",
+  "lessonIds": [
+   "H01-12"
+  ],
+  "whyKo": "몸통을 비튼 인체 습작(미켈란젤로, 성인 누드 해부학 자료)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Studies for the Libyan Sibyl (recto); Studies for the Libyan Sibyl and a small Sketch for a Seated Figure (verso)",
+  "author": "Michelangelo Buonarroti",
+  "date": "ca. 1510–11",
+  "medium": "Red chalk, with small accents of white chalk on the left shoulder of the figure in the main study (recto); soft black chalk, or less probably charcoal (verso)",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/337497",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP826907.jpg",
+  "adultNudity": true
  },
  {
   "id": "REF-H01-13-1",
@@ -1935,7 +2065,26 @@
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/310198",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/ao/web-large/1976.287.7.JPG"
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ao/web-large/1976.287.7.JPG",
+  "adultNudity": false
+ },
+ {
+  "id": "REF-H01-13-2",
+  "lessonIds": [
+   "H01-13"
+  ],
+  "whyKo": "단축된 누운 인체(틴토레토, 성인 누드 해부학 자료)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Reclining Male Figure",
+  "author": "Jacopo Tintoretto (Jacopo Robusti)",
+  "date": "1560s",
+  "medium": "Black chalk on blue paper; squared in black chalk.",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459446",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/rl/web-large/DP-13665-038.jpg",
+  "adultNudity": true
  },
  {
   "id": "REF-H01-14-1",
@@ -1952,7 +2101,26 @@
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/257797",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/sf19922677_edited-1.jpg"
+  "imageUrl": "https://images.metmuseum.org/CRDImages/gr/web-large/sf19922677_edited-1.jpg",
+  "adultNudity": false
+ },
+ {
+  "id": "REF-H01-14-2",
+  "lessonIds": [
+   "H01-14"
+  ],
+  "whyKo": "힘을 주고받는 두 인체(성인 누드 해부학 자료)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Two Male Figures Wrestling",
+  "author": "Thomas Anshutz",
+  "date": "",
+  "medium": "Charcoal on off-white laid paper",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10079",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DP170089.jpg",
+  "adultNudity": true
  },
  {
   "id": "REF-H01-15-1",
