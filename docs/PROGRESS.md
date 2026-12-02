@@ -157,5 +157,13 @@
 - [x] 생성기 자기 검증: 예시 답 95점 이상, 영역 겹침 없음, 팔레트 포함 — 실패 시 생성 중단
 - [x] 테스트: `ColorRegionEvaluatorTest`, `PracticeCanvasLogicTest` 색 항목, `f06AuthoredColorExercises_*`
 - [x] 품질 게이트: 완전 고유 트랙 6/20 (F01~F06)
-- [ ] CI 결과 확인
+- [x] CI PASS(`71bf25d`), Codex 리뷰 2건(지시 색 미검사, 짧은 화면에서 캔버스 축소) 수정, PR #7 병합(`d8fe783`)
 - [ ] 실기기에서 S펜으로 색 과제 체감 확인
+
+### 2026-12-02 — 커리큘럼 재작성 7단계: F07 구도와 시각 연출 (G01)
+- [x] `authored_f07.py`: 15단원 고유 이론·도해. 지시문이 구체적 배치를 정하고 그 배치를 평가 — 배치 그리기(삼분할·대칭 반전·지렛대 균형·크기 비례·리듬·유도선·여백·썸네일·카메라 높이·프레이밍) 18개 LINE_SEGMENTS, 명도·색 설계(초점·층·노탄·색채 위계·그룹 정리) 11개 COLOR_REGIONS, 구도 재구성 체크리스트 1개
+- [x] `COLOR_REGIONS` 영역 구멍(`holes`) 지원: 평가기 표본 제외, 가이드 외곽선과 예시 색 채우기(짝홀 채우기), 생성기 겹침 검사·시범 칠하기
+- [x] 카메라 높이 장면은 원근 카메라(`solid3d.PerspectiveCamera`)로 계산 후 균일 축소로 캔버스에 맞춤(화면 밖 눈높이선은 생략)
+- [x] 테스트: 구멍 처리(`ColorRegionEvaluatorTest`), 구멍 외곽선(`PracticeCanvasLogicTest`), `f07AuthoredCompositionExercises_*`
+- [x] 품질 게이트: 완전 고유 트랙 7/20 (F01~F07)
+- [ ] CI 결과 확인

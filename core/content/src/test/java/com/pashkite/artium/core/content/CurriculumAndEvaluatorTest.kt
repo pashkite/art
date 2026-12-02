@@ -364,6 +364,42 @@ class CurriculumAndEvaluatorTest {
     }
 
     @Test
+    fun f07AuthoredCompositionExercises_placementsAndValuePlansScoreHigh_andOneColorScoresLow() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f07 = bundle.exercises.filter { it.lessonId.startsWith("F07-") }
+        assertThat(f07).hasSize(30)
+        assertThat(f07.count { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }).isAtLeast(29)
+        for (ex in f07.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            when (spec["targetType"]!!.jsonPrimitive.content) {
+                "LINE_SEGMENTS" -> {
+                    spec["segments"]!!.jsonArray.forEach { seg ->
+                        val o = seg.jsonObject
+                        for (k in listOf("x1", "y1", "x2", "y2")) {
+                            assertWithMessage("${ex.id} $k").that(num(o, k)).isIn(com.google.common.collect.Range.closed(-5f, 1085f))
+                        }
+                    }
+                    val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+                    assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+                }
+                "COLOR_REGIONS" -> {
+                    val good = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson,
+                        paintRegions(spec) { ColorScience.parseHex(it["example"]!!.jsonPrimitive.content) })
+                    assertWithMessage("${ex.id}: ${good.detailsKo}").that(good.score).isAtLeast(90)
+                    val first = ColorScience.parseHex(spec["regions"]!!.jsonArray.first().jsonObject["example"]!!.jsonPrimitive.content)
+                    val flat = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, paintRegions(spec) { first })
+                    assertWithMessage("${ex.id} one colour: ${flat.detailsKo}").that(flat.score!!).isLessThan(good.score!! - 15)
+                }
+                else -> error("${ex.id}: unexpected target ${spec["targetType"]}")
+            }
+        }
+        f07.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+            assertThat(ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList()).detailsKo.size).isAtLeast(4)
+        }
+    }
+
+    @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
             [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],

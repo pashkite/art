@@ -31,19 +31,24 @@ internal object ColorRegionEvaluator {
         val id: String,
         val labelKo: String,
         val polygon: List<Pair<Float, Float>>,
+        /** Areas cut out of the region (e.g. a kite in the sky), not painted as part of it. */
+        val holes: List<List<Pair<Float, Float>>>,
         val rule: JsonObject,
-    )
+    ) {
+        fun contains(x: Float, y: Float) =
+            ColorRegionEvaluator.inside(polygon, x, y) && holes.none { ColorRegionEvaluator.inside(it, x, y) }
+    }
 
     private class Measured(val coverage: Double, val color: ColorScience.Measured?)
 
     fun evaluate(spec: JsonObject, strokes: List<StrokeRecord>, flags: MutableList<String>): EvaluationResult {
         val regions = spec["regions"]?.jsonArray?.map { el ->
             val o = el.jsonObject
-            val flat = o["polygon"]!!.jsonArray.map { it.jsonPrimitive.double.toFloat() }
             Region(
                 id = o["id"]!!.jsonPrimitive.content,
                 labelKo = o["labelKo"]?.jsonPrimitive?.content ?: o["id"]!!.jsonPrimitive.content,
-                polygon = flat.chunked(2).map { it[0] to it[1] },
+                polygon = points(o["polygon"]!!),
+                holes = o["holes"]?.jsonArray?.map { points(it) }.orEmpty(),
                 rule = o,
             )
         }.orEmpty()
@@ -169,7 +174,7 @@ internal object ColorRegionEvaluator {
         while (y < ys.max()) {
             var x = xs.min() + SAMPLE_STEP / 2
             while (x < xs.max()) {
-                if (inside(region.polygon, x, y)) samples += x to y
+                if (region.contains(x, y)) samples += x to y
                 x += SAMPLE_STEP
             }
             y += SAMPLE_STEP
@@ -207,6 +212,9 @@ internal object ColorRegionEvaluator {
         }
         return false
     }
+
+    private fun points(el: kotlinx.serialization.json.JsonElement): List<Pair<Float, Float>> =
+        el.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).filter { it.size == 2 }.map { it[0] to it[1] }
 
     internal fun inside(poly: List<Pair<Float, Float>>, x: Float, y: Float): Boolean {
         var c = false

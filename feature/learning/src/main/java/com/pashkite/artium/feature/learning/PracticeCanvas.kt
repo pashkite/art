@@ -185,10 +185,14 @@ private fun DrawScope.drawRegionHints(hints: List<RegionHint>, k: Float) {
     for (h in hints) {
         val color = Color(h.argb.toInt())
         if (h.filled) {
+            // Even-odd fill leaves the region's holes (e.g. a kite cut out of the sky) unfilled.
             val p = Path().apply {
-                moveTo(h.polygon[0].x * k, h.polygon[0].y * k)
-                for (i in 1 until h.polygon.size) lineTo(h.polygon[i].x * k, h.polygon[i].y * k)
-                close()
+                fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                for (loop in listOf(h.polygon) + h.holes) {
+                    moveTo(loop[0].x * k, loop[0].y * k)
+                    for (i in 1 until loop.size) lineTo(loop[i].x * k, loop[i].y * k)
+                    close()
+                }
             }
             drawPath(p, color.copy(alpha = 0.28f))
         } else {
