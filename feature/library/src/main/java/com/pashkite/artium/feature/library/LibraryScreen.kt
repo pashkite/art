@@ -68,10 +68,10 @@ class LibraryViewModel @Inject constructor(
     settingsRepository: com.pashkite.artium.core.model.repository.SettingsRepository,
 ) : ViewModel() {
 
-    /** Adult nude anatomy references are listed only after the explicit opt-in (PRODUCT_SPEC §65). */
+    /** Adult nude anatomy references are listed unless the user turned them off (default on, ADR-0003). */
     private val showAdultNude: StateFlow<Boolean> = settingsRepository.settings
         .map { it.showAdultNudeReferences }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.pashkite.artium.core.model.UserSettings().showAdultNudeReferences)
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()

@@ -48,8 +48,9 @@ data class UserSettings(
     val selectedGoalTracks: Set<String> = emptySet(),
     /**
      * Shows adult nude figure references (classical sculpture, academic life studies) for learning anatomy
-     * and proportion. Off by default; only an explicit choice turns it on (PRODUCT_SPEC §65). Works showing
-     * minors or sexual content are never collected, whatever this setting says.
+     * and proportion. On by default at the product owner's decision (ADR-0003, replaces the opt-in of
+     * PRODUCT_SPEC §65); the user can turn it off. Works showing minors or sexual content are never
+     * collected, whatever this setting says.
      */
-    val showAdultNudeReferences: Boolean = false,
+    val showAdultNudeReferences: Boolean = true,
 )

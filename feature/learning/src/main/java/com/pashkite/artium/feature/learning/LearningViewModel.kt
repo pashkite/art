@@ -170,9 +170,9 @@ class LearningViewModel @Inject constructor(
     fun getReferencesForLesson(lessonId: String): List<com.pashkite.artium.core.content.LessonReference> =
         bundle?.referencesByLessonId?.get(lessonId).orEmpty().filter { showAdultNudeReferences || !it.adultNudity }
 
-    /** Mirrors UserSettings.showAdultNudeReferences (explicit opt-in, default off). */
+    /** Mirrors UserSettings.showAdultNudeReferences (default on, ADR-0003). */
     @Volatile
-    private var showAdultNudeReferences: Boolean = false
+    private var showAdultNudeReferences: Boolean = com.pashkite.artium.core.model.UserSettings().showAdultNudeReferences
 
     fun selectTrack(trackId: String) {
         _uiState.value = _uiState.value.copy(selectedTrackId = trackId, subScreen = LearningSubScreen.TRACK_MAP)

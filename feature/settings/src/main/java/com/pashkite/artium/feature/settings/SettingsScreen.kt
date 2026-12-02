@@ -274,7 +274,7 @@ fun SettingsScreen(
             }
         }
 
-        // Adult anatomy references (explicit opt-in, PRODUCT_SPEC §65)
+        // Adult anatomy references (on by default, can be turned off; ADR-0003)
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,7 +289,7 @@ fun SettingsScreen(
                     }
                     Text(
                         "인체 비례와 구조를 정확히 익히도록 고전 조각·아카데미 인체 습작 같은 성인 누드 참고 자료를 단원과 자료실에 함께 보여 줍니다. " +
-                            "기본은 꺼짐(착의 자료만)입니다. 미성년자가 나오거나 성적 표현이 목적인 자료는 설정과 관계없이 수집하지 않습니다.",
+                            "기본은 켜짐이며, 끄면 옷 입은 자료만 보입니다. 미성년자가 나오거나 성적 표현이 목적인 자료는 설정과 관계없이 수집하지 않습니다.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
