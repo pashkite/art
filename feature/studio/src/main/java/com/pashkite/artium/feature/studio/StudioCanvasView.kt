@@ -32,6 +32,7 @@ import com.pashkite.artium.core.drawing.engine.DrawingEngineController
 import com.pashkite.artium.core.drawing.input.HoverCursorState
 import com.pashkite.artium.core.drawing.input.InputFilterPolicy
 import com.pashkite.artium.core.drawing.input.StrokeStabilizer
+import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
 import com.pashkite.artium.core.drawing.input.StylusMotionExtractor
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.BrushType
@@ -85,6 +86,61 @@ fun StudioCanvasView(
     var gestureStartTimeMs by remember { mutableStateOf(0L) }
     var isStylusActive by remember { mutableStateOf(false) }
 
+    // Live layer: the active stroke is stamped here with the real brush (pressure, tilt, texture)
+    // while the pen moves, in screen pixels, so drawing appears immediately for S Pen and finger alike.
+    // On pen-up the same stroke is written into the document layer and this layer is cleared.
+    var liveBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var liveStrokeId by remember { mutableStateOf("") }
+    var liveSegmentsDone by remember { mutableStateOf(0) }
+    var liveVersion by remember { mutableStateOf(0) }
+
+    fun stampLive(final: Boolean) {
+        val bmp = liveBitmap ?: return
+        if (activeTool != StudioTool.BRUSH || activeRawPoints.size < 2) return
+        val raw = activeRawPoints.toList()
+        val pts = StrokeStabilizer.stabilize(raw, state.stabilization)
+        // The stabilizer's last few points still move as new input arrives; stamp them on pen-up.
+        val stableEnd = if (final) pts.lastIndex else (pts.lastIndex - 6).coerceAtLeast(0)
+        if (stableEnd <= liveSegmentsDone) return
+        val stroke = StrokeRecord(
+            strokeId = liveStrokeId,
+            layerId = state.activeLayerId,
+            rawPoints = raw,
+            renderedPoints = pts,
+            style = state.selectedBrush.toStrokeStyle(
+                colorArgb = state.selectedColorArgb,
+                sizePx = state.brushSizePx,
+                opacity = state.brushOpacity,
+                stabilization = state.stabilization,
+            ),
+            createdAtMs = 0L,
+        )
+        val vp = state.viewport
+        // Exact document -> screen affine map (scale, rotation, offset) from three mapped points.
+        val o = vp.documentToScreen(0f, 0f)
+        val ax = vp.documentToScreen(100f, 0f)
+        val ay = vp.documentToScreen(0f, 100f)
+        val m = android.graphics.Matrix().apply {
+            setPolyToPoly(floatArrayOf(0f, 0f, 100f, 0f, 0f, 100f), 0, floatArrayOf(o.x, o.y, ax.x, ax.y, ay.x, ay.y), 0, 3)
+        }
+        StrokeRasterizer.renderStroke(
+            target = bmp,
+            stroke = stroke,
+            pressureCurve = state.pressureCurve,
+            transform = m,
+            segmentFrom = liveSegmentsDone,
+            segmentTo = stableEnd,
+        )
+        liveSegmentsDone = stableEnd
+        liveVersion++
+    }
+
+    fun clearLive() {
+        liveBitmap?.eraseColor(android.graphics.Color.TRANSPARENT)
+        liveSegmentsDone = 0
+        liveVersion++
+    }
+
     val compositeBitmap = remember(state.revision) {
         controller.renderComposite(excludePrivateAndRef = false)
     }
@@ -122,6 +178,11 @@ fun StudioCanvasView(
             .fillMaxSize()
             .background(Color(0xFFEAECEF))
             .onSizeChanged { size ->
+                if (size.width > 0 && size.height > 0 &&
+                    (liveBitmap?.width != size.width || liveBitmap?.height != size.height)
+                ) {
+                    liveBitmap = android.graphics.Bitmap.createBitmap(size.width, size.height, android.graphics.Bitmap.Config.ARGB_8888)
+                }
                 if (size.width > 0 && size.height > 0 && state.viewport.scale == 1f && state.viewport.offsetX == 0f) {
                     controller.updateViewport(
                         state.viewport.fitBounds(
@@ -167,6 +228,8 @@ fun StudioCanvasView(
                         }
                         activePointerId = event.getPointerId(0)
                         activeRawPoints.clear()
+                        clearLive()
+                        liveStrokeId = ArtiumId.newUuid()
                         val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, 0, state.viewport)
                         activeRawPoints.addAll(pts)
                         pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
@@ -208,6 +271,7 @@ fun StudioCanvasView(
                         if (event.pointerCount >= 2) {
                             activePointerId = -1
                             activeRawPoints.clear()
+                            clearLive()
                         }
                         true
                     }
@@ -218,6 +282,7 @@ fun StudioCanvasView(
                                 val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, state.viewport)
                                 activeRawPoints.addAll(pts)
                                 pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
+                                stampLive(final = false)
                             }
                         }
                         true
@@ -234,10 +299,12 @@ fun StudioCanvasView(
                                 activeTool = activeTool,
                                 rawPoints = activeRawPoints.toList(),
                                 onStrokeCommitted = onStrokeCommitted,
+                                strokeId = liveStrokeId,
                             )
                         }
                         activePointerId = -1
                         activeRawPoints.clear()
+                        clearLive()
                         maxPointersInGesture = 0
                         isStylusActive = false
                         true
@@ -246,6 +313,7 @@ fun StudioCanvasView(
                         // Cleanly discard cancelled strokes (e.g., palm rejection / OS interrupt)
                         activePointerId = -1
                         activeRawPoints.clear()
+                        clearLive()
                         maxPointersInGesture = 0
                         isStylusActive = false
                         true
@@ -297,33 +365,24 @@ fun StudioCanvasView(
                 drawLine(Color(0x994F46E5), Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = 2f)
             }
 
-            // Live stroke preview while stylus is down (reflects active tilt footprint)
-            if (activeRawPoints.size >= 2) {
-                val path = Path()
-                val first = vp.documentToScreen(activeRawPoints[0].x, activeRawPoints[0].y)
-                path.moveTo(first.x, first.y)
-                for (i in 1 until activeRawPoints.size) {
-                    val p = vp.documentToScreen(activeRawPoints[i].x, activeRawPoints[i].y)
-                    path.lineTo(p.x, p.y)
+            // Live layer with the stroke being drawn (real brush). Reading liveVersion redraws it.
+            val liveLayerOpacity = state.layers.firstOrNull { it.id == state.activeLayerId }?.props?.opacity ?: 1f
+            if (liveVersion >= 0 && activeRawPoints.isNotEmpty() && activeTool == StudioTool.BRUSH) {
+                liveBitmap?.let { drawImage(it.asImageBitmap(), alpha = liveLayerOpacity) }
+            }
+            // Tools whose result is not a brush mark (eraser, liquify, lasso…) show their path.
+            if (activeRawPoints.size >= 2 && activeTool != StudioTool.BRUSH) {
+                for (i in 0 until activeRawPoints.lastIndex) {
+                    val a = vp.documentToScreen(activeRawPoints[i].x, activeRawPoints[i].y)
+                    val b = vp.documentToScreen(activeRawPoints[i + 1].x, activeRawPoints[i + 1].y)
+                    drawLine(
+                        color = Color(0x88EF4444),
+                        start = Offset(a.x, a.y),
+                        end = Offset(b.x, b.y),
+                        strokeWidth = (state.brushSizePx * vp.scale).coerceAtLeast(2f),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
                 }
-                val latest = activeRawPoints.last()
-                val fp = com.pashkite.artium.core.drawing.brush.BrushTiltDynamics.computeFootprint(
-                    baseRadiusPx = state.brushSizePx * 0.5f,
-                    tiltRad = latest.tilt,
-                    orientationRad = latest.orientation,
-                    tiltAxisSupported = latest.tiltSupported,
-                    preset = state.selectedBrush,
-                )
-                val previewWidth = (fp.majorRadiusPx * 2f * vp.scale).coerceAtLeast(2f)
-                drawPath(
-                    path = path,
-                    color = if (activeTool == StudioTool.ERASER) {
-                        Color(0x88EF4444)
-                    } else {
-                        Color(state.selectedColorArgb).copy(alpha = (state.brushOpacity * fp.opacityMultiplier).coerceIn(0.2f, 1f))
-                    },
-                    style = Stroke(width = previewWidth),
-                )
             }
 
             // S-Pen hover cursor ring
@@ -345,6 +404,7 @@ private fun commitActiveStroke(
     activeTool: StudioTool,
     rawPoints: List<RawStylusPoint>,
     onStrokeCommitted: (StrokeRecord) -> Unit,
+    strokeId: String = ArtiumId.newUuid(),
 ) {
     val state = controller.state.value
     val activeLayer = state.layers.firstOrNull { it.id == state.activeLayerId } ?: return
@@ -404,7 +464,7 @@ private fun commitActiveStroke(
     ).copy(isEraser = activeTool == StudioTool.ERASER || state.selectedBrush.brushType.name.startsWith("ERASER"))
 
     val baseStroke = StrokeRecord(
-        strokeId = ArtiumId.newUuid(),
+        strokeId = strokeId.ifBlank { ArtiumId.newUuid() },
         layerId = state.activeLayerId,
         rawPoints = rawPoints, // raw stylus telemetry preserved untouched
         renderedPoints = rendered,
