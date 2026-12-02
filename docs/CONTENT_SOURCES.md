@@ -35,3 +35,13 @@ Artium은 저작권과 출처 투명성을 최우선으로 합니다. 모든 번
 | 뉴이 | (없음) | 사용자가 채널 정지를 확인함 | 제외(링크 없음) |
 
 관련 트랙: A01 일본풍 캐릭터 일러스트, A02 웹툰과 만화, H03 얼굴.
+
+### 4-1. 추가 후보 (Claude가 웹 검색으로 찾음, 2026-12-02, 사용자 확인 전)
+| 채널/자료 | 주소 | 근거 | 언어·조건 | 상태 |
+|---|---|---|---|---|
+| Art ClasShoo 클라슈(인슈) | https://www.youtube.com/@classhoo | 검색 결과의 채널 페이지. 게임 원화·캐릭터 일러스트 과정, 그림 고민 상담. 운영자 X @shaonav | 한국어, 무료(유료 강의 안내 포함) | 사용자 확인 필요 |
+| Mark Crilley | https://www.youtube.com/@markcrilley | 검색 결과 채널 페이지와 위키백과. 만화·애니풍부터 사실화까지 그리기 강좌 | 영어, 무료 | 사용자 확인 필요 |
+| Sophie-chan | https://www.youtube.com/channel/UCPI7Rm8rgXmZnYw12R2SkVw | 검색 결과 채널 페이지, 출판사 작가 소개. 만화 그리기 튜토리얼 | 영어, 무료 | 사용자 확인 필요 |
+| CLIP STUDIO TIPS "간단한 애니메이션풍 채색"(Nicca) | https://www.clipstudio.net/drawing/archives/163414 | 공식 강좌 사이트(명세가 허용한 CLIP STUDIO TIPS). 셀 채색 | 한국어, 무료 | 접속 확인 필요 |
+
+제외: ArtSenpai(채널 설명이 스페인어이고 그림 강좌 외 내용 비중이 커 우선순위 낮음), 유료 클래스 예고 영상(강좌 본편이 아님).
