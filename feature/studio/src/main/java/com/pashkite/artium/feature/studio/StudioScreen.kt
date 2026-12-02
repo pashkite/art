@@ -436,6 +436,15 @@ private fun DrawingWorkspaceContent(
                             "현재 작품: ${canvasState.projectName} (${canvasState.widthPx}×${canvasState.heightPx} · 레이어 ${canvasState.layers.size}개)\n자동 저장: 편집 후 3.5초 및 백그라운드 전환 시 자동 저장",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.toggleFilePanel()
+                                viewModel.selectWorkspaceTab(StudioWorkspaceTab.GALLERY)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("새 작품 만들기 (캔버스 크기 선택·직접 입력)")
+                        }
                         Button(
                             onClick = { viewModel.saveCurrentProject(isAutoSave = false) },
                             modifier = Modifier.fillMaxWidth(),
@@ -742,7 +751,9 @@ private fun DrawingWorkspaceContent(
                     ) {
                         Text("타임랩스 녹화 · MP4 내보내기", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "상태: ${ui.timelapseState.labelKo} · 편집 명령 ${canvasState.commandCount}건\n참고/비공개 레이어·UI는 자동 제외 (무워터마크)",
+                            text = "상태: ${ui.timelapseState.labelKo} · 편집 명령 ${canvasState.commandCount}건\n" +
+                                "새 그림은 녹화가 자동으로 켜집니다. 영상 파일은 아래 'MP4 저장'을 눌러야 만들어지며, 갤러리의 Movies/Artium 폴더에 저장됩니다.\n" +
+                                "참고/비공개 레이어·UI는 자동 제외 (무워터마크)",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (ui.timelapseState == TimelapseRecordingState.ENCODING) {
@@ -799,7 +810,7 @@ private fun DrawingWorkspaceContent(
                         ) {
                             Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("녹화 종료 및 MP4 갤러리 저장")
+                            Text("MP4 저장 (갤러리 Movies/Artium)")
                         }
                         ui.lastExportedMp4?.let { mp4 ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
