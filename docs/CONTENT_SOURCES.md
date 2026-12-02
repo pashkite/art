@@ -29,9 +29,9 @@ Artium은 저작권과 출처 투명성을 최우선으로 합니다. 모든 번
 
 | 채널 | 후보 주소 | 근거 | 상태 |
 |---|---|---|---|
-| 샬이 Shal.E | https://www.youtube.com/channel/UCj1WyLpmoOg5jLIpy84Hh3Q (@shal.e8033) | 검색 결과의 채널 페이지, 집계 사이트(tubemon) 채널 ID 일치. 포토샵 일러스트 채색 과정 | 접속 확인 필요 |
-| 유콘 UKON | https://www.youtube.com/@ukon60 (추정) | Social Blade 핸들, 닉네임 '육공(60)' 유래(위키). 포트폴리오 https://ukon.creatorlink.net/ | 핸들과 인물 일치 여부 확인 필요 |
-| mikeymegamega | https://www.youtube.com/@mikeymegamega | 검색 결과의 채널 페이지. 애니 캐릭터 그리기 튜토리얼 | 접속 확인 필요 |
+| 샬이 Shal.E | https://www.youtube.com/channel/UCj1WyLpmoOg5jLIpy84Hh3Q (@shal.e8033) | 검색 결과의 채널 페이지, 집계 사이트(tubemon) 채널 ID 일치. 포토샵 일러스트 채색 과정 | 사용자 확인(2026-12-02), 앱 내 링크 접속 확인 필요 |
+| 유콘 UKON | 치지직(chzzk.naver.com) 채널, 주소 미확인 | 사용자가 치지직 방송인임을 확인(2026-12-02). 포트폴리오 https://ukon.creatorlink.net/ . 유튜브 @ukon60은 일치 미확인이라 쓰지 않음 | 치지직 채널 주소 필요 |
+| mikeymegamega | https://www.youtube.com/@mikeymegamega | 검색 결과의 채널 페이지. 애니 캐릭터 그리기 튜토리얼 | 사용자 확인(2026-12-02), 앱 내 링크 접속 확인 필요 |
 | 뉴이 | (없음) | 사용자가 채널 정지를 확인함 | 제외(링크 없음) |
 
 관련 트랙: A01 일본풍 캐릭터 일러스트, A02 웹툰과 만화, H03 얼굴.
