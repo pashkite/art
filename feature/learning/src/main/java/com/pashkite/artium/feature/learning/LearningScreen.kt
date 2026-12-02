@@ -907,7 +907,7 @@ private fun DiagnosisSummary(ui: LearningUiState, viewModel: LearningViewModel) 
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("추천 시작 트랙: ${report.recommendedTrackIds.joinToString(", ")}", style = MaterialTheme.typography.titleMedium)
+                        Text("추천 시작 트랙: ${report.recommendedTrackIds.joinToString(", ") { "$it ${TRACK_NAMES_KO[it] ?: ""}".trim() }}", style = MaterialTheme.typography.titleMedium)
                         report.rationaleKo.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
