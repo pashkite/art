@@ -781,5 +781,32 @@
   ],
   "whyKo": "직육면체 건물의 단면도",
   "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-04-1",
+  "file": "references/img/REF-F03-04-1.jpg",
+  "sha256": "b65d34a1ea00cdf05b318d723a227dc09065e9e30d85082dd9f2dd181574a313",
+  "width": 960,
+  "height": 740,
+  "title": "Column Capital",
+  "author": "Unknown",
+  "date": "41–68 CE",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/551889",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Column Capital / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1764×1360px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원기둥 기둥 드로잉",
+  "bundledDate": "2026-12-02"
  }
 ]
