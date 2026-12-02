@@ -36,7 +36,6 @@ import com.pashkite.artium.core.model.StylusToolType
 
 private val GuideColor = Color(0xFF60A5FA)
 private val ReferenceColor = Color(0xFF94A3B8)
-private val InkColor = Color(0xFF1E293B)
 
 /**
  * Square practice canvas for lesson exercises (UI04). Input is captured in the 1080 x 1080
@@ -53,6 +52,9 @@ fun PracticeCanvas(
     modifier: Modifier = Modifier,
     /** View-only horizontal flip to check proportions (F02-13). Drawing is paused while flipped. */
     mirrored: Boolean = false,
+    /** Colour and width (exercise px) of the stroke being drawn; finished strokes use their own style. */
+    activeColorArgb: Long = PracticeStrokeFactory.INK_ARGB,
+    activeSizePx: Float = PracticeStrokeFactory.PENCIL_PX,
 ) {
     var viewSizePx by remember { mutableIntStateOf(0) }
     val active = remember { mutableStateListOf<RawStylusPoint>() }
@@ -144,10 +146,12 @@ fun PracticeCanvas(
         val k = size.width / PRACTICE_CANVAS_PX
         val drawing = strokes.isNotEmpty() || active.isNotEmpty()
         withTransform({ if (mirrored) scale(-1f, 1f, pivot = center) }) {
+            drawRegionHints(guide.regionHints, k)
+            strokes.forEach { drawRawStroke(it.rawPoints, k, it.style.colorArgb, it.style.sizePx) }
+            if (active.size >= 2) drawRawStroke(active, k, activeColorArgb, activeSizePx)
+            // Outlines and guides stay on top of paint so regions remain readable.
             if (!(guide.hideReferenceWhileDrawing && drawing)) drawReference(guide.reference, k)
             drawGuide(guide, k)
-            strokes.forEach { drawRawStroke(it.rawPoints, k) }
-            if (active.size >= 2) drawRawStroke(active, k)
         }
     }
 }
@@ -177,8 +181,38 @@ private fun DrawScope.drawGuide(guide: GuideOverlay, k: Float) {
     }
 }
 
-private fun DrawScope.drawRawStroke(points: List<RawStylusPoint>, k: Float) {
+private fun DrawScope.drawRegionHints(hints: List<RegionHint>, k: Float) {
+    for (h in hints) {
+        val color = Color(h.argb.toInt())
+        if (h.filled) {
+            val p = Path().apply {
+                moveTo(h.polygon[0].x * k, h.polygon[0].y * k)
+                for (i in 1 until h.polygon.size) lineTo(h.polygon[i].x * k, h.polygon[i].y * k)
+                close()
+            }
+            drawPath(p, color.copy(alpha = 0.28f))
+        } else {
+            val cx = h.polygon.sumOf { it.x.toDouble() }.toFloat() / h.polygon.size
+            val cy = h.polygon.sumOf { it.y.toDouble() }.toFloat() / h.polygon.size
+            drawCircle(color, radius = 9.dp.toPx(), center = Offset(cx * k, cy * k))
+            drawCircle(Color.White, radius = 9.dp.toPx(), center = Offset(cx * k, cy * k), style = Stroke(width = 2.dp.toPx()))
+        }
+    }
+}
+
+private fun DrawScope.drawRawStroke(points: List<RawStylusPoint>, k: Float, argb: Long, sizePx: Float) {
     if (points.size < 2) return
+    val color = Color(argb.toInt())
+    if (sizePx > PracticeStrokeFactory.PENCIL_PX) {
+        // Colour marker: constant width equal to the width the colour evaluator assumes, so what is
+        // seen as painted is exactly what is scored as painted.
+        val p = Path().apply {
+            moveTo(points[0].x * k, points[0].y * k)
+            for (i in 1 until points.size) lineTo(points[i].x * k, points[i].y * k)
+        }
+        drawPath(p, color, style = Stroke(width = sizePx * k, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        return
+    }
     val base = 1.2.dp.toPx()
     for (i in 1 until points.size) {
         val a = points[i - 1]
@@ -186,7 +220,7 @@ private fun DrawScope.drawRawStroke(points: List<RawStylusPoint>, k: Float) {
         // Width follows pressure when the device reports it; otherwise a steady line.
         val pressure = if (b.pressureSupported) b.pressure.coerceIn(0.05f, 1f) else 0.6f
         drawLine(
-            color = InkColor,
+            color = color,
             start = Offset(a.x * k, a.y * k),
             end = Offset(b.x * k, b.y * k),
             strokeWidth = base + pressure * 3.dp.toPx(),

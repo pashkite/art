@@ -58,6 +58,10 @@ data class LearningUiState(
     /** Learner strokes on the practice canvas (1080 x 1080 exercise space), oldest first. */
     val practiceStrokes: List<StrokeRecord> = emptyList(),
     val exerciseStartedAtMs: Long = 0L,
+    /** Colour exercises only: allowed colours and marker width; null keeps the thin ink pencil. */
+    val practiceColorSpec: PracticeColorSpec? = null,
+    /** Colour the next practice stroke is painted with. */
+    val practiceColorArgb: Long = PracticeStrokeFactory.INK_ARGB,
     /** Set when a submission was not recorded (e.g. nothing drawn yet). */
     val practiceNoticeKo: String? = null,
     val diagnosis: DiagnosisSessionState = DiagnosisSessionState(),
@@ -194,7 +198,10 @@ class LearningViewModel @Inject constructor(
     }
 
     fun startExercise(exercise: Exercise) {
+        val colorSpec = PracticeColorSpec.parse(exercise.guideSpecJson)
         _uiState.value = _uiState.value.copy(
+            practiceColorSpec = colorSpec,
+            practiceColorArgb = colorSpec?.initialColor ?: PracticeStrokeFactory.INK_ARGB,
             selectedExercise = exercise,
             activeGuideLevel = exercise.defaultGuideLevel,
             subScreen = LearningSubScreen.EXERCISE_PRACTICE,
@@ -205,8 +212,20 @@ class LearningViewModel @Inject constructor(
         )
     }
 
+    /** Picks the paint colour for the next strokes. Ignored outside colour exercises, and limited to the palette when free colour is off. */
+    fun setPracticeColor(argb: Long) {
+        val spec = _uiState.value.practiceColorSpec ?: return
+        if (!spec.freeColor && argb !in spec.palette) return
+        _uiState.value = _uiState.value.copy(practiceColorArgb = 0xFF000000L or (argb and 0xFFFFFFL))
+    }
+
     fun addPracticeStroke(rawPoints: List<RawStylusPoint>) {
-        val stroke = PracticeStrokeFactory.fromRaw(ArtiumId.newUuid(), rawPoints, clock()) ?: return
+        val ui = _uiState.value
+        val stroke = PracticeStrokeFactory.fromRaw(
+            ArtiumId.newUuid(), rawPoints, clock(),
+            colorArgb = ui.practiceColorArgb,
+            sizePx = ui.practiceColorSpec?.brushPx ?: PracticeStrokeFactory.PENCIL_PX,
+        ) ?: return
         _uiState.value = _uiState.value.copy(
             practiceStrokes = _uiState.value.practiceStrokes + stroke,
             practiceNoticeKo = null,

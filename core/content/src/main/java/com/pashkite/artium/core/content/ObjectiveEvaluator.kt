@@ -40,7 +40,7 @@ data class EvaluationResult(
  */
 object ObjectiveEvaluator {
 
-    const val ALGORITHM_VERSION = "geom-eval-1.1.0"
+    const val ALGORITHM_VERSION = "geom-eval-1.2.0"
 
     fun evaluate(
         policy: EvaluationPolicy,
@@ -118,6 +118,7 @@ object ObjectiveEvaluator {
             "CURVE_PATH" -> evaluateCurvePath(spec, strokes, flags)
             "VANISHING_POINT" -> evaluateVanishingPoint(spec, strokes, flags)
             "PRESSURE_RAMP" -> evaluatePressureRamp(spec, strokes, flags)
+            "COLOR_REGIONS" -> ColorRegionEvaluator.evaluate(spec, strokes, flags)
             else -> EvaluationResult(
                 score = null,
                 rubricSummaryKo = "자가 점검 루브릭 기반 과제입니다.",

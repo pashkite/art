@@ -134,6 +134,91 @@ class PracticeCanvasLogicTest {
         return LearningViewModel(CurriculumLoader(ctx), repo, FakeSettingsRepository())
     }
 
+    private val colorSpecJson = """{"targetType":"COLOR_REGIONS","palette":["#E8731C","#2F6FD6"],"freeColor":false,"brushPx":40,
+        "regions":[{"id":"a","labelKo":"왼쪽","polygon":[100,100,500,100,500,500,100,500],"hue":{"from":0,"to":60},"example":"#E8731C"},
+                   {"id":"b","labelKo":"오른쪽","polygon":[580,100,980,100,980,500,580,500],"hue":{"from":180,"to":260},"example":"#2F6FD6"}]}"""
+
+    private val colorExercise = lineExercise.copy(id = "T-COLOR-G", guideSpecJson = colorSpecJson)
+
+    /** Zig-zag marker fill of a rectangle, one brush width apart, as a learner would paint it. */
+    private fun fill(x1: Float, y1: Float, x2: Float, y2: Float, brush: Float = 40f): List<RawStylusPoint> {
+        val pts = mutableListOf<RawStylusPoint>()
+        var y = y1 + brush / 2
+        var t = 0L
+        var ltr = true
+        while (y <= y2 - brush / 2 + 1) {
+            val (a, b) = if (ltr) (x1 + brush / 2) to (x2 - brush / 2) else (x2 - brush / 2) to (x1 + brush / 2)
+            pts += RawStylusPoint(a, y, t, 0.6f, 0f, 0f, StylusToolType.STYLUS); t += 10
+            pts += RawStylusPoint(b, y, t, 0.6f, 0f, 0f, StylusToolType.STYLUS); t += 10
+            ltr = !ltr
+            y += brush * 0.8f
+        }
+        return pts
+    }
+
+    @Test
+    fun colorSpec_parsesPaletteBrushAndFreeColor() {
+        val spec = PracticeColorSpec.parse(colorSpecJson)!!
+        assertThat(spec.palette).containsExactly(0xFFE8731CL, 0xFF2F6FD6L).inOrder()
+        assertThat(spec.freeColor).isFalse()
+        assertThat(spec.brushPx).isEqualTo(40f)
+        assertThat(spec.initialColor).isEqualTo(0xFFE8731CL)
+        // No palette means free colour; line exercises have no colour spec at all.
+        assertThat(PracticeColorSpec.parse("""{"targetType":"COLOR_REGIONS","regions":[]}""")!!.freeColor).isTrue()
+        assertThat(PracticeColorSpec.parse(lineExercise.guideSpecJson)).isNull()
+    }
+
+    @Test
+    fun hsvToArgb_matchesKnownColors() {
+        assertThat(hsvToArgb(0f, 1f, 1f)).isEqualTo(0xFFFF0000L)
+        assertThat(hsvToArgb(120f, 1f, 1f)).isEqualTo(0xFF00FF00L)
+        assertThat(hsvToArgb(240f, 1f, 1f)).isEqualTo(0xFF0000FFL)
+        assertThat(hsvToArgb(60f, 1f, 1f)).isEqualTo(0xFFFFFF00L)
+        assertThat(hsvToArgb(200f, 0f, 0.5f)).isEqualTo(0xFF808080L)
+        assertThat(hsvToArgb(360f, 1f, 1f)).isEqualTo(0xFFFF0000L)
+    }
+
+    @Test
+    fun colorGuide_outlinesAlways_exampleFillAtFull_swatchAtKeyPoints() {
+        val none = PracticeGuideGeometry.build(colorSpecJson, GuideLevel.NONE)
+        assertThat(none.reference).hasSize(2) // region outlines: where to paint is part of the task
+        assertThat(none.regionHints).isEmpty()
+        val full = PracticeGuideGeometry.build(colorSpecJson, GuideLevel.FULL)
+        assertThat(full.regionHints.map { it.filled }).containsExactly(true, true)
+        assertThat(full.regionHints.map { it.argb }).containsExactly(0xFFE8731CL, 0xFF2F6FD6L)
+        val keys = PracticeGuideGeometry.build(colorSpecJson, GuideLevel.KEY_POINTS)
+        assertThat(keys.regionHints.map { it.filled }).containsExactly(false, false)
+    }
+
+    @Test
+    fun colorExercise_strokesCarryChosenColorAndMarkerWidth_andAreScored() = runTest(dispatcher) {
+        val repo = FakeCurriculumRepository()
+        val vm = newVm(repo)
+        advanceUntilIdle()
+        vm.startExercise(colorExercise)
+        assertThat(vm.uiState.value.practiceColorArgb).isEqualTo(0xFFE8731CL)
+
+        vm.addPracticeStroke(fill(100f, 100f, 500f, 500f))
+        vm.setPracticeColor(0xFF123456L) // not in the palette and free colour is off: ignored
+        assertThat(vm.uiState.value.practiceColorArgb).isEqualTo(0xFFE8731CL)
+        vm.setPracticeColor(0xFF2F6FD6L)
+        vm.addPracticeStroke(fill(580f, 100f, 980f, 500f))
+
+        val strokes = vm.uiState.value.practiceStrokes
+        assertThat(strokes.map { it.style.colorArgb }).containsExactly(0xFFE8731CL, 0xFF2F6FD6L).inOrder()
+        assertThat(strokes.all { it.style.sizePx == 40f }).isTrue()
+        vm.submitCurrentExercise()
+        advanceUntilIdle()
+        assertThat(repo.attempts.single().objectiveScore).isAtLeast(95)
+
+        // Leaving for a line exercise restores the thin ink pencil.
+        vm.startExercise(lineExercise)
+        assertThat(vm.uiState.value.practiceColorSpec).isNull()
+        assertThat(vm.uiState.value.practiceColorArgb).isEqualTo(PracticeStrokeFactory.INK_ARGB)
+        vm.setPracticeColor(0xFF2F6FD6L)
+        assertThat(vm.uiState.value.practiceColorArgb).isEqualTo(PracticeStrokeFactory.INK_ARGB)
+    }
+
     @Test
     fun emptySubmission_isNotRecorded_andShowsNotice() = runTest(dispatcher) {
         val repo = FakeCurriculumRepository()

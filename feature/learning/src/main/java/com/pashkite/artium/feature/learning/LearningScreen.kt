@@ -5,19 +5,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -358,7 +364,10 @@ private fun StrokeDemoPlayerCard(demo: DemoStrokeSequence) {
                                 lineTo(stroke.points[i].x * sx, stroke.points[i].y * sy)
                             }
                         }
-                        drawPath(path, color = Color(0xFF4F46E5), style = Stroke(width = 4f))
+                        val demoColor = stroke.color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                            ?: Color(0xFF4F46E5)
+                        val demoWidth = stroke.widthPx?.let { it * minOf(sx, sy) } ?: 4f
+                        drawPath(path, color = demoColor, style = Stroke(width = demoWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                     budget -= takeCount
                 }
@@ -392,6 +401,27 @@ private fun VectorDiagramCard(diagram: DiagramSpec) {
                     val w = (p.width * k * 1.6f).coerceAtLeast(1.5f)
                     val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
                     val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
+                    val fill = p.fill?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                    if (fill != null) {
+                        when (p.shape) {
+                            "RECT" -> drawRect(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
+                            "OVAL" -> drawOval(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
+                            "POLYLINE" -> if (p.points.size >= 6) {
+                                drawPath(
+                                    Path().apply {
+                                        val s0 = pt(p.points[0], p.points[1])
+                                        moveTo(s0.x, s0.y)
+                                        var i = 2
+                                        while (i + 1 < p.points.size) {
+                                            val q = pt(p.points[i], p.points[i + 1]); lineTo(q.x, q.y); i += 2
+                                        }
+                                        close()
+                                    },
+                                    fill,
+                                )
+                            }
+                        }
+                    }
                     when (p.shape) {
                         "LINE" -> drawLine(c, pt(p.x1, p.y1), pt(p.x2, p.y2), strokeWidth = w, cap = StrokeCap.Round, pathEffect = effect)
                         "ARROW" -> {
@@ -438,20 +468,22 @@ private fun ExercisePracticeView(
     modifier: Modifier = Modifier,
 ) {
     val ex = ui.selectedExercise ?: return
+    val guide = remember(ex.id, ui.activeGuideLevel) {
+        PracticeGuideGeometry.build(ex.guideSpecJson, ui.activeGuideLevel)
+    }
+    var mirrored by remember(ex.id) { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = viewModel::navigateBackToMap) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
             }
             Text("${ex.id} · ${ex.title}", style = MaterialTheme.typography.titleMedium)
         }
-        Text(ex.instructions, style = MaterialTheme.typography.bodySmall)
-
-        // 3-level guide selector (FULL / KEY_POINTS / NONE) — drawn on the canvas below.
+    }
+    val instructions: @Composable () -> Unit = { Text(ex.instructions, style = MaterialTheme.typography.bodySmall) }
+    val guideChips: @Composable () -> Unit = {
+        // 3-level guide selector (FULL / KEY_POINTS / NONE) — drawn on the canvas.
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GuideLevel.entries.forEach { level ->
                 FilterChip(
@@ -469,64 +501,95 @@ private fun ExercisePracticeView(
                 )
             }
         }
-
-        val guide = remember(ex.id, ui.activeGuideLevel) {
-            PracticeGuideGeometry.build(ex.guideSpecJson, ui.activeGuideLevel)
-        }
-        var mirrored by remember(ex.id) { mutableStateOf(false) }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            PracticeCanvas(
-                strokes = ui.practiceStrokes,
-                guide = guide,
-                onStrokeFinished = viewModel::addPracticeStroke,
-                mirrored = mirrored,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = mirrored, onClick = { mirrored = !mirrored }, label = { Text("좌우 반전 보기") })
-            when {
-                mirrored -> Text("보기 전용: 반전 중에는 그릴 수 없습니다.", style = MaterialTheme.typography.labelSmall)
-                guide.hideReferenceWhileDrawing -> Text("기억 과제: 그리기 시작하면 모델이 사라집니다.", style = MaterialTheme.typography.labelSmall)
-                guide.isEmpty && guide.reference.isEmpty() && ui.activeGuideLevel != GuideLevel.NONE ->
-                    Text("기하 목표가 없는 자가 점검 과제라 가이드 선이 표시되지 않습니다.", style = MaterialTheme.typography.labelSmall)
+    }
+    val canvas: @Composable () -> Unit = {
+        PracticeCanvas(
+            strokes = ui.practiceStrokes,
+            guide = guide,
+            onStrokeFinished = viewModel::addPracticeStroke,
+            mirrored = mirrored,
+            activeColorArgb = ui.practiceColorArgb,
+            activeSizePx = ui.practiceColorSpec?.brushPx ?: PracticeStrokeFactory.PENCIL_PX,
+        )
+    }
+    val controls: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ui.practiceColorSpec?.let { colorSpec ->
+                PracticeColorBar(spec = colorSpec, selectedArgb = ui.practiceColorArgb, onSelect = viewModel::setPracticeColor)
             }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = viewModel::undoPracticeStroke, enabled = ui.practiceStrokes.isNotEmpty()) {
-                Text("되돌리기")
-            }
-            OutlinedButton(onClick = viewModel::clearPractice, enabled = ui.practiceStrokes.isNotEmpty() || ui.lastEvaluation != null) {
-                Text(if (ui.lastEvaluation != null) "다시 하기" else "모두 지우기")
-            }
-            Button(onClick = viewModel::submitCurrentExercise, modifier = Modifier.testTag("practice_submit")) {
-                Text("제출 및 평가")
-            }
-        }
-
-        ui.practiceNoticeKo?.let { notice ->
-            Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-
-        ui.lastEvaluation?.let { eval ->
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = if (eval.score != null) "기하 평가 점수: ${eval.score}점" else "자가 점검 루브릭 평가 (단일 점수 없음)",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(eval.rubricSummaryKo, style = MaterialTheme.typography.bodySmall)
-                    eval.detailsKo.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mirrored, onClick = { mirrored = !mirrored }, label = { Text("좌우 반전 보기") })
+                when {
+                    mirrored -> Text("보기 전용: 반전 중에는 그릴 수 없습니다.", style = MaterialTheme.typography.labelSmall)
+                    guide.hideReferenceWhileDrawing -> Text("기억 과제: 그리기 시작하면 모델이 사라집니다.", style = MaterialTheme.typography.labelSmall)
+                    guide.isEmpty && guide.reference.isEmpty() && ui.activeGuideLevel != GuideLevel.NONE ->
+                        Text("기하 목표가 없는 자가 점검 과제라 가이드 선이 표시되지 않습니다.", style = MaterialTheme.typography.labelSmall)
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = viewModel::undoPracticeStroke, enabled = ui.practiceStrokes.isNotEmpty()) {
+                    Text("되돌리기")
+                }
+                OutlinedButton(onClick = viewModel::clearPractice, enabled = ui.practiceStrokes.isNotEmpty() || ui.lastEvaluation != null) {
+                    Text(if (ui.lastEvaluation != null) "다시 하기" else "모두 지우기")
+                }
+                Button(onClick = viewModel::submitCurrentExercise, modifier = Modifier.testTag("practice_submit")) {
+                    Text("제출 및 평가")
+                }
+            }
+            ui.practiceNoticeKo?.let { notice ->
+                Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            ui.lastEvaluation?.let { eval ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (eval.score != null) "기하 평가 점수: ${eval.score}점" else "자가 점검 루브릭 평가 (단일 점수 없음)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(eval.rubricSummaryKo, style = MaterialTheme.typography.bodySmall)
+                        eval.detailsKo.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().padding(16.dp)) {
+        // Read once here: the Row/Column scopes below cannot reach the constraints scope implicitly.
+        val availableWidth = maxWidth
+        val availableHeight = maxHeight
+        if (availableWidth > availableHeight) {
+            // Landscape / short windows: canvas on the left at full height, everything else in a
+            // scrollable side panel, so colour controls and long feedback never shrink the canvas.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { canvas() }
+                Column(
+                    modifier = Modifier
+                        .width(minOf(380.dp, availableWidth * 0.45f))
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    header()
+                    instructions()
+                    guideChips()
+                    controls()
+                }
+            }
+        } else {
+            val panelMax = availableHeight * 0.38f
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                header()
+                // Instructions and controls scroll inside capped heights; the canvas keeps the rest.
+                Box(Modifier.heightIn(max = availableHeight * 0.14f).verticalScroll(rememberScrollState())) { instructions() }
+                guideChips()
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { canvas() }
+                Box(Modifier.heightIn(max = panelMax).verticalScroll(rememberScrollState())) { controls() }
             }
         }
     }
