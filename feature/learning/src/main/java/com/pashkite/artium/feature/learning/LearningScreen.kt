@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -320,18 +321,32 @@ private fun LessonDetailView(
 @Composable
 private fun LessonReferencesCard(references: List<com.pashkite.artium.core.content.LessonReference>) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(androidx.compose.ui.platform.LocalContext.current)
     Card(modifier = Modifier.fillMaxWidth().testTag("lesson_references")) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("참고 자료 (외부 원본)", style = MaterialTheme.typography.titleSmall)
-            Text("공식 공개 자료에서 라이선스를 확인한 작품입니다. 원본 열기는 인터넷이 필요합니다.", style = MaterialTheme.typography.labelSmall)
+            Text("참고 자료", style = MaterialTheme.typography.titleSmall)
+            Text("공식 공개 자료에서 라이선스를 확인한 작품입니다. 그림은 앱에 들어 있어 인터넷 없이 보이고, 원본 열기만 인터넷이 필요합니다.", style = MaterialTheme.typography.labelSmall)
             references.forEach { ref ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val img = remember(ref.id) { images.byId(ref.id) }
+                    val bmp = remember(ref.id) { img?.let { images.bitmap(it, 960) } }
+                    if (bmp != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "${ref.title}, ${ref.author}",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                        )
+                    }
                     Text(ref.whyKo, style = MaterialTheme.typography.bodySmall)
                     Text(
                         "${ref.title} — ${ref.author}" + (if (ref.date.isNotBlank()) " (${ref.date})" else ""),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text("${ref.provider} · ${ref.license} · 확인일 ${ref.verifiedDate}", style = MaterialTheme.typography.labelSmall)
+                    img?.modificationNote?.takeIf { it.isNotBlank() }?.let {
+                        Text("수정: $it", style = MaterialTheme.typography.labelSmall)
+                    }
                     TextButton(onClick = { runCatching { uriHandler.openUri(ref.sourceUrl) } }) { Text("원본 열기") }
                 }
             }

@@ -1,6 +1,14 @@
 package com.pashkite.artium.feature.practice
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
+import com.pashkite.artium.core.content.ReferenceImage
+import com.pashkite.artium.core.content.ReferenceImageLibrary
+import com.pashkite.artium.core.model.repository.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewModelScope
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.PracticeSession
@@ -35,12 +43,66 @@ data class PracticeUiState(
     val selectedJointId: String = "shoulder_R",
     val camera: MannequinCamera = MannequinCamera(),
     val statusMessageKo: String? = null,
+    /** Bundled pose image shown for each croquis step (same order as [croquisSteps]). */
+    val croquisImages: List<ReferenceImage> = emptyList(),
+    val croquisRunning: Boolean = false,
+    val croquisFinished: Boolean = false,
+    /** Originals available for copy study, and the one chosen. */
+    val copyOriginals: List<ReferenceImage> = emptyList(),
+    val copyOriginalId: String? = null,
+    val copyStartedAtMs: Long = 0L,
 )
 
 @HiltViewModel
 class PracticeViewModel @Inject constructor(
     private val practiceRepository: PracticeRepository,
+    @ApplicationContext private val appContext: Context,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
+
+    val images: ReferenceImageLibrary = ReferenceImageLibrary.of(appContext)
+    private var tickJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
+            val originals = images.forUse("copy", nude)
+            _uiState.value = _uiState.value.copy(
+                copyOriginals = originals,
+                copyOriginalId = originals.firstOrNull()?.id,
+                copyStartedAtMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    /** Re-evaluates the remaining time and moves to the next pose when a step runs out. */
+    fun tickCroquis() {
+        val advanced = timer.tickAndAdvanceIfNeeded()
+        _uiState.value = _uiState.value.copy(
+            currentCroquisIndex = timer.currentIndex,
+            croquisRemainingSeconds = timer.remainingSeconds(),
+            croquisPaused = timer.isPaused,
+            croquisFinished = timer.isCompleted,
+            croquisRunning = !timer.isCompleted,
+            statusMessageKo = if (timer.isCompleted) "크로키 수업을 마쳤습니다. 수고했어요!" else if (advanced) null else _uiState.value.statusMessageKo,
+        )
+        if (timer.isCompleted) tickJob?.cancel()
+    }
+
+    private fun startTicking() {
+        tickJob?.cancel()
+        tickJob = viewModelScope.launch {
+            while (true) {
+                delay(250L)
+                tickCroquis()
+            }
+        }
+    }
+
+    fun onAppBackgrounded() {
+        timer.onAppBackgrounded()
+        tickCroquis()
+    }
 
     private val _uiState = MutableStateFlow(PracticeUiState())
     val uiState: StateFlow<PracticeUiState> = _uiState.asStateFlow()
@@ -54,14 +116,30 @@ class PracticeViewModel @Inject constructor(
     fun start15MinCroquisClass() {
         val steps = OfflineCroquisPool.build15MinuteStagedClass(clothedOnly = _uiState.value.clothedOnlyFilter)
         timer = MonotonicCroquisTimer(steps)
-        timer.startOrResume()
-        _uiState.value = _uiState.value.copy(
-            croquisSteps = steps,
-            currentCroquisIndex = 0,
-            croquisRemainingSeconds = timer.remainingSeconds(),
-            croquisPaused = false,
-            statusMessageKo = "15분 단계 크로키 수업(30초×6 + 60초×4 + 120초×4)을 시작했습니다.",
-        )
+        viewModelScope.launch {
+            val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
+            // Different poses each session, no repeats within a session while the pool lasts (PRODUCT_SPEC §65).
+            val pool = images.forUse("croquis", nude).shuffled()
+            val chosen = if (pool.isEmpty()) emptyList() else List(steps.size) { pool[it % pool.size] }
+            timer.startOrResume()
+            _uiState.value = _uiState.value.copy(
+                croquisSteps = steps,
+                croquisImages = chosen,
+                currentCroquisIndex = 0,
+                croquisRemainingSeconds = timer.remainingSeconds(),
+                croquisPaused = false,
+                croquisRunning = true,
+                croquisFinished = false,
+                statusMessageKo = if (pool.isEmpty()) {
+                    "앱에 크로키 자료 이미지가 없습니다. 자료가 들어간 버전으로 업데이트해 주세요."
+                } else if (pool.size < steps.size) {
+                    "자료 ${pool.size}장으로 ${steps.size}포즈를 진행합니다(일부 반복)."
+                } else {
+                    null
+                },
+            )
+            startTicking()
+        }
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val sid = ArtiumId.newUuid()
@@ -88,11 +166,17 @@ class PracticeViewModel @Inject constructor(
 
     fun nextCroquisPose() {
         timer.advanceToNext()
-        _uiState.value = _uiState.value.copy(
-            currentCroquisIndex = timer.currentIndex,
-            croquisRemainingSeconds = timer.remainingSeconds(),
-            croquisPaused = timer.isPaused,
-        )
+        tickCroquis()
+    }
+
+    fun stopCroquis() {
+        tickJob?.cancel()
+        timer.pause()
+        _uiState.value = _uiState.value.copy(croquisRunning = false, croquisPaused = true)
+    }
+
+    fun selectCopyOriginal(id: String) {
+        _uiState.value = _uiState.value.copy(copyOriginalId = id, copyStartedAtMs = System.currentTimeMillis())
     }
 
     fun setCopyDisplayMode(mode: CopyStudyDisplayMode) {
@@ -119,8 +203,10 @@ class PracticeViewModel @Inject constructor(
 
     fun logCopyStudyAttempt() {
         val cs = _uiState.value.copyStudy
+        val startedAt = _uiState.value.copyStartedAtMs
         viewModelScope.launch {
             val now = System.currentTimeMillis()
+            val elapsedSec = if (startedAt > 0L) ((now - startedAt) / 1000L).toInt().coerceAtLeast(0) else 0
             val sid = ArtiumId.newUuid()
             practiceRepository.upsertSession(
                 PracticeSession(
@@ -138,8 +224,9 @@ class PracticeViewModel @Inject constructor(
                     id = ArtiumId.newUuid(),
                     sessionId = sid,
                     orderIndex = 0,
-                    targetDurationSeconds = 300,
-                    actualDurationSeconds = 300,
+                    // Real elapsed time since the original was opened (no fixed placeholder value).
+                    targetDurationSeconds = elapsedSec,
+                    actualDurationSeconds = elapsedSec,
                     isTracing = cs.isTracingSession,
                     completed = true,
                     completedAtMs = now,

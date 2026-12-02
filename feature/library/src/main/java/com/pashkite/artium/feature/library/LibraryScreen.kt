@@ -26,6 +26,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.heightIn
+import com.pashkite.artium.core.model.AcquisitionMode
+import com.pashkite.artium.core.model.RightsStatus
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -66,7 +70,32 @@ class LibraryViewModel @Inject constructor(
     private val assetRepository: AssetRepository,
     private val boardRepository: ReferenceBoardRepository,
     settingsRepository: com.pashkite.artium.core.model.repository.SettingsRepository,
+    @dagger.hilt.android.qualifiers.ApplicationContext appContext: android.content.Context,
 ) : ViewModel() {
+
+    /** Bundled, licence-checked images (offline). Curated works share ids with their image. */
+    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(appContext)
+
+    /** Verified figure studies from other open-access collections (Cleveland, Wellcome, Commons…). */
+    private val extraAssets: List<Asset> = images.all().filter { it.id.startsWith("EXT-") }.map { img ->
+        Asset(
+            id = img.id,
+            title = "${img.title} — ${img.author.ifBlank { "작가 미상" }}",
+            provider = img.provider,
+            category = "인체 자료 (크로키·모작)",
+            acquisitionMode = AcquisitionMode.LINK,
+            rightsStatus = RightsStatus.LINK_ONLY,
+            licenseName = img.license,
+            licenseUrl = img.licenseUrl.ifBlank { null },
+            author = img.author,
+            canonicalUrl = img.sourceUrl,
+            isClothedSafe = !img.adultNudity,
+            tags = listOf(img.provider, "번들 이미지", img.bundledDate),
+            createdAtMs = 1_700_000_000_000L,
+            updatedAtMs = 1_700_000_000_000L,
+        )
+    }
+    private val allAssets: List<Asset> = CuratedReferenceCatalog.ALL_CURATED_ASSETS + extraAssets
 
     /** Adult nude anatomy references are listed unless the user turned them off (default on, ADR-0003). */
     private val showAdultNude: StateFlow<Boolean> = settingsRepository.settings
@@ -79,7 +108,8 @@ class LibraryViewModel @Inject constructor(
     val boards: StateFlow<List<ReferenceBoard>> = boardRepository.observeBoards()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val curatedCategories: List<String> = CuratedReferenceCatalog.ALL_CURATED_ASSETS.map { it.category }.distinct()
+    val curatedCategories: List<String> = allAssets.map { it.category }.distinct()
+    val curatedCount: Int get() = allAssets.size
 
     fun selectTab(tab: LibraryTab) {
         _uiState.value = _uiState.value.copy(activeTab = tab)
@@ -96,7 +126,7 @@ class LibraryViewModel @Inject constructor(
     fun filteredCuratedAssets(): List<Asset> {
         val s = _uiState.value
         val q = s.searchQuery.trim()
-        return CuratedReferenceCatalog.ALL_CURATED_ASSETS.filter { asset ->
+        return allAssets.filter { asset ->
             (asset.isClothedSafe || showAdultNude.value) &&
                 (s.selectedCategory == null || asset.category == s.selectedCategory) &&
                 (q.isEmpty() || asset.title.contains(q, ignoreCase = true) || asset.provider.contains(q, ignoreCase = true))
@@ -112,9 +142,10 @@ class LibraryViewModel @Inject constructor(
                 createdAtMs = now,
                 updatedAtMs = now,
             )
+            val hasImage = images.byId(asset.id) != null
             val newItem = ReferenceBoardItem(
                 itemId = ArtiumId.newUuid(),
-                type = ReferenceBoardItemType.LINK,
+                type = if (hasImage) ReferenceBoardItemType.IMAGE_ASSET else ReferenceBoardItemType.LINK,
                 assetId = asset.id,
                 text = asset.title,
                 url = asset.canonicalUrl,
@@ -199,7 +230,7 @@ fun LibraryScreen(
                             FilterChip(
                                 selected = ui.selectedCategory == null,
                                 onClick = { viewModel.selectCategory(null) },
-                                label = { Text("전체 (${CuratedReferenceCatalog.ALL_CURATED_ASSETS.size})") },
+                                label = { Text("전체 (${viewModel.curatedCount})") },
                             )
                         }
                         items(viewModel.curatedCategories) { cat ->
@@ -214,8 +245,21 @@ fun LibraryScreen(
                         items(assets, key = { it.id }) { asset ->
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val img = remember(asset.id) { viewModel.images.byId(asset.id) }
+                                    val thumb = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 480) } }
+                                    thumb?.let {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = it.asImageBitmap(),
+                                            contentDescription = asset.title,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                                        )
+                                    }
                                     Text(asset.title, style = MaterialTheme.typography.titleSmall)
                                     Text("${asset.provider} · ${asset.licenseName}", style = MaterialTheme.typography.bodySmall)
+                                    img?.modificationNote?.takeIf { it.isNotBlank() }?.let {
+                                        Text("수정: $it", style = MaterialTheme.typography.labelSmall)
+                                    }
                                     Text(asset.canonicalUrl.orEmpty(), style = MaterialTheme.typography.labelSmall)
                                     OutlinedButton(onClick = { viewModel.pinAssetToDefaultBoard(asset) }) {
                                         Text("레퍼런스 보드에 고정")
@@ -252,6 +296,20 @@ fun LibraryScreen(
                         board.items.forEach { item ->
                             Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val boardBmp = remember(item.assetId) { item.assetId?.let { id -> viewModel.images.byId(id)?.let { viewModel.images.bitmap(it, 960) } } }
+                                    boardBmp?.let {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = it.asImageBitmap(),
+                                            contentDescription = item.text,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                            colorFilter = if (item.grayscale) {
+                                                androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+                                            } else {
+                                                null
+                                            },
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                                        )
+                                    }
                                     Text(item.text ?: item.url ?: "이미지 항목", style = MaterialTheme.typography.bodyMedium)
                                     Text(
                                         "출처: ${item.sourceAttribution ?: "-"} · 라이선스: ${item.licenseName ?: "-"} · 흑백: ${if (item.grayscale) "켜짐" else "꺼짐"}",

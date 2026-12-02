@@ -343,10 +343,41 @@ def main() -> None:
             if lid not in EXPECTED_LESSON_IDS:
                 fail(f"Reference {rid} points at unknown lesson {lid}")
 
+    # 8. Bundled reference images: every file present, hash matches, provenance complete, licence usable
+    import hashlib
+    img_manifest_path = ROOT / "core/content/src/main/assets/references/images.json"
+    images = json.loads(img_manifest_path.read_text(encoding="utf-8")) if img_manifest_path.exists() else []
+    img_allowed = re.compile(r"^(CC0|Public domain|PD|Public Domain Mark|CC BY(-SA)? \d|CC-BY(-SA)?-\d)", re.I)
+    img_ids = set()
+    for im in images:
+        iid = im.get("id")
+        if not iid or iid in img_ids:
+            fail(f"Image id missing or duplicated: {iid}")
+        img_ids.add(iid)
+        for key in ("file", "sha256", "title", "provider", "sourceUrl", "license", "modificationNote", "attribution"):
+            if not str(im.get(key, "")).strip():
+                fail(f"Image {iid} has no {key}")
+        if not img_allowed.search(im["license"]):
+            fail(f"Image {iid} has a licence the app cannot rely on: {im['license']}")
+        if re.search(r"\bBY\b", im["license"], re.I) and not im.get("author", "").strip() and "작가" not in im["attribution"]:
+            fail(f"Image {iid} is CC BY(-SA) but has no author/attribution")
+        f = ROOT / "core/content/src/main/assets" / im["file"]
+        if not f.exists():
+            fail(f"Image {iid} file missing: {im['file']}")
+        if hashlib.sha256(f.read_bytes()).hexdigest() != im["sha256"]:
+            fail(f"Image {iid} SHA-256 mismatch for {im['file']}")
+        if not set(im.get("uses", [])) <= {"lesson", "croquis", "copy", "library"}:
+            fail(f"Image {iid} has unknown uses {im.get('uses')}")
+    img_dir = ROOT / "core/content/src/main/assets/references/img"
+    if img_dir.exists():
+        stray = {p.name for p in img_dir.iterdir()} - {Path(im["file"]).name for im in images}
+        if stray:
+            fail(f"Bundled image files without provenance records: {sorted(stray)[:5]}")
+
     print(
         f"[CONTENT VALIDATION PASSED] 300 lessons, 600 distinct exercises, {len(skills)} skills, "
         f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG, "
-        f"{len(refs)} verified external references."
+        f"{len(refs)} verified external references, {len(images)} bundled reference images (SHA-256 checked)."
     )
 
     if not args.structure_only:
