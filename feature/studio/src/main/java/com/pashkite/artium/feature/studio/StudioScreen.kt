@@ -1095,7 +1095,7 @@ private fun AnimationWorkspaceContent(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("프레임 애니메이션 타임라인 (타임랩스와 완전 분리)", style = MaterialTheme.typography.titleMedium)
+        Text("프레임 애니메이션", style = MaterialTheme.typography.titleMedium)
         Text("현재 프레임: ${currentIndex + 1} / $frameCount · 속도: ${fps}fps", style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1113,7 +1113,7 @@ private fun AnimationWorkspaceContent(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("어니언 스킨 (이전/다음 프레임 투영)")
+            Text("어니언 스킨 (앞뒤 프레임 비쳐 보기)")
             Switch(checked = onionSkin, onCheckedChange = viewModel.animationController::setOnionSkin)
         }
 
