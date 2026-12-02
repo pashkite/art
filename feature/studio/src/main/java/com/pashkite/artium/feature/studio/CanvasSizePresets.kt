@@ -71,3 +71,50 @@ object CanvasSizeValidator {
         return Result.Valid(widthPx, heightPx, layerMb, warning)
     }
 }
+
+/** Length units for a new canvas. Physical units become pixels through the resolution (dpi). */
+enum class CanvasUnit(val labelKo: String, val mmPerUnit: Double?) {
+    PX("px", null),
+    MM("mm", 1.0),
+    CM("cm", 10.0),
+    INCH("inch", 25.4),
+    ;
+
+    /** Pixels for [value] in this unit at [dpi] (rounded, at least 1). */
+    fun toPx(value: Double, dpi: Int): Int {
+        val mm = mmPerUnit ?: return value.roundToIntSafe()
+        return (value * mm / 25.4 * dpi).roundToIntSafe()
+    }
+
+    /** [px] expressed in this unit at [dpi] (for switching units without changing the canvas). */
+    fun fromPx(px: Int, dpi: Int): Double {
+        val mm = mmPerUnit ?: return px.toDouble()
+        return px * 25.4 / dpi / mm
+    }
+
+}
+
+private fun Double.roundToIntSafe(): Int =
+    if (isNaN() || this < 1.0) 1 else if (this > Int.MAX_VALUE.toDouble()) Int.MAX_VALUE else kotlin.math.round(this).toInt()
+
+/** A print size given in millimetres; pixels depend on the chosen dpi. */
+data class PrintSizePreset(val id: String, val labelKo: String, val widthMm: Double, val heightMm: Double)
+
+object CanvasResolution {
+    const val MIN_DPI = 1
+    const val MAX_DPI = 2400
+    val QUICK_DPI = listOf(72, 150, 300, 350, 600)
+
+    val PRINT_PRESETS = listOf(
+        PrintSizePreset("a4", "A4", 210.0, 297.0),
+        PrintSizePreset("b5", "B5", 182.0, 257.0),
+        PrintSizePreset("a5", "A5", 148.0, 210.0),
+        PrintSizePreset("a3", "A3", 297.0, 420.0),
+        PrintSizePreset("postcard", "엽서", 100.0, 148.0),
+    )
+
+    /** Typed dpi, or null with no error message needed beyond the range shown in the UI. */
+    fun parseDpi(text: String): Int? = text.trim().toIntOrNull()?.takeIf { it in MIN_DPI..MAX_DPI }
+
+    fun parseLength(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+}

@@ -188,7 +188,7 @@ fun StudioScreen(
                 activeProjects = activeProjects,
                 trashedProjects = trashedProjects,
                 currentProjectId = canvasState.projectId,
-                onCreateProject = { name, type, w, h -> viewModel.createNewProjectEntry(name, type, w, h) },
+                onCreateProject = { name, type, w, h, dpi -> viewModel.createNewProjectEntry(name, type, w, h, dpi) },
                 onOpenProject = viewModel::openProject,
                 onRenameProject = viewModel::renameProject,
                 onTrash = viewModel::moveProjectToTrash,
@@ -856,7 +856,7 @@ private fun GalleryWorkspaceContent(
     activeProjects: List<Project>,
     trashedProjects: List<Project>,
     currentProjectId: String,
-    onCreateProject: (String, ProjectType, Int, Int) -> Unit,
+    onCreateProject: (String, ProjectType, Int, Int, Int) -> Unit,
     onOpenProject: (Project) -> Unit,
     onRenameProject: (Project, String) -> Unit,
     onTrash: (String) -> Unit,
@@ -918,8 +918,8 @@ private fun GalleryWorkspaceContent(
             NewCanvasSection(
                 title = newTitle,
                 onTitleChange = { newTitle = it },
-                onCreate = { type, w, h ->
-                    onCreateProject(newTitle, type, w, h)
+                onCreate = { type, w, h, dpi ->
+                    onCreateProject(newTitle, type, w, h, dpi)
                     newTitle = ""
                 },
             )
@@ -1104,37 +1104,40 @@ private fun AnimationWorkspaceContent(
 }
 
 /**
- * New artwork: pick a preset size or type a custom width × height in pixels.
- * Custom sizes are validated by [CanvasSizeValidator] before the project is created.
+ * New artwork: preset (screen sizes in px, print sizes in mm) or typed width × height in px, mm, cm or
+ * inch with a typed resolution (dpi). Pixel size = length × dpi; [CanvasSizeValidator] checks the result.
  */
 @Composable
 private fun NewCanvasSection(
     title: String,
     onTitleChange: (String) -> Unit,
-    onCreate: (ProjectType, Int, Int) -> Unit,
+    onCreate: (ProjectType, Int, Int, Int) -> Unit,
 ) {
-    var selectedPresetId by remember { mutableStateOf<String?>(CanvasSizePresets.DEFAULT.id) }
+    var unit by remember { mutableStateOf(CanvasUnit.PX) }
+    var dpiText by remember { mutableStateOf("350") }
     var widthText by remember { mutableStateOf(CanvasSizePresets.DEFAULT.widthPx.toString()) }
     var heightText by remember { mutableStateOf(CanvasSizePresets.DEFAULT.heightPx.toString()) }
-    val preset = CanvasSizePresets.ALL.firstOrNull { it.id == selectedPresetId }
-    val validation = CanvasSizeValidator.validate(widthText, heightText)
+    var selectedPresetId by remember { mutableStateOf<String?>(CanvasSizePresets.DEFAULT.id) }
+    val dpi = CanvasResolution.parseDpi(dpiText)
+    val wLen = CanvasResolution.parseLength(widthText)
+    val hLen = CanvasResolution.parseLength(heightText)
+    val pxW = if (dpi != null && wLen != null) unit.toPx(wLen, dpi) else null
+    val pxH = if (dpi != null && hLen != null) unit.toPx(hLen, dpi) else null
+    val validation = if (pxW != null && pxH != null) CanvasSizeValidator.validate(pxW, pxH) else null
+    val type = CanvasSizePresets.ALL.firstOrNull { it.id == selectedPresetId }?.type ?: ProjectType.FREE_DRAWING
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("새 작품 만들기", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = title,
-            onValueChange = onTitleChange,
-            label = { Text("작품 제목") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        Text("캔버스 크기", style = MaterialTheme.typography.labelLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("새 캔버스", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(value = title, onValueChange = onTitleChange, label = { Text("작품 이름") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+
+        Text("화면용 크기 (px)", style = MaterialTheme.typography.labelLarge)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(CanvasSizePresets.ALL, key = { it.id }) { p ->
                 FilterChip(
                     selected = selectedPresetId == p.id,
                     onClick = {
                         selectedPresetId = p.id
+                        unit = CanvasUnit.PX
                         widthText = p.widthPx.toString()
                         heightText = p.heightPx.toString()
                     },
@@ -1142,62 +1145,92 @@ private fun NewCanvasSection(
                 )
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Text("인쇄용 크기 (mm, 해상도에 따라 픽셀이 바뀜)", style = MaterialTheme.typography.labelLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(CanvasResolution.PRINT_PRESETS, key = { it.id }) { p ->
+                FilterChip(
+                    selected = selectedPresetId == p.id,
+                    onClick = {
+                        selectedPresetId = p.id
+                        unit = CanvasUnit.MM
+                        widthText = "%.0f".format(java.util.Locale.US, p.widthMm)
+                        heightText = "%.0f".format(java.util.Locale.US, p.heightMm)
+                    },
+                    label = { Text("${p.labelKo} ${p.widthMm.toInt()}×${p.heightMm.toInt()}mm") },
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = widthText,
-                onValueChange = { v ->
-                    widthText = v.filter(Char::isDigit).take(5)
-                    selectedPresetId = null
-                },
-                label = { Text("가로 px") },
+                onValueChange = { v -> widthText = v.filter { it.isDigit() || it == '.' || it == ',' }.take(8); selectedPresetId = null },
+                label = { Text("폭") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f).testTag("canvas_width_input"),
             )
             Text("×")
             OutlinedTextField(
                 value = heightText,
-                onValueChange = { v ->
-                    heightText = v.filter(Char::isDigit).take(5)
-                    selectedPresetId = null
-                },
-                label = { Text("세로 px") },
+                onValueChange = { v -> heightText = v.filter { it.isDigit() || it == '.' || it == ',' }.take(8); selectedPresetId = null },
+                label = { Text("높이") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f).testTag("canvas_height_input"),
             )
             TextButton(onClick = {
                 val w = widthText
                 widthText = heightText
                 heightText = w
-                selectedPresetId = null
             }) { Text("가로↔세로") }
         }
-        when (validation) {
-            is CanvasSizeValidator.Result.Invalid ->
-                Text(validation.reasonKo, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            is CanvasSizeValidator.Result.Valid -> {
-                Text(
-                    "${validation.widthPx}×${validation.heightPx}px · 레이어 1개당 약 ${validation.layerMemoryMb}MB" +
-                        if (preset == null) " · 사용자 지정" else "",
-                    style = MaterialTheme.typography.bodySmall,
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("단위")
+            CanvasUnit.entries.forEach { u ->
+                FilterChip(
+                    selected = unit == u,
+                    onClick = {
+                        // Keep the same canvas when switching units: convert the typed values.
+                        if (u != unit && dpi != null && pxW != null && pxH != null) {
+                            widthText = "%.2f".format(java.util.Locale.US, u.fromPx(pxW, dpi)).trimEnd('0').trimEnd('.')
+                            heightText = "%.2f".format(java.util.Locale.US, u.fromPx(pxH, dpi)).trimEnd('0').trimEnd('.')
+                        }
+                        unit = u
+                    },
+                    label = { Text(u.labelKo) },
                 )
-                validation.warningKo?.let {
-                    Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
-                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = dpiText,
+                onValueChange = { v -> dpiText = v.filter(Char::isDigit).take(4) },
+                label = { Text("해상도 (dpi)") },
+                singleLine = true,
+                isError = dpi == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(140.dp).testTag("canvas_dpi_input"),
+            )
+            CanvasResolution.QUICK_DPI.forEach { q ->
+                AssistChip(onClick = { dpiText = q.toString() }, label = { Text("$q") })
+            }
+        }
+        when {
+            dpi == null -> Text("해상도는 ${CanvasResolution.MIN_DPI}~${CanvasResolution.MAX_DPI} 사이 숫자로 입력하세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            pxW == null || pxH == null -> Text("폭과 높이를 숫자로 입력하세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            validation is CanvasSizeValidator.Result.Invalid -> Text("${pxW}×${pxH}px: ${validation.reasonKo}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            validation is CanvasSizeValidator.Result.Valid -> {
+                Text("실제 픽셀 ${validation.widthPx}×${validation.heightPx}px · ${dpi}dpi · 레이어 1장당 약 ${validation.layerMemoryMb}MB", style = MaterialTheme.typography.bodyMedium)
+                validation.warningKo?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall) }
             }
         }
         Button(
-            enabled = validation is CanvasSizeValidator.Result.Valid,
+            enabled = validation is CanvasSizeValidator.Result.Valid && dpi != null,
             onClick = {
-                (validation as? CanvasSizeValidator.Result.Valid)?.let { v ->
-                    onCreate(preset?.type ?: ProjectType.FREE_DRAWING, v.widthPx, v.heightPx)
-                }
+                (validation as? CanvasSizeValidator.Result.Valid)?.let { v -> onCreate(type, v.widthPx, v.heightPx, dpi ?: 350) }
             },
             modifier = Modifier.testTag("create_canvas_button"),
-        ) { Text("이 크기로 새 작품 만들기") }
+        ) { Text("만들기") }
     }
 }

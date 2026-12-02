@@ -88,7 +88,8 @@ enum class TimelapseRecordingState(val labelKo: String) {
 }
 
 data class StudioUiState(
-    val workspaceTab: StudioWorkspaceTab = StudioWorkspaceTab.CANVAS,
+    // The studio opens on the works list + new canvas (no blank default canvas pushed on the user).
+    val workspaceTab: StudioWorkspaceTab = StudioWorkspaceTab.GALLERY,
     val studioMode: StudioMode = StudioMode.BEGINNER,
     val focusMode: Boolean = false,
     val handMode: HandMode = HandMode.RIGHT,
@@ -378,6 +379,7 @@ class StudioViewModel(
                     type = existing?.type ?: ProjectType.FREE_DRAWING,
                     widthPx = s.widthPx,
                     heightPx = s.heightPx,
+                    dpi = existing?.dpi ?: 300,
                     filePath = artiumFile.absolutePath,
                     thumbnailPath = thumbFile.absolutePath,
                     timelapseEnabled = existing?.timelapseEnabled ?: true,
@@ -548,7 +550,7 @@ class StudioViewModel(
         }
     }
 
-    fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int) {
+    fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int, dpi: Int = 350) {
         viewModelScope.launch {
             saveMutex.withLock {
                 // Persist the current work *before* the document is reset (inside the same lock,
@@ -578,6 +580,7 @@ class StudioViewModel(
                     type = type,
                     widthPx = widthPx,
                     heightPx = heightPx,
+                    dpi = dpi,
                     filePath = artiumFile.absolutePath,
                     thumbnailPath = thumbFile.absolutePath,
                     timelapseEnabled = type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON,
