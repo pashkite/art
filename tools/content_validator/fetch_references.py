@@ -6,9 +6,9 @@ Sources (official APIs only, AGENTS.md "외부 자료는 원본 링크 또는 �
   * Wikimedia Commons MediaWiki Action API: only files whose extmetadata licence is public domain,
     CC0, CC BY or CC BY-SA, with the author and licence URL recorded.
 
-Every kept record is checked: the image URL must answer HTTP 200, a Commons file page must answer
-HTTP 200, and a Met object must come back from the official object API (its public web page rate-limits
-automated requests, so the page URL is the one that API record gives). Records whose tags,
+Every kept record is checked: its record (licence, author, page URL) must come back from the official
+API and its image URL must answer HTTP 200. The public web pages rate-limit automated requests, so page
+URLs are the ones those API records give. Records whose tags,
 categories or titles mention nudity are skipped (PRODUCT_SPEC §65: clothed references by default).
 Nothing is bundled into the app: the lesson shows title/author/licence and opens the original page.
 
@@ -172,7 +172,7 @@ def get(url, timeout=25, tries=5, read_all=True):
         except urllib.error.HTTPError as e:
             if e.code in (429, 503) and attempt < tries - 1:
                 retry = e.headers.get("Retry-After")
-                time.sleep(float(retry) if retry and retry.isdigit() else delay)
+                time.sleep(min(60.0, float(retry)) if retry and retry.isdigit() else delay)
                 delay *= 2
                 continue
             raise
@@ -229,29 +229,42 @@ def met_candidates(query, used, want=1):
     return out
 
 
+_last_commons = [0.0]
+
+
+def _commons(params):
+    """Commons API call, at least 3 s after the previous one (anonymous heavy queries are throttled)."""
+    wait = 3.0 - (time.time() - _last_commons[0])
+    if wait > 0:
+        time.sleep(wait)
+    _last_commons[0] = time.time()
+    _, body = get(f"{COMMONS_API}?{urllib.parse.urlencode(params)}")
+    return json.loads(body)
+
+
 def commons_candidates(query, used, want=1):
-    q = urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": 15,
-                                "gsrsearch": query, "prop": "imageinfo|categories", "cllimit": 50,
-                                "iiprop": "url|extmetadata|mime"})
-    _, body = get(f"{COMMONS_API}?{q}")
-    pages = sorted(json.loads(body).get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
+    # Light two-step query: titles from full-text search, then one imageinfo/extmetadata request.
+    found = _commons({"action": "query", "format": "json", "list": "search", "srnamespace": 6, "srlimit": 8, "srsearch": query})
+    titles = [h["title"] for h in found.get("query", {}).get("search", []) if f"commons:{h['title']}" not in used]
+    if not titles:
+        return []
+    info = _commons({"action": "query", "format": "json", "titles": "|".join(titles), "prop": "imageinfo", "iiprop": "url|extmetadata|mime"})
+    pages = {p["title"]: p for p in info.get("query", {}).get("pages", {}).values()}
     out = []
-    for p in pages:
-        if len(out) >= want:
-            break
-        key = f"commons:{p['title']}"
-        if key in used or not p.get("imageinfo"):
+    for title in titles:
+        p = pages.get(title)
+        if len(out) >= want or not p or not p.get("imageinfo"):
             continue
         ii = p["imageinfo"][0]
         m = ii.get("extmetadata", {})
         lic = strip_html(m.get("LicenseShortName", {}).get("value", ""))
-        cats = " ".join(c["title"] for c in p.get("categories", []))
-        if not ALLOWED_COMMONS.search(lic) or NUDE.search(p["title"] + " " + cats) or not ii.get("mime", "").startswith("image/"):
+        cats = strip_html(m.get("Categories", {}).get("value", ""))
+        if not ALLOWED_COMMONS.search(lic) or NUDE.search(title + " " + cats) or not ii.get("mime", "").startswith("image/"):
             continue
         author = strip_html(m.get("Artist", {}).get("value", "")) or "Unknown"
         rec = {
             "provider": "Wikimedia Commons",
-            "title": strip_html(m.get("ObjectName", {}).get("value", "")) or p["title"].removeprefix("File:"),
+            "title": strip_html(m.get("ObjectName", {}).get("value", "")) or title.removeprefix("File:"),
             "author": author[:160],
             "date": strip_html(m.get("DateTimeOriginal", {}).get("value", ""))[:40],
             "medium": "",
@@ -259,11 +272,11 @@ def commons_candidates(query, used, want=1):
             "licenseUrl": m.get("LicenseUrl", {}).get("value", "") or ("https://creativecommons.org/publicdomain/mark/1.0/" if "public domain" in lic.lower() or lic.upper().startswith("PD") else ""),
             "sourceUrl": ii["descriptionurl"],
             "imageUrl": ii["url"].split("?")[0],  # original on upload.wikimedia.org, tracking query removed
-            "key": key,
+            "key": f"commons:{title}",
         }
-        if ok(rec["sourceUrl"]) and ok(rec["imageUrl"]):
+        # The file record (licence, author, page URL) came from the official API; the image must load.
+        if rec["sourceUrl"].startswith("https://") and ok(rec["imageUrl"]):
             out.append(rec)
-        time.sleep(1.0)
     return out
 
 
@@ -315,7 +328,8 @@ def main():
         if not got:
             missing.append(lid)
         refs += got
-        print(f"{lid}: {len(got)}", file=sys.stderr)
+        print(f"{lid}: {len(got)}", file=sys.stderr, flush=True)
+        OUT.write_text(json.dumps(refs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")  # progress survives interruption
     OUT.write_text(json.dumps(refs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     write_library_kotlin(refs)
     print(f"wrote {len(refs)} references; lessons without a verified reference: {missing}")

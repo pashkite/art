@@ -1,0 +1,121 @@
+[
+ {
+  "id": "REF-F01-01-1",
+  "lessonIds": [
+   "F01-01"
+  ],
+  "whyKo": "펜 한 획으로 점과 점을 잇는 선 연습의 예",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Mountainous Landscape with a Rock, Trees, and Buildings",
+  "author": "Domenico Campagnola",
+  "date": "ca. 1520",
+  "medium": "Pen and brown ink",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459432",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/rl/web-large/DP220576.jpg"
+ },
+ {
+  "id": "REF-F01-02-1",
+  "lessonIds": [
+   "F01-02"
+  ],
+  "whyKo": "수평·수직선으로 짜인 건축 입면도",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Architectural Drawing",
+  "author": "Unknown",
+  "date": "1450–1500",
+  "medium": "Pen and brown ink over black chalk on vellum",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/471868",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/cl/web-large/DP260500.jpg"
+ },
+ {
+  "id": "REF-F01-03-1",
+  "lessonIds": [
+   "F01-03"
+  ],
+  "whyKo": "방향을 바꾸는 짧은 사선 획(반 고흐의 갈대 펜)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Wheat Field with Cypresses",
+  "author": "Vincent van Gogh",
+  "date": "1889",
+  "medium": "Oil on canvas",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436535",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg"
+ },
+ {
+  "id": "REF-F01-04-1",
+  "lessonIds": [
+   "F01-04"
+  ],
+  "whyKo": "길고 고른 판화 선",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Mountainous Landscape",
+  "author": "Tobias Verhaecht",
+  "date": "1576–1631",
+  "medium": "Pen and brown ink, brush and brown and blue wash",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/343694",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP801845.jpg"
+ },
+ {
+  "id": "REF-F01-05-1",
+  "lessonIds": [
+   "F01-05"
+  ],
+  "whyKo": "짧은 선을 이어 형태를 만드는 에칭",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "St. Jerome Reading in an Italian Landscape",
+  "author": "Rembrandt (Rembrandt van Rijn)",
+  "date": "ca. 1653",
+  "medium": "Etching, drypoint, and engraving on oatmeal paper; second state of two",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/360242",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP815611.jpg"
+ },
+ {
+  "id": "REF-F01-06-1",
+  "lessonIds": [
+   "F01-06"
+  ],
+  "whyKo": "부드러운 C곡선 장식 도안",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Design for Strapwork Ornament",
+  "author": "Anonymous, French, 19th century",
+  "date": "19th century",
+  "medium": "Graphite, pen and black ink",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/343763",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP809102.jpg"
+ },
+ {
+  "id": "REF-F01-07-1",
+  "lessonIds": [
+   "F01-07"
+  ],
+  "whyKo": "S곡선 장식 필치",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "A Line from the Chinese Poem “Grasses” by Bai Juyi",
+  "author": "Motsurin Jōtō (Bokusai)",
+  "date": "probably 17th–18th century",
+  "medium": "Hanging scroll; ink on paper",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/670887",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/as/web-large/DP-12232-297.jpg"
+ }
+]
