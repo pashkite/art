@@ -669,6 +669,24 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP828190.jpg"
  },
  {
+  "id": "REF-F03-10-1",
+  "lessonIds": [
+   "F03-10"
+  ],
+  "whyKo": "숨은 모서리까지 선으로 그린 정육면체(네커 큐브)",
+  "verifiedDate": "2026-12-02",
+  "provider": "Wikimedia Commons",
+  "title": "Necker cube is used to check optical illusion",
+  "author": "TNSE PARTHI DIET ARY",
+  "date": "2017-07-13",
+  "medium": "",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Necker_cube_is_used_to_check_optical_illusion.gif",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/5/58/Necker_cube_is_used_to_check_optical_illusion.gif",
+  "adultNudity": false
+ },
+ {
   "id": "REF-F03-11-1",
   "lessonIds": [
    "F03-11"
@@ -1013,17 +1031,17 @@
   "lessonIds": [
    "F05-01"
   ],
-  "whyKo": "회색조 명도 단계(그리자유 회화)",
+  "whyKo": "색 없이 명도만으로 그린 유화 스케치",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Grisaille Panels",
-  "author": "Unknown",
-  "date": "1270–80",
-  "medium": "Pot-metal and colorless glass with vitreous paint",
+  "title": "James MacAlister (Sketch)",
+  "author": "Thomas Eakins",
+  "date": "ca. 1895",
+  "medium": "Oil on canvas",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/478999",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/cl/web-large/DP273207.jpg",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10817",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/ap67.187.206.jpg",
   "adultNudity": false
  },
  {
@@ -1455,6 +1473,24 @@
   "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/ap74.30.jpg"
  },
  {
+  "id": "REF-F06-12-1",
+  "lessonIds": [
+   "F06-12"
+  ],
+  "whyKo": "야외의 빛과 주변 색이 비치는 수채(사전트)",
+  "verifiedDate": "2026-12-02",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "title": "Man with Red Drapery",
+  "author": "John Singer Sargent",
+  "date": "After 1900",
+  "medium": "Watercolor and graphite on white wove paper",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12089",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/DT11905.jpg",
+  "adultNudity": true
+ },
+ {
   "id": "REF-F06-13-1",
   "lessonIds": [
    "F06-13"
@@ -1641,24 +1677,6 @@
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://www.metmuseum.org/art/collection/search/14900",
   "imageUrl": "https://images.metmuseum.org/CRDImages/ad/web-large/246952.jpg"
- },
- {
-  "id": "REF-F07-09-1",
-  "lessonIds": [
-   "F07-09"
-  ],
-  "whyKo": "흑백 덩어리로 구성된 목판화",
-  "verifiedDate": "2026-12-02",
-  "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Black and White Print of Butterfly and Flower (a Pink)",
-  "author": "Utagawa Hiroshige",
-  "date": "",
-  "medium": "Woodblock print; ink and color on paper",
-  "license": "CC0 1.0 (Public Domain)",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/56702",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/as/web-large/DP121507.jpg",
-  "adultNudity": false
  },
  {
   "id": "REF-F07-10-1",
@@ -1891,18 +1909,18 @@
   "lessonIds": [
    "H01-06"
   ],
-  "whyKo": "옷 입은 전신의 비례를 재 볼 수 있는 전신 도판",
+  "whyKo": "옷 입은 전신의 비례를 재 볼 수 있는 패션 도판",
   "verifiedDate": "2026-12-02",
   "provider": "The Metropolitan Museum of Art (Open Access)",
-  "title": "Wilton Garden, plate 1",
-  "author": "Isaac de Caus",
-  "date": "ca. 1640",
-  "medium": "Etching",
+  "title": "Habitus variarum orbis gentium / Omnium pene Europae, Asiae, Aphricae atque Americae Gentium Habitus",
+  "author": "Abraham de Bruyn",
+  "date": "1581",
+  "medium": "Engravings; Old full calf gold-tooled binding",
   "license": "CC0 1.0 (Public Domain)",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "sourceUrl": "https://www.metmuseum.org/art/collection/search/697178",
-  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/DP105007.jpg",
-  "adultNudity": false
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/346232",
+  "imageUrl": "https://images.metmuseum.org/CRDImages/dp/web-large/MM56592.jpg",
+  "adultNudity": true
  },
  {
   "id": "REF-H01-06-2",
@@ -1912,14 +1930,14 @@
   "whyKo": "인체 비례 연구(레오나르도 비트루비우스 인체도, 성인 누드 해부학 자료)",
   "verifiedDate": "2026-12-02",
   "provider": "Wikimedia Commons",
-  "title": "Vitruvian Manlabel QS:Les,\"Hombre de Vitruvio\"label QS:Lis,\"Vitrúvíski maðurinn\"label QS:Lms,\"L'uomo vitruviano\"label QS:Len-gb,\"Vitruvian Man\"label QS:Lbg,\"Витрувиански човек\"label QS:Lro,\"Omul Vitruvian\"label QS:Lzh-hk,\"維特魯威人\"label QS:Lsk,\"Vitruviánsky muž\"label QS:Luk,\"Вітрувіанська людина\"label QS:Lzh-hant,\"維特魯威人\"label QS:Lzh-cn,\"维特鲁威人\"label QS:Lko,\"비트루비우스적 인간\"label QS:Las,\"ৱিত্ৰুৱীয় মানুহ\"label QS:Leo,\"Vitruvia homo\"label QS:Lmk,\"Витрувиев човек\"label QS:Lbs,\"Vitruvijanski čovjek\"label QS:Lsyl,\"ꠅꠤꠔ꠆ꠞꠥꠅꠤꠅ ꠝꠣꠘꠥꠡ\"label QS:Lbn,\"ভিত্রুভিয়ানো মানব\"label QS:Lfr,\"Homme de Vitruve\"label QS:Lhr,\"Vitruvijev čovjek\"label QS:Lvi,\"Người Vitruvius\"label QS:Llv,\"Vitrūvija cilvēks\"label QS:Laf,\"Vitruviaanse Man\"label QS:Lsr,\"Витрувијев човек\"label QS:Lzu,\"The Vitruvian Man\"label QS:Lzh-sg,\"维特鲁威人\"label QS:Lnb,\"Den vitruviske mann\"label QS:Laz,\"Vitruvius insanı\"label QS:Len,\"Vitruvian Man\"label QS:Lar,\"الرجل الفيتروفي\"label QS:Lhu,\"Vitruvius-tanulmány\"label QS:Lgu,\"da vinci\"label QS:Leu,\"Vitruvioren gizona\"label QS:Last,\"Home de Vitruvio\"label QS:Lca,\"Home de Vitruvi\"label QS:Lde,\"Vitruvianischer Mensch\"label QS:Lbe,\"Вітрувіянскі чалавек\"label QS:Lhy,\"Վիտրուվիանյան մարդ\"label QS:Lzh,\"维特鲁威人\"label QS:Lda,\"Homo Vitruvianus\"label QS:Lka,\"ვიტრუვიანელი ადამიანი\"label QS:Lja,\"ウィトルウィウス的人体図\"label QS:Lhe,\"האדם הוויטרובי\"label QS:Lla,\"Homo Vitruvianus\"label QS:Lhi,\"विट्रुवियन मैन\"label QS:Lwuu,\"维特鲁威人\"label QS:Lfi,\"Vitruviuksen mies\"label QS:Lhyw,\"Վիդրովանեան մարդ\"label QS:Lta,\"விட்ருவியன் மனிதன்\"label QS:Lit,\"Uomo vitruviano\"label QS:Lsq,\"Njeriu Vitruvian\"label QS:Lel,\"Άνθρωπος του Βιτρούβιου\"label QS:Lid,\"Manusia Vitruvian\"label QS:Loc,\"Òme de Vitruvi\"label QS:Lru,\"Витрувианский человек\"label QS:Ltr,\"Vitruvius Adamı\"label QS:Lsr-ec,\"Витрувијев човек\"label QS:Lsr-el,\"Vitruvijev čovek\"label QS:Lcy,\"Dyn Vitruvius\"label QS:Lzh-tw,\"維特魯威人\"label QS:Lsco,\"Vitruvian Man\"label QS:Llt,\"Vitruvijaus žmogus\"label QS:Lsl,\"Vitruvijev človek\"label QS:Ltl,\"Lalaking Vitruvio\"label QS:Lsv,\"Vitruvianske mannen\"label QS:Lth,\"วิทรูเวียนแมน\"label QS:Lwar,\"Tawotawo ni Vitruvio\"label QS:Lpl,\"Człowiek witruwiański\"label QS:Lml,\"വിട്രൂവിയൻ മാൻ\"label QS:Lnl,\"Vitruviusman\"label QS:Lary,\"الراجل لڤيتروڤي (ليوناردو دا ڤينشي)\"label QS:Lfa,\"مرد ویتروین\"label QS:Lpt,\"Homem Vitruviano\"label QS:Lsh,\"Vitruvijev čovjek\"label QS:Lgl,\"O home de Vitruvio\"label QS:Lcs,\"Vitruviánský muž\"label QS:Lzh-hans,\"维特鲁威人\"label QS:Lcv,\"Витрувий этемӗ\"",
+  "title": "Vitruvian Man",
   "author": "Leonardo da Vinci",
-  "date": "circa 1492date QS:P571,+1492-00-00T00:00",
+  "date": "1492date QS:P571,+1492-00-00T00:00:00Z/9",
   "medium": "",
   "license": "Public domain",
   "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
-  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Da_Vinci_Vitruve_Luc_Viatour.jpg",
-  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/2/22/Da_Vinci_Vitruve_Luc_Viatour.jpg",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Vitruvian.jpg",
+  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/1/17/Vitruvian.jpg",
   "adultNudity": true
  },
  {
