@@ -156,13 +156,17 @@ def items():
     return out
 
 
+# Verified but not useful as a picture (visual review 2026-12-02): text-only plate pages.
+EXCLUDED_IDS = {"EXT-025", "EXT-026"}
+
+
 def uses_for(it):
     uses = ["library", "copy"]
     if it["lessonIds"]:
         uses.append("lesson")
-    text = f"{it['title']} {it['whyKo']}"
+    text = f"{it['title']} {it['whyKo']}".replace("_", " ")
     track = it["lessonIds"][0][:3] if it["lessonIds"] else ""
-    if (track == "H01" or not it["lessonIds"]) and CROQUIS_WORDS.search(text) and not NOT_CROQUIS_WORDS.search(it["title"]):
+    if (track == "H01" or not it["lessonIds"]) and CROQUIS_WORDS.search(text) and not NOT_CROQUIS_WORDS.search(it["title"].replace("_", " ")):
         uses.append("croquis")
     return uses
 
@@ -177,7 +181,21 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     existing = {e["id"]: e for e in json.load(open(MANIFEST, encoding="utf-8"))} if os.path.exists(MANIFEST) else {}
     manifest = dict(existing)
-    todo = [it for it in items() if (not only or it["id"] in only)]
+    if "--reclassify" in sys.argv:
+        # Re-apply exclusions and use tags to the existing bundle without downloading again.
+        for iid in list(manifest):
+            if iid in EXCLUDED_IDS:
+                path = os.path.join(ASSETS, manifest.pop(iid)["file"])
+                if os.path.exists(path):
+                    os.remove(path)
+            else:
+                manifest[iid]["uses"] = uses_for(manifest[iid])
+        with open(MANIFEST, "w", encoding="utf-8") as f:
+            json.dump(sorted(manifest.values(), key=lambda e: e["id"]), f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        print("reclassified", len(manifest))
+        return
+    todo = [it for it in items() if (not only or it["id"] in only) and it["id"] not in EXCLUDED_IDS]
     if limit:
         todo = todo[:limit]
     failures = []
