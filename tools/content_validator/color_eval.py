@@ -103,14 +103,22 @@ def _covers(stroke, x, y):
     return False
 
 
-def _measure_region(poly, strokes):
+def region_contains(region):
+    """Point test for a spec region: inside its polygon and outside every hole."""
+    poly = list(zip(region["polygon"][0::2], region["polygon"][1::2]))
+    holes = [list(zip(h[0::2], h[1::2])) for h in region.get("holes", [])]
+    return lambda x, y: inside(poly, x, y) and not any(inside(h, x, y) for h in holes)
+
+
+def _measure_region(poly, strokes, contains=None):
+    contains = contains or (lambda x, y: inside(poly, x, y))
     xs, ys = [p[0] for p in poly], [p[1] for p in poly]
     samples = []
     y = min(ys) + SAMPLE_STEP / 2
     while y < max(ys):
         x = min(xs) + SAMPLE_STEP / 2
         while x < max(xs):
-            if inside(poly, x, y):
+            if contains(x, y):
                 samples.append((x, y))
             x += SAMPLE_STEP
         y += SAMPLE_STEP
@@ -120,12 +128,13 @@ def _measure_region(poly, strokes):
     for sx, sy in samples:
         for s in reversed(strokes):
             if _covers(s, sx, sy):
-                painted.append(s["lin"])
+                painted.append(s["hex"].upper())
                 break
     if not painted:
         return 0.0, None
-    avg = tuple(sum(c[i] for c in painted) / len(painted) for i in range(3))
-    return len(painted) / len(samples), measure(avg)
+    # Dominant colour (as in the app): spill from a neighbouring region's marker is brushwork, not colour.
+    dominant = max(set(painted), key=painted.count)
+    return len(painted) / len(samples), measure_hex(dominant)
 
 
 def _falloff(d, tol):
@@ -145,7 +154,7 @@ def evaluate(spec, strokes):
     measured = {}
     for r in regions:
         poly = list(zip(r["polygon"][0::2], r["polygon"][1::2]))
-        measured[r["id"]] = _measure_region(poly, strokes)
+        measured[r["id"]] = _measure_region(poly, strokes, region_contains(r))
     details, items = [], []
 
     def cf(rid):
@@ -201,7 +210,7 @@ def evaluate(spec, strokes):
     return max(0, min(100, round(total * 100))), details
 
 
-def zigzag_fill(poly, brush, step_ratio=0.8):
+def zigzag_fill(poly, brush, step_ratio=0.8, contains=None):
     """A learner-like fill of a polygon: horizontal passes one brush apart, clipped to the polygon.
     Returns a list of paths: rows with a single inside run join into one zig-zag; a row that the polygon
     splits (concave shapes) starts separate paths, so no pass crosses outside the region."""
@@ -211,7 +220,8 @@ def zigzag_fill(poly, brush, step_ratio=0.8):
     y = min(ys) + brush / 2
     flip = False
     while y <= max(ys) - brush / 2 + 1:
-        inside_xs = [x for x in _frange(min(xs), max(xs), 4) if inside(poly, x, y)]
+        test = contains or (lambda px, py: inside(poly, px, py))
+        inside_xs = [x for x in _frange(min(xs), max(xs), 4) if test(x, y)]
         runs = []
         for x in inside_xs:
             if runs and x - runs[-1][1] <= 4.01:

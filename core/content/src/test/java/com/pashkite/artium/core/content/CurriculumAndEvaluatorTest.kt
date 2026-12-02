@@ -303,13 +303,16 @@ class CurriculumAndEvaluatorTest {
         spec["regions"]!!.jsonArray.forEachIndexed { ri, el ->
             val r = el.jsonObject
             val poly = r["polygon"]!!.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).map { it[0] to it[1] }
+            // A learner paints around a region's holes (e.g. the snow around the crow), as the generator's fills do.
+            val holes = r["holes"]?.jsonArray?.map { h -> h.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).map { it[0] to it[1] } }.orEmpty()
+            fun paintable(x: Float, y: Float) = ColorRegionEvaluator.inside(poly, x, y) && holes.none { ColorRegionEvaluator.inside(it, x, y) }
             val argb = colorOf(r)
             var y = poly.minOf { it.second } + brush / 2
             while (y <= poly.maxOf { it.second } - brush / 2 + 1) {
                 var x = poly.minOf { it.first }
                 var runStart: Float? = null
                 while (x <= poly.maxOf { it.first } + 4f) {
-                    val inside = ColorRegionEvaluator.inside(poly, x, y)
+                    val inside = paintable(x, y)
                     if (inside && runStart == null) runStart = x
                     if (!inside && runStart != null) {
                         val pts = lerp(Vec2(runStart, y), Vec2(x - 4f, y), 8)
@@ -359,6 +362,42 @@ class CurriculumAndEvaluatorTest {
             }
         }
         f06.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+            assertThat(ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList()).detailsKo.size).isAtLeast(4)
+        }
+    }
+
+    @Test
+    fun f07AuthoredCompositionExercises_placementsAndValuePlansScoreHigh_andOneColorScoresLow() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val f07 = bundle.exercises.filter { it.lessonId.startsWith("F07-") }
+        assertThat(f07).hasSize(30)
+        assertThat(f07.count { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }).isAtLeast(29)
+        for (ex in f07.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            when (spec["targetType"]!!.jsonPrimitive.content) {
+                "LINE_SEGMENTS" -> {
+                    spec["segments"]!!.jsonArray.forEach { seg ->
+                        val o = seg.jsonObject
+                        for (k in listOf("x1", "y1", "x2", "y2")) {
+                            assertWithMessage("${ex.id} $k").that(num(o, k)).isIn(com.google.common.collect.Range.closed(-5f, 1085f))
+                        }
+                    }
+                    val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+                    assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+                }
+                "COLOR_REGIONS" -> {
+                    val good = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson,
+                        paintRegions(spec) { ColorScience.parseHex(it["example"]!!.jsonPrimitive.content) })
+                    assertWithMessage("${ex.id}: ${good.detailsKo}").that(good.score).isAtLeast(90)
+                    val first = ColorScience.parseHex(spec["regions"]!!.jsonArray.first().jsonObject["example"]!!.jsonPrimitive.content)
+                    val flat = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, paintRegions(spec) { first })
+                    assertWithMessage("${ex.id} one colour: ${flat.detailsKo}").that(flat.score!!).isLessThan(good.score!! - 15)
+                }
+                else -> error("${ex.id}: unexpected target ${spec["targetType"]}")
+            }
+        }
+        f07.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
             assertThat(ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList()).detailsKo.size).isAtLeast(4)
         }
     }

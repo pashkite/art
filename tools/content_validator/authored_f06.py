@@ -104,7 +104,12 @@ def fpoly(pts, fill=None, color=INK, width=2, closed=True):
 def layout(spec_regions, fills=None, color=INK, width=2):
     """Region outlines of an exercise layout, optionally filled ({region id: hex})."""
     fills = fills or {}
-    return [fpoly(list(zip(r["polygon"][0::2], r["polygon"][1::2])), fills.get(r["id"]), color, width) for r in spec_regions]
+    out = []
+    for r in spec_regions:
+        out.append(fpoly(list(zip(r["polygon"][0::2], r["polygon"][1::2])), fills.get(r["id"]), color, width))
+        # Holes (areas cut out of a region) stay unpainted paper.
+        out += [fpoly(list(zip(h[0::2], h[1::2])), "#FFFFFF" if r["id"] in fills else None, color, width) for h in r.get("holes", [])]
+    return out
 
 
 def examples(spec_regions):

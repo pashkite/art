@@ -115,4 +115,19 @@ class ColorRegionEvaluatorTest {
         val res = eval(twoBoxes, listOf(paint("a", 100f, 100f, 500f, 500f, 0xFFE8731C), eraser))
         assertThat(res.detailsKo.joinToString()).contains("오른쪽: 칠하지 않음")
     }
+
+    @Test
+    fun holesAreNotPartOfTheRegion() {
+        // A blue sky with a kite cut out of it: red paint on the kite must not spoil the sky's colour,
+        // and the unpainted kite area must not lower the sky's coverage.
+        val spec = """{"targetType":"COLOR_REGIONS","minCoverage":0.9,"regions":[
+            {"id":"sky","labelKo":"하늘","polygon":[100,100,900,100,900,500,100,500],"holes":[[400,200,600,200,600,400,400,400]],
+             "hue":{"from":190,"to":240}},
+            {"id":"kite","labelKo":"연","polygon":[400,200,600,200,600,400,400,400],"hue":{"from":0,"to":30}}]}"""
+        val res = eval(spec, listOf(paint("sky", 100f, 100f, 900f, 500f, 0xFF2F6FD6), paint("kite", 400f, 200f, 600f, 400f, 0xFFE8401C)))
+        assertThat(res.score).isAtLeast(95)
+        // Without the kite painted, the sky alone still counts as fully covered and correctly coloured.
+        val skyOnly = eval(spec, listOf(paint("sky", 100f, 100f, 900f, 500f, 0xFF2F6FD6)))
+        assertThat(skyOnly.detailsKo.first()).contains("✓")
+    }
 }

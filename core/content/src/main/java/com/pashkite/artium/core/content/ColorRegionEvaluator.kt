@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 /**
  * COLOR_REGIONS: the learner paints given regions (polygons in exercise space) with chosen colours.
  * Each region is sampled on a grid; a sample takes the colour of the last stroke whose brush covers it
- * (later paint lies on top). Per region we measure how much is painted and the painted colour's hue,
+ * (later paint lies on top), and the region's colour is the one covering most of its samples. Per region we measure how much is painted and the painted colour's hue,
  * saturation, lightness or distance to a target colour against the region's rule; relations compare two
  * regions (lighter, warmer, hue difference...). Score = 15% coverage + 85% mean of all colour checks, each
  * check scaled by its region's coverage factor, so a fully painted wrong colour earns little and a region
@@ -31,19 +31,24 @@ internal object ColorRegionEvaluator {
         val id: String,
         val labelKo: String,
         val polygon: List<Pair<Float, Float>>,
+        /** Areas cut out of the region (e.g. a kite in the sky), not painted as part of it. */
+        val holes: List<List<Pair<Float, Float>>>,
         val rule: JsonObject,
-    )
+    ) {
+        fun contains(x: Float, y: Float) =
+            ColorRegionEvaluator.inside(polygon, x, y) && holes.none { ColorRegionEvaluator.inside(it, x, y) }
+    }
 
     private class Measured(val coverage: Double, val color: ColorScience.Measured?)
 
     fun evaluate(spec: JsonObject, strokes: List<StrokeRecord>, flags: MutableList<String>): EvaluationResult {
         val regions = spec["regions"]?.jsonArray?.map { el ->
             val o = el.jsonObject
-            val flat = o["polygon"]!!.jsonArray.map { it.jsonPrimitive.double.toFloat() }
             Region(
                 id = o["id"]!!.jsonPrimitive.content,
                 labelKo = o["labelKo"]?.jsonPrimitive?.content ?: o["id"]!!.jsonPrimitive.content,
-                polygon = flat.chunked(2).map { it[0] to it[1] },
+                polygon = points(o["polygon"]!!),
+                holes = o["holes"]?.jsonArray?.map { points(it) }.orEmpty(),
                 rule = o,
             )
         }.orEmpty()
@@ -169,22 +174,24 @@ internal object ColorRegionEvaluator {
         while (y < ys.max()) {
             var x = xs.min() + SAMPLE_STEP / 2
             while (x < xs.max()) {
-                if (inside(region.polygon, x, y)) samples += x to y
+                if (region.contains(x, y)) samples += x to y
                 x += SAMPLE_STEP
             }
             y += SAMPLE_STEP
         }
         if (samples.isEmpty()) return Measured(0.0, null)
-        val linears = strokes.map { ColorScience.toLinear(it.style.colorArgb) }
         val painted = samples.mapNotNull { (sx, sy) ->
             // Topmost stroke wins: walk from the last stroke backwards.
             for (i in strokes.indices.reversed()) {
-                if (covers(strokes[i], sx, sy)) return@mapNotNull linears[i]
+                if (covers(strokes[i], sx, sy)) return@mapNotNull strokes[i].style.colorArgb and 0xFFFFFFL
             }
             null
         }
         val coverage = painted.size.toDouble() / samples.size
-        return Measured(coverage, if (painted.isEmpty()) null else ColorScience.measure(ColorScience.average(painted)))
+        // The region's colour is the paint covering most of it: a marker spilling a little over the edge of a
+        // neighbouring region is brushwork, which is not scored, and must not shift that region's colour.
+        val dominant = painted.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        return Measured(coverage, dominant?.let { ColorScience.measure(0xFF000000L or it) })
     }
 
     private fun covers(stroke: StrokeRecord, x: Float, y: Float): Boolean {
@@ -207,6 +214,9 @@ internal object ColorRegionEvaluator {
         }
         return false
     }
+
+    private fun points(el: kotlinx.serialization.json.JsonElement): List<Pair<Float, Float>> =
+        el.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).filter { it.size == 2 }.map { it[0] to it[1] }
 
     internal fun inside(poly: List<Pair<Float, Float>>, x: Float, y: Float): Boolean {
         var c = false

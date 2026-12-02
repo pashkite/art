@@ -312,7 +312,7 @@ def build_diagrams_for_lesson(lesson_id: str, track_id: str, title: str, order: 
 # ---------------------------------------------------------------------------
 # Authored content (replaces the generic template per track, see docs/KNOWN_ISSUES G01)
 # ---------------------------------------------------------------------------
-AUTHORED_TRACKS = ("F01", "F02", "F03", "F04", "F05", "F06")
+AUTHORED_TRACKS = ("F01", "F02", "F03", "F04", "F05", "F06", "F07")
 
 
 def load_authored() -> dict:
@@ -359,8 +359,9 @@ def demo_from_spec(lesson_id: str, spec: dict, labels: list) -> dict:
         colour_paths, region_labels = [], []
         for r in spec["regions"]:
             poly = list(zip(r["polygon"][0::2], r["polygon"][1::2]))
-            colour_paths += [(path, r["example"], brush) for path in color_eval.zigzag_fill(poly, brush)]
-            region_labels += [f"{r['labelKo']} 칠하기"] * len(color_eval.zigzag_fill(poly, brush))
+            fills = color_eval.zigzag_fill(poly, brush, contains=color_eval.region_contains(r))
+            colour_paths += [(path, r["example"], brush) for path in fills]
+            region_labels += [f"{r['labelKo']} 칠하기"] * len(fills)
         paths = [p for p, _, _ in colour_paths]
         labels = region_labels  # one label per stroke, named after the region it paints
     else:
@@ -409,20 +410,22 @@ def check_color_spec(spec: dict):
         if "example" not in r:
             raise ValueError(f"colour region {r['id']} needs an example answer colour")
         poly = list(zip(r["polygon"][0::2], r["polygon"][1::2]))
-        strokes += [{"points": path, "size": brush, "hex": r["example"]} for path in color_eval.zigzag_fill(poly, brush)]
+        strokes += [{"points": path, "size": brush, "hex": r["example"]}
+                    for path in color_eval.zigzag_fill(poly, brush, contains=color_eval.region_contains(r))]
         if not spec.get("freeColor", not spec.get("palette")) and r["example"].upper() not in [c.upper() for c in spec["palette"]]:
             raise ValueError(f"colour region {r['id']}: example {r['example']} is not in the palette")
     # Regions must not overlap: a sample inside two regions would be scored for both, so painting one
     # region correctly could spoil the other (e.g. a mountain range painted over the one behind it).
     polys = {r["id"]: list(zip(r["polygon"][0::2], r["polygon"][1::2])) for r in spec["regions"]}
+    tests = {r["id"]: color_eval.region_contains(r) for r in spec["regions"]}
     for rid, pa in polys.items():
         xs, ys = [p[0] for p in pa], [p[1] for p in pa]
         inside = shared = 0
         for x in range(int(min(xs)), int(max(xs)), 12):
             for y in range(int(min(ys)), int(max(ys)), 12):
-                if color_eval.inside(pa, x, y):
+                if tests[rid](x, y):
                     inside += 1
-                    shared += any(color_eval.inside(pb, x, y) for other, pb in polys.items() if other != rid)
+                    shared += any(t(x, y) for other, t in tests.items() if other != rid)
         if inside and shared / inside > 0.01:
             raise ValueError(f"colour region {rid} overlaps another region ({shared / inside:.0%})")
     score, details = color_eval.evaluate(spec, strokes)

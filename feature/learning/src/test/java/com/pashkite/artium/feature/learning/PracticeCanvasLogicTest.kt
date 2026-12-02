@@ -191,6 +191,16 @@ class PracticeCanvasLogicTest {
     }
 
     @Test
+    fun colorGuide_drawsHoleOutlines_andFullHintCarriesHoles() {
+        val spec = """{"targetType":"COLOR_REGIONS","regions":[{"id":"sky","polygon":[100,100,900,100,900,500,100,500],
+            "holes":[[400,200,600,200,600,400,400,400]],"example":"#2F6FD6","hue":{"from":190,"to":240}}]}"""
+        val none = PracticeGuideGeometry.build(spec, GuideLevel.NONE)
+        assertThat(none.reference).hasSize(2) // outer outline + hole outline, no bridging line
+        val full = PracticeGuideGeometry.build(spec, GuideLevel.FULL)
+        assertThat(full.regionHints.single().holes).hasSize(1)
+    }
+
+    @Test
     fun colorExercise_strokesCarryChosenColorAndMarkerWidth_andAreScored() = runTest(dispatcher) {
         val repo = FakeCurriculumRepository()
         val vm = newVm(repo)

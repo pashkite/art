@@ -54,10 +54,11 @@ object PracticeGuideGeometry {
         val hide = spec["hideReferenceWhileDrawing"]?.jsonPrimitive?.content == "true"
         val regions = runCatching { colorRegions(spec) }.getOrDefault(emptyList())
         // Region outlines are part of the task (where to paint), so they show at every level.
-        val base = GuideOverlay(reference = reference + regions.map { it.polygon + it.polygon.first() }, hideReferenceWhileDrawing = hide)
+        val outlines = regions.flatMap { r -> (listOf(r.polygon) + r.holes).map { it + it.first() } }
+        val base = GuideOverlay(reference = reference + outlines, hideReferenceWhileDrawing = hide)
         if (level == GuideLevel.NONE) return base
         if (regions.isNotEmpty()) {
-            val hints = regions.mapNotNull { r -> r.exampleArgb?.let { RegionHint(r.polygon, it, filled = level == GuideLevel.FULL) } }
+            val hints = regions.mapNotNull { r -> r.exampleArgb?.let { RegionHint(r.polygon, it, filled = level == GuideLevel.FULL, holes = r.holes) } }
             return base.copy(regionHints = hints)
         }
 
@@ -72,14 +73,19 @@ object PracticeGuideGeometry {
         }
     }
 
-    private class ColorRegion(val polygon: List<Vec2>, val exampleArgb: Long?)
+    private class ColorRegion(val polygon: List<Vec2>, val holes: List<List<Vec2>>, val exampleArgb: Long?)
 
     private fun colorRegions(spec: JsonObject): List<ColorRegion> {
         if (spec["targetType"]?.jsonPrimitive?.content != "COLOR_REGIONS") return emptyList()
         return spec["regions"]?.jsonArray.orEmpty().map { el ->
             val o = el.jsonObject
-            val pts = o["polygon"]!!.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).filter { it.size == 2 }.map { Vec2(it[0], it[1]) }
-            ColorRegion(pts, o["example"]?.jsonPrimitive?.content?.let { runCatching { ColorScience.parseHex(it) }.getOrNull() })
+            fun pts(el: kotlinx.serialization.json.JsonElement) =
+                el.jsonArray.map { it.jsonPrimitive.double.toFloat() }.chunked(2).filter { it.size == 2 }.map { Vec2(it[0], it[1]) }
+            ColorRegion(
+                pts(o["polygon"]!!),
+                o["holes"]?.jsonArray?.map { pts(it) }.orEmpty().filter { it.size >= 3 },
+                o["example"]?.jsonPrimitive?.content?.let { runCatching { ColorScience.parseHex(it) }.getOrNull() },
+            )
         }.filter { it.polygon.size >= 3 }
     }
 
@@ -144,7 +150,7 @@ object PracticeGuideGeometry {
         }
 }
 
-data class RegionHint(val polygon: List<Vec2>, val argb: Long, val filled: Boolean)
+data class RegionHint(val polygon: List<Vec2>, val argb: Long, val filled: Boolean, val holes: List<List<Vec2>> = emptyList())
 
 /**
  * Paint settings of a colour exercise (spec targetType COLOR_REGIONS): the colours the learner may pick
