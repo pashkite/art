@@ -736,6 +736,80 @@
   "bundledDate": "2026-12-02"
  },
  {
+  "id": "EXT-033",
+  "file": "references/img/EXT-033.jpg",
+  "sha256": "e4b07932727b7534abf48abdc6c1cf0fe57b30a979efda2eb316dc8fad8244c7",
+  "width": 324,
+  "height": 432,
+  "title": "File:Gesture_Drawing_Graphite_on_Paper.jpg",
+  "author": "User:WriterArtistDC",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Graphite_on_Paper.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Gesture Drawing Graphite on Paper\" by User:WriterArtistDC (Commons 표기), licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Graphite_on_Paper.jpg",
+  "modificationNote": "원본 324×432px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "제스처 드로잉, 누드 모델 5분 이하 포즈",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-034",
+  "file": "references/img/EXT-034.jpg",
+  "sha256": "1e8ecd69648ad915a2a331739182570c589a79f87eb09250ff0bf55d42220b25",
+  "width": 960,
+  "height": 960,
+  "title": "File:Gesture_Drawing_Pose-_What_is_Line_of_Action.jpg",
+  "author": "Umangzart",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Pose-_What_is_Line_of_Action.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Gesture Drawing Pose- What is Line of Action\" by Umangzart (Umang Thapa), licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Pose-_What_is_Line_of_Action.jpg",
+  "modificationNote": "원본 960×960px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "제스처 드로잉, 액션 라인",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-039",
+  "file": "references/img/EXT-039.jpg",
+  "sha256": "12b124c957d0259462cb5d7cc6332ba73c0a97b84bede940c6279b823c65b3e1",
+  "width": 768,
+  "height": 960,
+  "title": "File:Character_Hand_Drawing_Reference_Umangzart.jpg",
+  "author": "Umangzart",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Character_Hand_Drawing_Reference_Umangzart.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Character Hand Drawing Reference\" by Umangzart (Umang Thapa), licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Character_Hand_Drawing_Reference_Umangzart.jpg",
+  "modificationNote": "원본 960×1200px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "손 포즈 해부·제스처 스터디",
+  "bundledDate": "2026-12-02"
+ },
+ {
   "id": "REF-F01-01-1",
   "file": "references/img/REF-F01-01-1.jpg",
   "sha256": "e286a0a5402473effad72c9b42592410b29b618021746d3e5d80dafe3eb0a551",
@@ -949,6 +1023,33 @@
    "lesson"
   ],
   "whyKo": "원 작도 도해",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-09-1",
+  "file": "references/img/REF-F01-09-1.jpg",
+  "sha256": "a77c16d1b156de4faca5f573e9e98737876db74d260a29ce8483a43967a7f4f8",
+  "width": 960,
+  "height": 587,
+  "title": "Ellipse semi-major and minor axes",
+  "author": "M. W. Toews",
+  "date": "2017-03-08",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Ellipse_semi-major_and_minor_axes.svg",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "attribution": "Ellipse semi-major and minor axes / M. W. Toews / Wikimedia Commons / CC0",
+  "modificationNote": "원본 960×587px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "타원의 장축·단축 도해",
   "bundledDate": "2026-12-02"
  },
  {
@@ -1519,6 +1620,33 @@
   "bundledDate": "2026-12-02"
  },
  {
+  "id": "REF-F03-01-1",
+  "file": "references/img/REF-F03-01-1.jpg",
+  "sha256": "396093edafed7a301b6146c4efa32859221fbba03d241cf4171622593fa9ff6b",
+  "width": 960,
+  "height": 864,
+  "title": "Necker cube",
+  "author": "BenFrantzDale",
+  "date": "2007-05-01",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Necker_cube.svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Necker cube / BenFrantzDale / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 960×864px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "정육면체 선 도해(네커 큐브)",
+  "bundledDate": "2026-12-02"
+ },
+ {
   "id": "REF-F03-02-1",
   "file": "references/img/REF-F03-02-1.jpg",
   "sha256": "be28e454a291c0337457c75f3bd1a3bc98c029dba510c8b48271a993103051d6",
@@ -1546,6 +1674,33 @@
   "bundledDate": "2026-12-02"
  },
  {
+  "id": "REF-F03-03-1",
+  "file": "references/img/REF-F03-03-1.jpg",
+  "sha256": "16e4f169a230ae43f482a15e96d84f871185b8864c370936242b3364a5e319ff",
+  "width": 734,
+  "height": 960,
+  "title": "Armillary sphere",
+  "author": "Unknown",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Armillary_sphere.png",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Armillary sphere / Unknown / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 810×1059px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "구와 그 단면 원이 보이는 혼천의",
+  "bundledDate": "2026-12-02"
+ },
+ {
   "id": "REF-F03-04-1",
   "file": "references/img/REF-F03-04-1.jpg",
   "sha256": "b65d34a1ea00cdf05b318d723a227dc09065e9e30d85082dd9f2dd181574a313",
@@ -1570,6 +1725,33 @@
    "lesson"
   ],
   "whyKo": "원기둥 기둥 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-05-1",
+  "file": "references/img/REF-F03-05-1.jpg",
+  "sha256": "327687d4229761f10bcbece71546c2a4e1a7471c1102729a992d04bafd5f9538",
+  "width": 536,
+  "height": 960,
+  "title": "Cone (geometry)",
+  "author": "User:Louperivois On Wiki fr",
+  "date": "2007-03-24",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cone_(geometry).svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Cone (geometry) / User:Louperivois On Wiki fr / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 960×1720px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원뿔 입체 도해",
   "bundledDate": "2026-12-02"
  },
  {
@@ -1681,6 +1863,33 @@
   "bundledDate": "2026-12-02"
  },
  {
+  "id": "REF-F03-10-1",
+  "file": "references/img/REF-F03-10-1.jpg",
+  "sha256": "6f18d321e8898524976bcf4a55f32cfcdaa609ad2e4e724346a4307954bde798",
+  "width": 300,
+  "height": 292,
+  "title": "Necker cube is used to check optical illusion",
+  "author": "TNSE PARTHI DIET ARY",
+  "date": "2017-07-13",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Necker_cube_is_used_to_check_optical_illusion.gif",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Necker cube is used to check optical illusion / TNSE PARTHI DIET ARY / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 300×292px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "숨은 모서리까지 선으로 그린 정육면체(네커 큐브)",
+  "bundledDate": "2026-12-02"
+ },
+ {
   "id": "REF-F03-11-1",
   "file": "references/img/REF-F03-11-1.jpg",
   "sha256": "6deb48c658820e51c1fb99b65fe01af0e4e7e11abd0c9e7b0ab29cf6e047f3d7",
@@ -1732,6 +1941,60 @@
    "lesson"
   ],
   "whyKo": "유기적 입체(주름) 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-13-1",
+  "file": "references/img/REF-F03-13-1.jpg",
+  "sha256": "e8b13f8b4f2b910baa59524919bcd417a8a6b581740c6928a092bc545021abca",
+  "width": 957,
+  "height": 960,
+  "title": "Topographical Map of Washington Showing Various Contour Lines",
+  "author": "War Department. Office of the Chief of Engineers. War Department Map Collection. 1939-1942",
+  "date": "1909date QS:P571,+1909-00-00T00:00:00Z/9",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Topographical_Map_of_Washington_Showing_Various_Contour_Lines_-_DPLA_-_6e1e68997737cbc640af6153fc37557a.jpg",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Topographical Map of Washington Showing Various Contour Lines / War Department. Office of the Chief of Engineers. War Department Map Collection. 1939-1942 / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 960×963px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "등고선으로 표현한 지형",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-14-1",
+  "file": "references/img/REF-F03-14-1.jpg",
+  "sha256": "886c2510c5bf75111d69417a7a0a7248383b1234ee0a5e470ce7976d0fea04fe",
+  "width": 960,
+  "height": 702,
+  "title": "Gear pump exploded",
+  "author": "Д.Ильин, Duk, cmglee",
+  "date": "2005-01-11, 05:11 (UTC)",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gear_pump_exploded.svg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Gear pump exploded / Д.Ильин, Duk, cmglee / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×702px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "부품을 입체로 분해한 분해도",
   "bundledDate": "2026-12-02"
  },
  {
@@ -2302,6 +2565,33 @@
   "bundledDate": "2026-12-02"
  },
  {
+  "id": "REF-F05-06-1",
+  "file": "references/img/REF-F05-06-1.jpg",
+  "sha256": "215bf1277aa9f2eb3a1e6a5f3f107a807d6bcbba3321c21405103c5801a3c1f6",
+  "width": 960,
+  "height": 865,
+  "title": "Cone of shame (6198999385)",
+  "author": "Christopher Michel",
+  "date": "2011-09-30 03:10",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cone_of_shame_(6198999385).jpg",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "attribution": "Cone of shame (6198999385) / Christopher Michel / Wikimedia Commons / CC BY 2.0",
+  "modificationNote": "원본 960×865px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "빛을 받은 원뿔의 명암",
+  "bundledDate": "2026-12-02"
+ },
+ {
   "id": "REF-F05-07-1",
   "file": "references/img/REF-F05-07-1.jpg",
   "sha256": "76eca4caaa44ac47eaec702e5764daea24ff2bebba4ceab22e54126689f4ffa9",
@@ -2650,6 +2940,33 @@
    "lesson"
   ],
   "whyKo": "보라와 노랑의 보색 대비(반 고흐 붓꽃)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-06-1",
+  "file": "references/img/REF-F06-06-1.jpg",
+  "sha256": "36a8d0eae659b109b3840bf82fb4df789d5047a98cfdb6a639aa569275ed7005",
+  "width": 876,
+  "height": 960,
+  "title": "Triadic colors",
+  "author": "Weegaweek",
+  "date": "2018-10-08",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Triadic_colors.svg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Triadic colors / Weegaweek / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×1052px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "삼각색 배색 도해",
   "bundledDate": "2026-12-02"
  },
  {
@@ -3302,6 +3619,34 @@
   "bundledDate": "2026-12-02"
  },
  {
+  "id": "REF-H01-02-1",
+  "file": "references/img/REF-H01-02-1.jpg",
+  "sha256": "1015e1b38a0fd5b218e2fa46fc2fcb8d81d191f180cdb0a4b01642e45c286ae7",
+  "width": 960,
+  "height": 640,
+  "title": "Mannequin-1090714",
+  "author": "Hannah Alkadi",
+  "date": "2014-02-16",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Mannequin-1090714.jpg",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "attribution": "Mannequin-1090714 / Hannah Alkadi / Wikimedia Commons / CC0",
+  "modificationNote": "원본 960×640px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "목각 마네킹(덩어리 단순화)",
+  "bundledDate": "2026-12-02"
+ },
+ {
   "id": "REF-H01-02-2",
   "file": "references/img/REF-H01-02-2.jpg",
   "sha256": "b0f2288e76af2025c5c6cec39c763201ac950d31af760c70f942f0376bb57fe8",
@@ -3465,6 +3810,34 @@
    "lesson"
   ],
   "whyKo": "옷 입은 전신의 비례를 재 볼 수 있는 패션 도판",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-06-2",
+  "file": "references/img/REF-H01-06-2.jpg",
+  "sha256": "667c0bc30ea0d98469cfae7d4a5689b2fee9318ff03968446f19abebe94e1c52",
+  "width": 701,
+  "height": 960,
+  "title": "Vitruvian Man",
+  "author": "Leonardo da Vinci",
+  "date": "1492date QS:P571,+1492-00-00T00:00:00Z/9",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Vitruvian.jpg",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Vitruvian Man / Leonardo da Vinci / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 949×1300px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "인체 비례 연구(레오나르도 비트루비우스 인체도, 성인 누드 해부학 자료)",
   "bundledDate": "2026-12-02"
  },
  {
