@@ -49,7 +49,7 @@ class SettingsRepositoryImplTest {
         assertThat(initial.cacheLimitMb).isEqualTo(500)
         assertThat(initial.onboardingCompleted).isFalse()
         assertThat(initial.studioMode).isEqualTo(StudioMode.BEGINNER)
-        assertThat(initial.themeMode).isEqualTo(ThemeMode.SYSTEM)
+        assertThat(initial.themeMode).isEqualTo(ThemeMode.DARK)
         assertThat(initial.selectedGoalTracks).isEmpty()
 
         repo.update { current ->
@@ -61,7 +61,7 @@ class SettingsRepositoryImplTest {
                 aiCritiqueEnabled = true,
                 showAdultNudeReferences = false, // turning the default off must persist
                 studioMode = StudioMode.ADVANCED,
-                themeMode = ThemeMode.DARK,
+                themeMode = ThemeMode.LIGHT,
                 onboardingCompleted = true,
                 selectedGoalTracks = setOf("F01", "H01"),
             )
@@ -75,7 +75,7 @@ class SettingsRepositoryImplTest {
         assertThat(updated.aiCritiqueEnabled).isTrue()
         assertThat(updated.showAdultNudeReferences).isFalse()
         assertThat(updated.studioMode).isEqualTo(StudioMode.ADVANCED)
-        assertThat(updated.themeMode).isEqualTo(ThemeMode.DARK)
+        assertThat(updated.themeMode).isEqualTo(ThemeMode.LIGHT)
         assertThat(updated.onboardingCompleted).isTrue()
         assertThat(updated.selectedGoalTracks).containsExactly("F01", "H01")
 

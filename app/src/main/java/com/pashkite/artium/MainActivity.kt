@@ -9,9 +9,19 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import com.pashkite.artium.ui.ArtiumApp
 import com.pashkite.artium.ui.theme.ArtiumTheme
 import dagger.hilt.android.AndroidEntryPoint
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.pashkite.artium.core.model.ThemeMode
+import com.pashkite.artium.core.model.UserSettings
+import com.pashkite.artium.core.model.repository.SettingsRepository
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,7 +29,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
-            ArtiumTheme {
+            val settings by settingsRepository.settings.collectAsState(initial = UserSettings())
+            // The theme setting is applied app-wide (it was stored but never used before).
+            val dark = when (settings.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            ArtiumTheme(darkTheme = dark) {
                 ArtiumApp(windowWidthSizeClass = windowSizeClass.widthSizeClass)
             }
         }

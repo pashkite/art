@@ -44,7 +44,8 @@ data class UserSettings(
     val cacheLimitMb: Int = 500,
     val onboardingCompleted: Boolean = false,
     val studioMode: StudioMode = StudioMode.BEGINNER,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Dark by default: the approved studio mockup is dark and artwork colours read truer on grey. */
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val selectedGoalTracks: Set<String> = emptySet(),
     /**
      * Shows adult nude figure references (classical sculpture, academic life studies) for learning anatomy

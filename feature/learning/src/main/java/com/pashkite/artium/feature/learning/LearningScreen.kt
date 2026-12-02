@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -90,57 +92,144 @@ fun HomeDashboardScreen(
     val progress by viewModel.allSkillProgress.collectAsState()
     val recommended = remember(ui.isLoaded, progress) { viewModel.getDailyRecommendedLessons() }
 
+    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(androidx.compose.ui.platform.LocalContext.current)
+    val next = recommended.firstOrNull()
+    val nextImage = remember(next?.id) { next?.let { images.forLesson(it.id, showAdultNude = false).firstOrNull() } }
+    val warmupImage = remember { images.forUse("croquis", showAdultNude = false).randomOrNull() }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
-            Text("Artium · 오늘의 학습 루틴", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Learn. Practice. Create. · 목표 ${ui.dailyStudyMinutes}분 · 스트릭 끊김 패널티 없음",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("하루 목표 ${ui.dailyStudyMinutes}분 · 쉬어도 감점 없음", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("오늘 할 것", style = MaterialTheme.typography.headlineMedium)
         }
-
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpenLessonTab) { Text("300개 단원 탐색") }
-                OutlinedButton(onClick = onOpenStudio) { Text("자유 드로잉 스튜디오") }
-                OutlinedButton(onClick = onOpenPractice) { Text("크로키 · 3D") }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("숙련도 현황 (오프라인 저장)", style = MaterialTheme.typography.titleMedium)
-                    val proficientCount = progress.count { it.level.name == "PROFICIENT" }
-                    val practicingCount = progress.count { it.level.name == "PRACTICING" }
-                    Text("숙달 완료: ${proficientCount}개 · 연습 중: ${practicingCount}개 · 전체 커리큘럼: 300단원 / 600실습")
+            androidx.compose.foundation.layout.BoxWithConstraints {
+                val wide = maxWidth > 720.dp
+                val cards: @Composable (Modifier) -> Unit = { m ->
+                    HomeImageCard(
+                        label = "이어서 배우기",
+                        title = next?.let { "${it.id} ${it.title}" } ?: "단원 고르기",
+                        detail = next?.let { "약 ${it.estimatedMinutes}분" } ?: "20개 트랙 300단원",
+                        image = nextImage,
+                        images = images,
+                        primary = true,
+                        buttonText = if (next != null) "계속하기" else "단원 보기",
+                        onClick = {
+                            next?.let { viewModel.openLesson(it) }
+                            onOpenLessonTab()
+                        },
+                        modifier = m,
+                    )
+                    HomeImageCard(
+                        label = "워밍업",
+                        title = "크로키 15분 단계 수업",
+                        detail = "30초×6 → 60초×4 → 120초×4",
+                        image = warmupImage,
+                        images = images,
+                        primary = false,
+                        buttonText = "시작",
+                        onClick = onOpenPractice,
+                        modifier = m,
+                    )
+                    HomeImageCard(
+                        label = "자유 그리기",
+                        title = "스튜디오",
+                        detail = "작품 이어 그리기 · 새 캔버스",
+                        image = null,
+                        images = images,
+                        primary = false,
+                        buttonText = "열기",
+                        onClick = onOpenStudio,
+                        modifier = m,
+                    )
+                }
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { cards(Modifier.weight(1f)) }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { cards(Modifier.fillMaxWidth()) }
                 }
             }
         }
-
         item {
-            Text("오늘 추천 단원", style = MaterialTheme.typography.titleMedium)
+            val proficientCount = progress.count { it.level.name == "PROFICIENT" }
+            val practicingCount = progress.count { it.level.name == "PRACTICING" }
+            Text("숙달 ${proficientCount} · 연습 중 ${practicingCount} · 전체 300단원", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-
-        items(recommended, key = { it.id }) { lesson ->
-            Card(
+        item { Text("오늘 추천 단원", style = MaterialTheme.typography.titleMedium) }
+        items(recommended.drop(1), key = { it.id }) { lesson ->
+            val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
+            val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable {
                         viewModel.openLesson(lesson)
                         onOpenLessonTab()
-                    },
+                    }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${lesson.id} · ${lesson.title}", style = MaterialTheme.typography.titleSmall)
-                    Text(lesson.summary, style = MaterialTheme.typography.bodySmall)
-                    Text("예상 ${lesson.estimatedMinutes}분 · ${lesson.difficulty.name}", style = MaterialTheme.typography.labelSmall)
+                Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
+                    thumb?.let {
+                        androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
                 }
+                Column(Modifier.weight(1f)) {
+                    Text("${lesson.id} · ${lesson.title}", style = MaterialTheme.typography.titleSmall)
+                    Text(lesson.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("${lesson.estimatedMinutes}분", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeImageCard(
+    label: String,
+    title: String,
+    detail: String,
+    image: com.pashkite.artium.core.content.ReferenceImage?,
+    images: com.pashkite.artium.core.content.ReferenceImageLibrary,
+    primary: Boolean,
+    buttonText: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val bmp = remember(image?.id) { image?.let { images.bitmap(it, 720) } }
+    Column(
+        modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
+            if (bmp != null) {
+                androidx.compose.foundation.Image(
+                    bmp.asImageBitmap(),
+                    contentDescription = image?.let { "${it.title}, ${it.author}" },
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text("✒", style = MaterialTheme.typography.displaySmall, color = androidx.compose.ui.graphics.Color(0xFF2B2B33), modifier = Modifier.align(Alignment.Center))
+            }
+        }
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            if (primary) {
+                Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(buttonText) }
+            } else {
+                OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(buttonText) }
             }
         }
     }
@@ -167,6 +256,22 @@ fun LearningHubScreen(
     }
 }
 
+/** Korean track names (CURRICULUM.md). */
+internal val TRACK_NAMES_KO = mapOf(
+    "F01" to "선과 도형", "F02" to "관찰과 형태", "F03" to "입체와 공간", "F04" to "원근법", "F05" to "빛과 명암",
+    "F06" to "색채와 디지털 채색", "F07" to "구도와 시각 연출", "H01" to "인체 기초와 동세", "H02" to "인체 해부학",
+    "H03" to "얼굴과 표정", "H04" to "손과 발", "H05" to "머리카락과 의상", "S01" to "사물·재질·정물", "S02" to "동물과 생물",
+    "S03" to "환경과 배경", "A01" to "일본풍 캐릭터 일러스트", "A02" to "웹툰과 만화", "A03" to "실사 인물화",
+    "A04" to "게임 일러스트·콘셉트 아트", "A05" to "애니메이션과 독립 창작",
+)
+
+private fun trackColor(id: String) = when (id.first()) {
+    'F' -> androidx.compose.ui.graphics.Color(0xFF9CC3FF)
+    'H' -> androidx.compose.ui.graphics.Color(0xFFF2B8A0)
+    'S' -> androidx.compose.ui.graphics.Color(0xFFA8D8B0)
+    else -> androidx.compose.ui.graphics.Color(0xFFD9A6E8)
+}
+
 @Composable
 private fun TrackMapView(
     ui: LearningUiState,
@@ -175,56 +280,110 @@ private fun TrackMapView(
 ) {
     val tracks = viewModel.getAllTracks()
     val lessons = viewModel.getLessonsForCurrentFilter()
+    val progress by viewModel.allSkillProgress.collectAsState()
+    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(androidx.compose.ui.platform.LocalContext.current)
 
-    Column(modifier = modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("정규 커리큘럼 (300단원 · 자유 이동)", style = MaterialTheme.typography.titleLarge)
-            AssistChip(onClick = viewModel::openDiagnosis, label = { Text("선택 진단") })
-        }
-
-        OutlinedTextField(
-            value = ui.searchQuery,
-            onValueChange = viewModel::updateSearchQuery,
-            label = { Text("단원 ID 또는 주제 검색 (예: F01-08, 원근법, 손)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(tracks) { tid ->
-                FilterChip(
-                    selected = ui.selectedTrackId == tid && ui.searchQuery.isBlank(),
-                    onClick = {
-                        viewModel.updateSearchQuery("")
-                        viewModel.selectTrack(tid)
-                    },
-                    label = { Text(tid) },
-                )
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth > 840.dp
+        val trackList: @Composable (Modifier) -> Unit = { m ->
+            LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(tracks) { tid ->
+                    val selected = ui.selectedTrackId == tid && ui.searchQuery.isBlank()
+                    val (done, total) = viewModel.trackProgress(tid, progress)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                viewModel.updateSearchQuery("")
+                                viewModel.selectTrack(tid)
+                            }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.size(42.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(trackColor(tid)), contentAlignment = Alignment.Center) {
+                            Text(tid, style = MaterialTheme.typography.labelLarge, color = androidx.compose.ui.graphics.Color(0xFF1E1F22))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(TRACK_NAMES_KO[tid] ?: tid, style = MaterialTheme.typography.bodyMedium)
+                            if (total > 0) {
+                                LinearProgressIndicator(progress = { done / total.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                                Text("$done / $total 단원", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
             }
         }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(lessons, key = { it.id }) { lesson ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.openLesson(lesson) },
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${lesson.id}  ${lesson.title}", style = MaterialTheme.typography.titleSmall)
-                        Text(lesson.summary, style = MaterialTheme.typography.bodySmall)
-                        Text(
-                            "난이도: ${lesson.difficulty.name} · 약 ${lesson.estimatedMinutes}분 · 추천 선행: ${
-                                lesson.prerequisiteLessonIds.ifEmpty { listOf("없음") }.joinToString(", ")
-                            }",
-                            style = MaterialTheme.typography.labelSmall,
+        val lessonList: @Composable (Modifier) -> Unit = { m ->
+            Column(m, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (ui.searchQuery.isBlank()) "${ui.selectedTrackId} ${TRACK_NAMES_KO[ui.selectedTrackId] ?: ""}" else "검색 결과",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AssistChip(onClick = viewModel::openDiagnosis, label = { Text("실력 확인") })
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(lessons, key = { it.id }) { lesson ->
+                        val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
+                        val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { viewModel.openLesson(lesson) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
+                                thumb?.let {
+                                    androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(lesson.id, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(lesson.title, style = MaterialTheme.typography.titleSmall)
+                                Text(lesson.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("${lesson.estimatedMinutes}분", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = ui.searchQuery,
+                onValueChange = viewModel::updateSearchQuery,
+                label = { Text("주제 검색 (예: 눈, 원근, 옷 주름, F01-08)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            if (wide) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    trackList(Modifier.width(300.dp).fillMaxHeight())
+                    lessonList(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(tracks) { tid ->
+                        FilterChip(
+                            selected = ui.selectedTrackId == tid && ui.searchQuery.isBlank(),
+                            onClick = {
+                                viewModel.updateSearchQuery("")
+                                viewModel.selectTrack(tid)
+                            },
+                            label = { Text("$tid ${TRACK_NAMES_KO[tid] ?: ""}") },
                         )
                     }
                 }
+                lessonList(Modifier.fillMaxSize())
             }
         }
     }
