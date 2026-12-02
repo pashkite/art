@@ -1,17 +1,24 @@
 package com.pashkite.artium.feature.library
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -21,29 +28,32 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.layout.heightIn
-import com.pashkite.artium.core.model.AcquisitionMode
-import com.pashkite.artium.core.model.RightsStatus
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pashkite.artium.core.model.AcquisitionMode
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.Asset
 import com.pashkite.artium.core.model.ReferenceBoard
 import com.pashkite.artium.core.model.ReferenceBoardItem
 import com.pashkite.artium.core.model.ReferenceBoardItemType
+import com.pashkite.artium.core.model.RightsStatus
 import com.pashkite.artium.core.model.repository.AssetRepository
 import com.pashkite.artium.core.model.repository.ReferenceBoardRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +61,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 enum class LibraryTab(val labelKo: String) {
     CURATED("큐레이션 자료실 (105+)"),
@@ -63,6 +72,8 @@ data class LibraryUiState(
     val searchQuery: String = "",
     val selectedCategory: String? = null,
     val statusMessageKo: String? = null,
+    /** Show only works with a bundled picture (link-only entries are still one tap away). */
+    val imagesOnly: Boolean = true,
 )
 
 @HiltViewModel
@@ -123,11 +134,22 @@ class LibraryViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(selectedCategory = cat)
     }
 
+    fun setImagesOnly(on: Boolean) {
+        _uiState.value = _uiState.value.copy(imagesOnly = on)
+    }
+
+    fun removeBoardItem(board: ReferenceBoard, itemId: String) {
+        viewModelScope.launch {
+            boardRepository.upsert(board.copy(items = board.items.filterNot { it.itemId == itemId }, updatedAtMs = System.currentTimeMillis()))
+        }
+    }
+
     fun filteredCuratedAssets(): List<Asset> {
         val s = _uiState.value
         val q = s.searchQuery.trim()
         return allAssets.filter { asset ->
             (asset.isClothedSafe || showAdultNude.value) &&
+                (!s.imagesOnly || images.byId(asset.id) != null) &&
                 (s.selectedCategory == null || asset.category == s.selectedCategory) &&
                 (q.isEmpty() || asset.title.contains(q, ignoreCase = true) || asset.provider.contains(q, ignoreCase = true))
         }
@@ -217,20 +239,28 @@ fun LibraryScreen(
         when (ui.activeTab) {
             LibraryTab.CURATED -> {
                 val assets = viewModel.filteredCuratedAssets()
-                Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var detail by remember { mutableStateOf<Asset?>(null) }
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = ui.searchQuery,
                         onValueChange = viewModel::updateSearch,
-                        label = { Text("자료 검색 (해부학, 명화, 크로키, 3D, 배경...)") },
+                        label = { Text("자료 검색 (해부학, 명화, 크로키, 손, 얼굴...)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(
+                                selected = ui.imagesOnly,
+                                onClick = { viewModel.setImagesOnly(!ui.imagesOnly) },
+                                label = { Text(if (ui.imagesOnly) "그림 있는 자료만" else "링크 자료 포함") },
+                            )
+                        }
+                        item {
+                            FilterChip(
                                 selected = ui.selectedCategory == null,
                                 onClick = { viewModel.selectCategory(null) },
-                                label = { Text("전체 (${viewModel.curatedCount})") },
+                                label = { Text("전체") },
                             )
                         }
                         items(viewModel.curatedCategories) { cat ->
@@ -241,33 +271,74 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(assets, key = { it.id }) { asset ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val img = remember(asset.id) { viewModel.images.byId(asset.id) }
-                                    val thumb = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 480) } }
-                                    thumb?.let {
+                    Text("${assets.size}개 자료 · 모두 출처와 라이선스 확인됨", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(assets.size, key = { assets[it].id }) { i ->
+                            val asset = assets[i]
+                            val img = remember(asset.id) { viewModel.images.byId(asset.id) }
+                            val thumb = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 320) } }
+                            Column(
+                                Modifier
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { detail = asset },
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().aspectRatio(0.8f).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (thumb != null) {
                                         androidx.compose.foundation.Image(
-                                            bitmap = it.asImageBitmap(),
+                                            bitmap = thumb.asImageBitmap(),
                                             contentDescription = asset.title,
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
                                         )
-                                    }
-                                    Text(asset.title, style = MaterialTheme.typography.titleSmall)
-                                    Text("${asset.provider} · ${asset.licenseName}", style = MaterialTheme.typography.bodySmall)
-                                    img?.modificationNote?.takeIf { it.isNotBlank() }?.let {
-                                        Text("수정: $it", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text(asset.canonicalUrl.orEmpty(), style = MaterialTheme.typography.labelSmall)
-                                    OutlinedButton(onClick = { viewModel.pinAssetToDefaultBoard(asset) }) {
-                                        Text("레퍼런스 보드에 고정")
+                                    } else {
+                                        Text("링크 자료\n${asset.provider}", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF5A5A60), modifier = Modifier.padding(8.dp))
                                     }
                                 }
+                                Text(asset.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp))
+                                Text(asset.licenseName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
                             }
                         }
                     }
+                }
+                detail?.let { asset ->
+                    val img = remember(asset.id) { viewModel.images.byId(asset.id) }
+                    val big = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 960) } }
+                    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { detail = null },
+                        title = { Text(asset.title, style = MaterialTheme.typography.titleMedium) },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                big?.let {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = it.asImageBitmap(),
+                                        contentDescription = asset.title,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                                    )
+                                }
+                                Text(img?.creditKo ?: "${asset.provider} · ${asset.licenseName}", style = MaterialTheme.typography.bodySmall)
+                                img?.modificationNote?.takeIf { it.isNotBlank() }?.let { Text("수정: $it", style = MaterialTheme.typography.labelSmall) }
+                                img?.whyKo?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                asset.canonicalUrl?.let { url ->
+                                    TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text("원본 페이지 열기") }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = { viewModel.pinAssetToDefaultBoard(asset); detail = null }) { Text("레퍼런스 보드에 고정") }
+                        },
+                        dismissButton = { TextButton(onClick = { detail = null }) { Text("닫기") } },
+                    )
                 }
             }
             LibraryTab.REF_BOARD -> {
@@ -318,6 +389,9 @@ fun LibraryScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(onClick = { viewModel.toggleBoardItemGrayscale(board, item.itemId) }) {
                                             Text("흑백 전환")
+                                        }
+                                        TextButton(onClick = { viewModel.removeBoardItem(board, item.itemId) }) {
+                                            Text("보드에서 빼기")
                                         }
                                     }
                                 }
