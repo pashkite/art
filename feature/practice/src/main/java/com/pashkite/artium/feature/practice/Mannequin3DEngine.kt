@@ -1,19 +1,9 @@
 package com.pashkite.artium.feature.practice
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.opengl.GLES30
-import android.opengl.GLSurfaceView
 import com.pashkite.artium.core.model.ArtiumJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.sin
 
 @Serializable
 data class Vec3(val x: Float, val y: Float, val z: Float) {
@@ -81,7 +71,8 @@ data class MannequinPosePreset(
 /**
  * Pure-Kotlin 3D Articulated Mannequin Skeleton with FULL Hand/Finger Rigging (BENCHMARK B09; UI14).
  * Includes pelvis, spine, chest, neck, head, limbs, AND 5 fingers × 3 phalanges per hand (52 joints total),
- * physiological rotation limits, 20 built-in pose presets, JSON save/load, and 2D/PNG software renderer + OpenGL ES 3.0 renderer.
+ * physiological rotation limits, 20 built-in pose presets, JSON save/load, and a software solid-body renderer
+ * (ADR-0006: no OpenGL surface; the CPU rasteriser is fast enough at preview size and runs in JVM tests).
  */
 object Mannequin3DEngine {
 
@@ -115,7 +106,9 @@ object Mannequin3DEngine {
                 val baseId = "${fId}_1_$s"
                 val midId = "${fId}_2_$s"
                 val tipId = "${fId}_3_$s"
-                add(ArticulatedJoint(baseId, "${sideKo}$fKo 기절", "wrist_$s", Vec3(sign * fOff, -0.07f, 0.01f), limits = JointLimits(0f, 90f, -15f, 15f, -20f, 20f), radius = 0.014f))
+                // The thumb sits lower on the palm and slightly toward the palm side (palm faces back when the arm hangs).
+                val baseOffset = if (fId == "thumb") Vec3(sign * -0.035f, -0.035f, -0.022f) else Vec3(sign * fOff, -0.07f, 0.01f)
+                add(ArticulatedJoint(baseId, "${sideKo}$fKo 기절", "wrist_$s", baseOffset, limits = JointLimits(0f, 90f, -15f, 15f, -20f, 20f), radius = 0.014f))
                 add(ArticulatedJoint(midId, "${sideKo}$fKo 중절", baseId, Vec3(0f, -0.035f, 0f), limits = JointLimits(0f, 105f, 0f, 0f, 0f, 0f), radius = 0.012f))
                 add(ArticulatedJoint(tipId, "${sideKo}$fKo 말절", midId, Vec3(0f, -0.028f, 0f), limits = JointLimits(0f, 80f, 0f, 0f, 0f, 0f), radius = 0.010f))
             }
@@ -165,29 +158,15 @@ object Mannequin3DEngine {
     fun decodePose(json: String): List<ArticulatedJoint> = ArtiumJson.decodeFromString(json)
 
     /**
-     * Forward kinematics solver computing world-space 3D coordinates for every articulated joint.
+     * Forward kinematics: each joint sits at parent position + parent world rotation × local offset, and its
+     * world rotation is parent rotation × its own (X, then Y, then Z) rotation.
      */
-    fun solveWorldPositions(skeleton: List<ArticulatedJoint>): Map<String, Vec3> {
-        val byId = skeleton.associateBy { it.id }
-        val worldPos = linkedMapOf<String, Vec3>()
-        val worldRot = linkedMapOf<String, Vec3>()
-
-        for (joint in skeleton) {
-            val parentPos = joint.parentId?.let { worldPos[it] } ?: Vec3(0f, 0f, 0f)
-            val parentRot = joint.parentId?.let { worldRot[it] } ?: Vec3(0f, 0f, 0f)
-            val rotatedOffset = rotateEuler(joint.localOffset, parentRot)
-            worldPos[joint.id] = parentPos + rotatedOffset
-            worldRot[joint.id] = Vec3(
-                parentRot.x + joint.rotXDeg,
-                parentRot.y + joint.rotYDeg,
-                parentRot.z + joint.rotZDeg,
-            )
-        }
-        return worldPos
-    }
+    fun solveWorldPositions(skeleton: List<ArticulatedJoint>): Map<String, Vec3> =
+        MannequinSolidRenderer.solve(skeleton).mapValues { it.value.position }
 
     /**
-     * Renders the 3D mannequin to a shaded Bitmap (for PNG reference export and software preview).
+     * Renders the posed mannequin as a shaded solid body (capsules and ellipsoids, depth buffer, world-fixed
+     * light, cast floor shadow, outlines) — see [MannequinSolidRenderer] and ADR-0006.
      */
     fun renderToBitmap(
         skeleton: List<ArticulatedJoint>,
@@ -195,115 +174,7 @@ object Mannequin3DEngine {
         widthPx: Int = 512,
         heightPx: Int = 512,
     ): Bitmap {
-        val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(Color.rgb(244, 246, 250))
-
-        val positions = solveWorldPositions(skeleton)
-        val byId = skeleton.associateBy { it.id }
-
-        fun project(p: Vec3): Triple<Float, Float, Float> {
-            val yaw = Math.toRadians(camera.yawDeg.toDouble()).toFloat()
-            val pitch = Math.toRadians(camera.pitchDeg.toDouble()).toFloat()
-            // Rotate around Y (yaw)
-            val x1 = p.x * cos(yaw) + p.z * sin(yaw)
-            val z1 = -p.x * sin(yaw) + p.z * cos(yaw)
-            // Rotate around X (pitch)
-            val y2 = p.y * cos(pitch) - z1 * sin(pitch)
-            val z2 = p.y * sin(pitch) + z1 * cos(pitch)
-
-            val scale = if (camera.orthographic) {
-                minOf(widthPx, heightPx) * 0.42f / max(0.5f, camera.distance * 0.45f)
-            } else {
-                val depth = max(0.4f, camera.distance - z2)
-                minOf(widthPx, heightPx) * 0.95f / depth
-            }
-            val sx = widthPx * 0.5f + (x1 + camera.panX) * scale
-            val sy = heightPx * 0.52f - (y2 + camera.panY) * scale
-            return Triple(sx, sy, z2)
-        }
-
-        // Floor shadow ellipse
-        if (camera.showFloorShadow) {
-            val floor = project(Vec3(0f, -0.95f, 0f))
-            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(45, 30, 41, 59)
-                style = Paint.Style.FILL
-            }
-            canvas.drawOval(
-                floor.first - widthPx * 0.18f,
-                floor.second - heightPx * 0.03f,
-                floor.first + widthPx * 0.18f,
-                floor.second + heightPx * 0.03f,
-                shadowPaint,
-            )
-        }
-
-        val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(79, 70, 229)
-            strokeCap = Paint.Cap.ROUND
-        }
-        val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
-
-        // Depth-sort joints back-to-front
-        val projected = skeleton.mapNotNull { j ->
-            val wp = positions[j.id] ?: return@mapNotNull null
-            j to project(wp)
-        }.sortedBy { it.second.third }
-
-        for ((joint, proj) in projected) {
-            val parentId = joint.parentId
-            if (parentId != null) {
-                val pp = positions[parentId]?.let { project(it) }
-                if (pp != null) {
-                    bonePaint.strokeWidth = max(2f, joint.radius * widthPx * 0.22f)
-                    canvas.drawLine(pp.first, pp.second, proj.first, proj.second, bonePaint)
-                }
-            }
-            val shade = (185 + (proj.third * 35f)).toInt().coerceIn(90, 235)
-            jointPaint.color = Color.rgb(shade, shade, (shade + 15).coerceAtMost(250))
-            canvas.drawCircle(proj.first, proj.second, max(2.5f, joint.radius * widthPx * 0.28f), jointPaint)
-        }
-        return out
-    }
-
-    private fun rotateEuler(v: Vec3, deg: Vec3): Vec3 {
-        val rx = Math.toRadians(deg.x.toDouble()).toFloat()
-        val ry = Math.toRadians(deg.y.toDouble()).toFloat()
-        val rz = Math.toRadians(deg.z.toDouble()).toFloat()
-
-        // X rotation
-        val y1 = v.y * cos(rx) - v.z * sin(rx)
-        val z1 = v.y * sin(rx) + v.z * cos(rx)
-        // Y rotation
-        val x2 = v.x * cos(ry) + z1 * sin(ry)
-        val z2 = -v.x * sin(ry) + z1 * cos(ry)
-        // Z rotation
-        val x3 = x2 * cos(rz) - y1 * sin(rz)
-        val y3 = x2 * sin(rz) + y1 * cos(rz)
-        return Vec3(x3, y3, z2)
-    }
-}
-
-/**
- * OpenGL ES 3.0 Renderer for hardware-accelerated 3D mannequin viewport on Android devices.
- */
-class MannequinGlRenderer : GLSurfaceView.Renderer {
-    @Volatile
-    var backgroundColor: FloatArray = floatArrayOf(0.95f, 0.96f, 0.98f, 1.0f)
-
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(backgroundColor[0], backgroundColor[1], backgroundColor[2], backgroundColor[3])
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-    }
-
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES30.glViewport(0, 0, width, height)
-    }
-
-    override fun onDrawFrame(gl: GL10?) {
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val pixels = MannequinSolidRenderer.renderPixels(skeleton, camera, widthPx, heightPx)
+        return Bitmap.createBitmap(pixels, widthPx, heightPx, Bitmap.Config.ARGB_8888)
     }
 }

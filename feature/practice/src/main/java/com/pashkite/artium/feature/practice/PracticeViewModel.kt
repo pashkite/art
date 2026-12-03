@@ -45,6 +45,8 @@ data class PracticeUiState(
     val skeleton: List<ArticulatedJoint> = Mannequin3DEngine.createDefaultSkeleton(),
     val selectedJointId: String = "shoulder_R",
     val camera: MannequinCamera = MannequinCamera(),
+    val savedPoses: List<SavedMannequinPose> = emptyList(),
+    val mannequinExporting: Boolean = false,
     val statusMessageKo: String? = null,
     /** Bundled pose image shown for each croquis step (same order as [croquisSteps]). */
     val croquisImages: List<ReferenceImage> = emptyList(),
@@ -64,9 +66,11 @@ class PracticeViewModel @Inject constructor(
 ) : ViewModel() {
 
     val images: ReferenceImageLibrary = ReferenceImageLibrary.of(appContext)
+    private val poseStore = MannequinPoseStore(java.io.File(appContext.filesDir, "mannequin_poses"))
     private var tickJob: Job? = null
 
     init {
+        refreshSavedPoses()
         viewModelScope.launch {
             val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
             val originals = images.forUse("copy", nude)
@@ -286,5 +290,111 @@ class PracticeViewModel @Inject constructor(
 
     fun setCameraYaw(yawDeg: Float) {
         _uiState.value = _uiState.value.copy(camera = _uiState.value.camera.copy(yawDeg = yawDeg))
+    }
+
+    fun setCameraPitch(pitchDeg: Float) {
+        _uiState.value = _uiState.value.copy(camera = _uiState.value.camera.copy(pitchDeg = pitchDeg.coerceIn(-30f, 80f)))
+    }
+
+    /** Drag on the viewport: horizontal turns the figure around, vertical tilts the view (degrees). */
+    fun orbitCamera(dYawDeg: Float, dPitchDeg: Float) {
+        val cam = _uiState.value.camera
+        var yaw = cam.yawDeg + dYawDeg
+        while (yaw > 180f) yaw -= 360f
+        while (yaw < -180f) yaw += 360f
+        _uiState.value = _uiState.value.copy(camera = cam.copy(yawDeg = yaw, pitchDeg = (cam.pitchDeg + dPitchDeg).coerceIn(-30f, 80f)))
+    }
+
+    fun setLightAzimuth(deg: Float) {
+        _uiState.value = _uiState.value.copy(camera = _uiState.value.camera.copy(lightAzimuthDeg = deg))
+    }
+
+    fun setLightElevation(deg: Float) {
+        _uiState.value = _uiState.value.copy(camera = _uiState.value.camera.copy(lightElevationDeg = deg.coerceIn(10f, 85f)))
+    }
+
+    fun setCameraDistance(distance: Float) {
+        _uiState.value = _uiState.value.copy(camera = _uiState.value.camera.copy(distance = distance.coerceIn(1.6f, 6f)))
+    }
+
+    /** Two-finger drag moves the figure on screen; pinch changes the camera distance. */
+    fun panZoomCamera(dx: Float, dy: Float, zoom: Float) {
+        val cam = _uiState.value.camera
+        _uiState.value = _uiState.value.copy(
+            camera = cam.copy(
+                panX = (cam.panX + dx).coerceIn(-1.2f, 1.2f),
+                panY = (cam.panY + dy).coerceIn(-1.2f, 1.2f),
+                distance = (cam.distance / zoom.coerceIn(0.5f, 2f)).coerceIn(1.6f, 6f),
+            ),
+        )
+    }
+
+    fun resetMannequinView() {
+        _uiState.value = _uiState.value.copy(camera = MannequinCamera())
+    }
+
+    fun refreshSavedPoses() {
+        viewModelScope.launch {
+            val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { poseStore.list() }
+            _uiState.value = _uiState.value.copy(savedPoses = list)
+        }
+    }
+
+    fun saveMannequinPose(name: String) {
+        val skeleton = _uiState.value.skeleton
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { poseStore.save(name, skeleton) to poseStore.list() }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { (saved, list) -> _uiState.value.copy(savedPoses = list, statusMessageKo = "포즈 '${saved.name}'를 저장했습니다.") },
+                onFailure = { _uiState.value.copy(statusMessageKo = "포즈를 저장하지 못했습니다: ${it.message}") },
+            )
+        }
+    }
+
+    fun loadMannequinPose(pose: SavedMannequinPose) {
+        val base = Mannequin3DEngine.createDefaultSkeleton()
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { poseStore.load(pose, base) } }
+            _uiState.value = result.fold(
+                onSuccess = { _uiState.value.copy(skeleton = it, statusMessageKo = "포즈 '${pose.name}'를 불러왔습니다.") },
+                onFailure = { _uiState.value.copy(statusMessageKo = "포즈 파일을 읽지 못했습니다: ${it.message}") },
+            )
+        }
+    }
+
+    fun deleteMannequinPose(pose: SavedMannequinPose) {
+        viewModelScope.launch {
+            val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { poseStore.delete(pose); poseStore.list() }
+            _uiState.value = _uiState.value.copy(savedPoses = list, statusMessageKo = "포즈 '${pose.name}'를 지웠습니다.")
+        }
+    }
+
+    /** Renders the current view at 1600×1600 and saves it to Pictures/Artium as a drawing reference. */
+    fun exportMannequinPng() {
+        if (_uiState.value.mannequinExporting) return
+        val ui = _uiState.value
+        _uiState.value = ui.copy(mannequinExporting = true)
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    val bmp = Mannequin3DEngine.renderToBitmap(ui.skeleton, ui.camera, 1600, 1600)
+                    com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter.exportPngToGallery(appContext, bmp, "Artium_마네킹").getOrThrow()
+                }
+            }
+            _uiState.value = _uiState.value.copy(
+                mannequinExporting = false,
+                statusMessageKo = result.fold(
+                    onSuccess = { "사진 앱의 ${it.relativePath}/${it.displayName}에 저장했습니다." },
+                    onFailure = { "PNG로 저장하지 못했습니다: ${it.message}" },
+                ),
+            )
+        }
+    }
+
+    fun toggleFloorShadow() {
+        val cam = _uiState.value.camera
+        _uiState.value = _uiState.value.copy(camera = cam.copy(showFloorShadow = !cam.showFloorShadow))
     }
 }

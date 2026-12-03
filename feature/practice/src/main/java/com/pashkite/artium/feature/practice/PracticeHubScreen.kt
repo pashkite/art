@@ -1,6 +1,18 @@
 package com.pashkite.artium.feature.practice
 
 import androidx.compose.foundation.Image
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -371,12 +383,16 @@ private fun SketchPadTransparent(modifier: Modifier, clearKey: Any) {
     }
 }
 
+private val FINGER_PREFIXES = listOf("thumb", "index", "middle", "ring", "pinky")
+
 @Composable
 private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewModel) {
-    val rendered = remember(ui.skeleton, ui.camera) {
-        Mannequin3DEngine.renderToBitmap(ui.skeleton, ui.camera, 440, 440)
+    // Rendering takes ~15-50 ms on the CPU; keep it off the main thread so sliders and dragging stay smooth.
+    val rendered by produceState<android.graphics.Bitmap?>(initialValue = null, ui.skeleton, ui.camera) {
+        value = withContext(Dispatchers.Default) { Mannequin3DEngine.renderToBitmap(ui.skeleton, ui.camera, 560, 560) }
     }
     val selectedJoint = ui.skeleton.firstOrNull { it.id == ui.selectedJointId }
+    var showFingers by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -385,16 +401,38 @@ private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewMo
     ) {
         item {
             Text("3D 관절 인체 마네킹 (${ui.skeleton.size}관절 · 손가락 리깅 포함)", style = MaterialTheme.typography.titleMedium)
+            Text("그림을 끌어 돌려 보세요. 빛 방향을 바꾸면 그림자와 바닥 그림자가 함께 바뀝니다.", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(6.dp))
-            Image(
-                bitmap = rendered.asImageBitmap(),
-                contentDescription = "3D 인체 마네킹 미리보기",
-                modifier = Modifier.fillMaxWidth().height(260.dp),
-            )
+            Box(
+                Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(12.dp))
+                    .pointerInput(Unit) {
+                        // One finger turns the view around the figure; two fingers move it and pinch to zoom.
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.size >= 2) {
+                                    val pan = event.calculatePan()
+                                    viewModel.panZoomCamera(pan.x / size.width * 2.9f, -pan.y / size.height * 2.9f, event.calculateZoom())
+                                } else if (pressed.size == 1) {
+                                    val d = pressed[0].positionChange()
+                                    viewModel.orbitCamera(d.x * 0.4f, d.y * 0.3f)
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                rendered?.let {
+                    Image(bitmap = it.asImageBitmap(), contentDescription = "3D 인체 마네킹 (입체 렌더)", modifier = Modifier.fillMaxSize())
+                }
+            }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                CameraViewPreset.entries.forEach { vp ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CameraViewPreset.entries) { vp ->
                     FilterChip(
                         selected = ui.camera.yawDeg == vp.yawDeg && ui.camera.pitchDeg == vp.pitchDeg,
                         onClick = { viewModel.setCameraPreset(vp) },
@@ -403,11 +441,50 @@ private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewMo
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("직교 투영(Orthographic)")
+                Text("직교 투영")
                 Switch(checked = ui.camera.orthographic, onCheckedChange = { viewModel.toggleOrthographic() })
+                Text("바닥 그림자")
+                Switch(checked = ui.camera.showFloorShadow, onCheckedChange = { viewModel.toggleFloorShadow() })
             }
-            Text("카메라 회전 (Yaw): ${ui.camera.yawDeg.toInt()}°")
+            Text("좌우 회전 ${ui.camera.yawDeg.toInt()}° · 위아래 ${ui.camera.pitchDeg.toInt()}°", style = MaterialTheme.typography.bodySmall)
             Slider(value = ui.camera.yawDeg, onValueChange = viewModel::setCameraYaw, valueRange = -180f..180f)
+            Slider(value = ui.camera.pitchDeg, onValueChange = viewModel::setCameraPitch, valueRange = -30f..80f)
+            Text("거리(확대) ${"%.1f".format(ui.camera.distance)}", style = MaterialTheme.typography.bodySmall)
+            Slider(value = ui.camera.distance, onValueChange = viewModel::setCameraDistance, valueRange = 1.6f..6f)
+            Text("빛 방향 ${ui.camera.lightAzimuthDeg.toInt()}° · 빛 높이 ${ui.camera.lightElevationDeg.toInt()}°", style = MaterialTheme.typography.bodySmall)
+            Slider(value = ui.camera.lightAzimuthDeg, onValueChange = viewModel::setLightAzimuth, valueRange = -180f..180f)
+            Slider(value = ui.camera.lightElevationDeg, onValueChange = viewModel::setLightElevation, valueRange = 10f..85f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = viewModel::resetMannequinView) { Text("시점 초기화") }
+                Button(onClick = viewModel::exportMannequinPng, enabled = !ui.mannequinExporting) {
+                    Text(if (ui.mannequinExporting) "저장 중…" else "PNG로 저장")
+                }
+            }
+        }
+        item {
+            var poseName by remember { mutableStateOf("") }
+            Text("내 포즈 저장·불러오기", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = poseName,
+                    onValueChange = { poseName = it.take(40) },
+                    label = { Text("포즈 이름") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { viewModel.saveMannequinPose(poseName); poseName = "" }) { Text("저장") }
+            }
+            if (ui.savedPoses.isEmpty()) {
+                Text("저장한 포즈가 없습니다.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                ui.savedPoses.forEach { pose ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(pose.name, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { viewModel.loadMannequinPose(pose) }) { Text("불러오기") }
+                        TextButton(onClick = { viewModel.deleteMannequinPose(pose) }) { Text("지우기") }
+                    }
+                }
+            }
         }
         item {
             Text("내장 포즈 프리셋 (${Mannequin3DEngine.PRESETS.size}종)", style = MaterialTheme.typography.titleSmall)
@@ -419,17 +496,39 @@ private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewMo
                 }
             }
         }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("관절 고르기", style = MaterialTheme.typography.titleSmall)
+                FilterChip(selected = showFingers, onClick = { showFingers = !showFingers }, label = { Text("손가락") })
+            }
+            val joints = ui.skeleton.filter { j -> FINGER_PREFIXES.any { j.id.startsWith(it) } == showFingers }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(joints, key = { it.id }) { j ->
+                    FilterChip(selected = j.id == ui.selectedJointId, onClick = { viewModel.selectJoint(j.id) }, label = { Text(j.nameKo) })
+                }
+            }
+        }
         if (selectedJoint != null) {
             item {
-                Text("관절 조절: ${selectedJoint.nameKo} (X: ${selectedJoint.rotXDeg.toInt()}°)", style = MaterialTheme.typography.titleSmall)
-                Slider(
-                    value = selectedJoint.rotXDeg,
-                    onValueChange = { viewModel.rotateSelectedJoint(it, selectedJoint.rotYDeg, selectedJoint.rotZDeg) },
-                    valueRange = selectedJoint.limits.minXDeg..selectedJoint.limits.maxXDeg,
-                )
+                val l = selectedJoint.limits
+                Text("${selectedJoint.nameKo} 회전", style = MaterialTheme.typography.titleSmall)
+                AxisSlider("앞뒤(X)", selectedJoint.rotXDeg, l.minXDeg, l.maxXDeg) { viewModel.rotateSelectedJoint(it, selectedJoint.rotYDeg, selectedJoint.rotZDeg) }
+                AxisSlider("비틀기(Y)", selectedJoint.rotYDeg, l.minYDeg, l.maxYDeg) { viewModel.rotateSelectedJoint(selectedJoint.rotXDeg, it, selectedJoint.rotZDeg) }
+                AxisSlider("좌우(Z)", selectedJoint.rotZDeg, l.minZDeg, l.maxZDeg) { viewModel.rotateSelectedJoint(selectedJoint.rotXDeg, selectedJoint.rotYDeg, it) }
+                OutlinedButton(onClick = { viewModel.applyMannequinPreset(Mannequin3DEngine.PRESETS.first()) }) { Text("기본 자세로") }
             }
         }
     }
+}
+
+@Composable
+private fun AxisSlider(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
+    if (min >= max) {
+        Text("$label: 이 관절은 이 방향으로 움직이지 않습니다", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Text("$label ${value.toInt()}° (${min.toInt()}°~${max.toInt()}°)", style = MaterialTheme.typography.bodySmall)
+    Slider(value = value, onValueChange = onChange, valueRange = min..max)
 }
 
 @Composable
