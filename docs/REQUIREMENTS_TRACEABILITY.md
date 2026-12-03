@@ -27,7 +27,7 @@
 | F19 | 객관 기하 평가(원본 획 균일 호길이 샘플링)·안티치트·진단 | `core/content/.../ObjectiveEvaluator.kt` | `CurriculumAndEvaluatorTest` | 완료 |
 | F20 | 5단계 숙련도·1/3/7/14일 간격 복습(패널티 없음)·UI01-UI04 | `core/content/.../MasteryAndSpacedRepetition.kt`, `feature/learning/*` | `CurriculumAndEvaluatorTest` | 코드 완료 (2026-12-01) — 숙련도·복습, 실습 캔버스·가이드 오버레이, 진단 10과제 실측/자가 점검/미측정 표시(`LevelDiagnosisTest`, `PracticeCanvasLogicTest`) / CI·실기기 검증 대기 → `KNOWN_ISSUES` G05, G06 |
 | F21 | 크로키 15분 단계 수업(`30×6+60×4+120×4`)·108종 오프라인 풀 | `feature/practice/.../CroquisEngine.kt` | `PracticeEngineTest` | 완료 |
-| F22 | 모작(트레이싱 분리 기록)·종이 스케치 4점 원근 보정(B03) | `feature/practice/.../CopyStudyAndPaperSketchEngine.kt` | `PracticeEngineTest` | 완료 |
+| F22 | 모작(트레이싱 분리 기록)·종이 스케치 촬영·보정·비교·자가 점검(B03) | `feature/practice/.../CopyStudyAndPaperSketchEngine.kt`, `PaperSketchTools.kt`, `PracticeHubScreen.kt`(종이 스케치 탭) | `PracticeEngineTest`, `PaperSketchToolsTest` | 구현(2026-12-03, 실기기 확인 대기). 2026-12-01 감사 때 '완료'였으나 종이 스케치 화면은 안내문뿐이었음 → `KNOWN_ISSUES` G12 |
 | F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·입체 렌더, ADR-0006) | `feature/practice/.../Mannequin3DEngine.kt`, `MannequinSolidRenderer.kt`, `MannequinPoseStore.kt`, `tools/mannequin/build_mannequin.py` | `PracticeEngineTest`, `MannequinSolidRendererTest`, `MannequinPoseStoreTest` | 구현(2026-12-03, 실기기 확인 대기) — Blender 메시 + 스키닝 + 소프트웨어 렌더(명암·바닥 그림자), 회전·이동·확대, 시점·직교/원근, 빛, 관절별 회전, 포즈 저장·불러오기, PNG 저장. OpenGL ES 3.0 대신 소프트웨어 렌더 채택 → ADR-0006 |
 | F24 | 연습 허브(UI05/07-10/14) | `feature/practice/.../PracticeHubScreen.kt`, `PracticeViewModel.kt` | `PracticeEngineTest` | 완료 |
 | F25 | 외부 자료실(105개 검증 링크·Wikimedia·SSRF/MIME/라이선스 보안) | `feature/library/.../ExternalSecurityAndCuratedLibrary.kt` | `LibrarySecurityTest` | 완료 |

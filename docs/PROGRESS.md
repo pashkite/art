@@ -190,3 +190,14 @@
 - [x] 엄지 기절 위치를 손바닥 아래·앞쪽으로 옮김
 - [x] 화면: 회전·이동·확대 제스처, 거리·빛 슬라이더, 그림자 토글, 관절 고르기(손가락 포함)와 X/Y/Z 회전, 내 포즈 저장·불러오기·지우기, 1600px PNG 저장
 - [x] 테스트: `MannequinSolidRendererTest` 7개, `MannequinPoseStoreTest` 1개 — CI PASS (run 47069738447, ca539d3)
+
+## 2026-12-03 종이 스케치 촬영·보정 화면 (B03, G12)
+- [x] `PaperSketchTools.kt`: 종이 자동 찾기(`PaperCornerDetector`), 종이 비율 유지 출력 크기, 자가 점검 항목 5개, 로컬 저장소(PNG + JSON)
+- [x] 종이 스케치 탭:
+  - 사진 고르기와 카메라 촬영(FileProvider)
+  - 모서리 끌기와 확대경
+  - 자동 찾기, 회전, 선 정리
+  - 원본 비교와 겹쳐 보기
+  - 자가 점검과 메모
+  - 앱·사진 앱 저장, 목록·삭제
+- [x] 테스트: `PaperSketchToolsTest` 5개(종이 찾기 2개·출력 비율·모서리 이동 4개는 로컬 JVM 통과, 저장소 1개는 CI에서 확인)

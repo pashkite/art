@@ -30,6 +30,23 @@ enum class PracticeHubTab(val labelKo: String) {
     PAPER_SKETCH("종이 스케치"),
 }
 
+/** Paper sketch capture and correction (BENCHMARK B03). */
+data class PaperSketchUi(
+    val source: android.graphics.Bitmap? = null,
+    val quad: PaperQuad? = null,
+    /** True when the corners came from automatic paper detection, false when placed by default/hand. */
+    val autoDetected: Boolean = false,
+    val rotation: Int = 0,
+    val enhance: Boolean = true,
+    val preview: android.graphics.Bitmap? = null,
+    val referenceId: String? = null,
+    val overlayAlpha: Float = 0f,
+    val selfCheck: Map<SketchCheckItem, Int> = emptyMap(),
+    val memo: String = "",
+    val busy: Boolean = false,
+    val saved: List<PaperSketchStore.Entry> = emptyList(),
+)
+
 data class PracticeUiState(
     val activeTab: PracticeHubTab = PracticeHubTab.CROQUIS,
     val clothedOnlyFilter: Boolean = true,
@@ -46,6 +63,7 @@ data class PracticeUiState(
     val selectedJointId: String = "shoulder_R",
     val camera: MannequinCamera = MannequinCamera(),
     val savedPoses: List<SavedMannequinPose> = emptyList(),
+    val paper: PaperSketchUi = PaperSketchUi(),
     val mannequinExporting: Boolean = false,
     val statusMessageKo: String? = null,
     /** Bundled pose image shown for each croquis step (same order as [croquisSteps]). */
@@ -67,10 +85,13 @@ class PracticeViewModel @Inject constructor(
 
     val images: ReferenceImageLibrary = ReferenceImageLibrary.of(appContext)
     private val poseStore = MannequinPoseStore(java.io.File(appContext.filesDir, "mannequin_poses"))
+    private val paperStore = PaperSketchStore(java.io.File(appContext.filesDir, "paper_sketches"))
+    private var paperPreviewJob: Job? = null
     private var tickJob: Job? = null
 
     init {
         refreshSavedPoses()
+        refreshPaperSketches()
         viewModelScope.launch {
             val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
             val originals = images.forUse("copy", nude)
@@ -396,5 +417,186 @@ class PracticeViewModel @Inject constructor(
     fun toggleFloorShadow() {
         val cam = _uiState.value.camera
         _uiState.value = _uiState.value.copy(camera = cam.copy(showFloorShadow = !cam.showFloorShadow))
+    }
+
+    // ------------------------------------------------------------------ paper sketch (B03)
+    private fun updatePaper(f: (PaperSketchUi) -> PaperSketchUi) {
+        _uiState.value = _uiState.value.copy(paper = f(_uiState.value.paper))
+    }
+
+    /** A file the camera app writes into (shared through FileProvider; no camera permission needed). */
+    fun paperCameraUri(): android.net.Uri {
+        val file = java.io.File(appContext.cacheDir, "camera/paper_capture.jpg")
+        file.parentFile?.mkdirs()
+        return androidx.core.content.FileProvider.getUriForFile(appContext, appContext.packageName + ".practice.fileprovider", file)
+    }
+
+    fun onPaperCameraResult(success: Boolean) {
+        if (success) loadPaperPhoto(paperCameraUri()) else _uiState.value = _uiState.value.copy(statusMessageKo = "촬영을 취소했습니다.")
+    }
+
+    fun reportPaperError(messageKo: String) {
+        _uiState.value = _uiState.value.copy(statusMessageKo = messageKo)
+    }
+
+    fun loadPaperPhoto(uri: android.net.Uri) {
+        updatePaper { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val src = android.graphics.ImageDecoder.createSource(appContext.contentResolver, uri)
+                    // ImageDecoder applies the photo's EXIF orientation; cap the size to keep memory small.
+                    val bmp = android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                        val longest = maxOf(info.size.width, info.size.height)
+                        if (longest > 2400) {
+                            val k = 2400f / longest
+                            decoder.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+                        }
+                        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    }.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                    val px = IntArray(bmp.width * bmp.height)
+                    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                    Triple(bmp, PaperCornerDetector.detect(px, bmp.width, bmp.height), Unit)
+                }
+            }
+            result.fold(
+                onSuccess = { (bmp, found, _) ->
+                    updatePaper {
+                        it.copy(
+                            source = bmp, quad = found ?: PaperQuad.inset(bmp.width, bmp.height), autoDetected = found != null,
+                            rotation = 0, preview = null, busy = false, selfCheck = emptyMap(), memo = "",
+                        )
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        statusMessageKo = if (found != null) "종이 모서리를 자동으로 찾았습니다. 맞지 않으면 모서리 점을 끌어 고치세요."
+                        else "종이 가장자리를 찾지 못했습니다. 네 모서리 점을 직접 끌어 맞추세요.",
+                    )
+                    refreshPaperPreview()
+                },
+                onFailure = {
+                    updatePaper { p -> p.copy(busy = false) }
+                    _uiState.value = _uiState.value.copy(statusMessageKo = "사진을 열지 못했습니다: ${it.message}")
+                },
+            )
+        }
+    }
+
+    fun movePaperCorner(index: Int, x: Float, y: Float) {
+        val p = _uiState.value.paper
+        val src = p.source ?: return
+        val q = p.quad ?: return
+        updatePaper { it.copy(quad = q.with(index, com.pashkite.artium.core.model.Vec2(x.coerceIn(0f, src.width.toFloat()), y.coerceIn(0f, src.height.toFloat()))), autoDetected = false) }
+    }
+
+    fun autoDetectPaper() {
+        val src = _uiState.value.paper.source ?: return
+        viewModelScope.launch {
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val px = IntArray(src.width * src.height)
+                src.getPixels(px, 0, src.width, 0, 0, src.width, src.height)
+                PaperCornerDetector.detect(px, src.width, src.height)
+            }
+            if (found != null) updatePaper { it.copy(quad = found, autoDetected = true) }
+            _uiState.value = _uiState.value.copy(statusMessageKo = if (found != null) "종이 모서리를 다시 찾았습니다." else "종이 가장자리를 찾지 못했습니다. 직접 맞추세요.")
+            refreshPaperPreview()
+        }
+    }
+
+    fun resetPaperCorners() {
+        val src = _uiState.value.paper.source ?: return
+        updatePaper { it.copy(quad = PaperQuad.inset(src.width, src.height, 0f), autoDetected = false) }
+        refreshPaperPreview()
+    }
+
+    fun rotatePaper(deltaDeg: Int) {
+        updatePaper { it.copy(rotation = ((it.rotation + deltaDeg) % 360 + 360) % 360) }
+        refreshPaperPreview()
+    }
+
+    fun togglePaperEnhance() {
+        updatePaper { it.copy(enhance = !it.enhance) }
+        refreshPaperPreview()
+    }
+
+    fun setPaperReference(id: String?) = updatePaper { it.copy(referenceId = id, overlayAlpha = if (id == null) 0f else it.overlayAlpha) }
+    fun setPaperOverlay(alpha: Float) = updatePaper { it.copy(overlayAlpha = alpha.coerceIn(0f, 1f)) }
+    fun setPaperCheck(item: SketchCheckItem, rating: Int?) =
+        updatePaper { it.copy(selfCheck = if (rating == null) it.selfCheck - item else it.selfCheck + (item to rating.coerceIn(1, 5))) }
+    fun setPaperMemo(text: String) = updatePaper { it.copy(memo = text.take(500)) }
+    fun clearPaperPhoto() = updatePaper { it.copy(source = null, quad = null, preview = null, selfCheck = emptyMap(), memo = "") }
+
+    private fun correctPaper(p: PaperSketchUi, maxSide: Int): android.graphics.Bitmap? {
+        val src = p.source ?: return null
+        val q = p.quad ?: return null
+        val (w, h) = paperOutputSize(q, maxSide)
+        return PaperSketchCorrector.correctFourCornerPerspective(src, q.topLeft, q.topRight, q.bottomRight, q.bottomLeft, w, h, p.rotation, p.enhance)
+    }
+
+    /** Recomputes the corrected preview after corners, rotation or contrast change (call when a drag ends). */
+    fun refreshPaperPreview() {
+        val snapshot = _uiState.value.paper
+        paperPreviewJob?.cancel()
+        paperPreviewJob = viewModelScope.launch {
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { correctPaper(snapshot, 900) }.getOrNull() }
+            updatePaper { it.copy(preview = bmp) }
+        }
+    }
+
+    fun refreshPaperSketches() {
+        viewModelScope.launch {
+            val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { paperStore.list() }
+            updatePaper { it.copy(saved = list) }
+        }
+    }
+
+    /** Saves the corrected sketch (up to 2048 px) with the self-check to app storage, optionally also to Pictures/Artium. */
+    fun savePaperSketch(alsoToGallery: Boolean) {
+        val p = _uiState.value.paper
+        if (p.source == null || p.busy) return
+        updatePaper { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    val bmp = checkNotNull(correctPaper(p, 2048))
+                    val bytes = java.io.ByteArrayOutputStream().use { out ->
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); out.toByteArray()
+                    }
+                    val now = System.currentTimeMillis()
+                    val record = PaperSketchRecord(
+                        id = "sketch_$now",
+                        createdAtMs = now,
+                        title = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.KOREA).format(java.util.Date(now)) + " 종이 스케치",
+                        referenceImageId = p.referenceId,
+                        selfCheck = p.selfCheck.mapKeys { it.key.name },
+                        memo = p.memo,
+                    )
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { paperStore.save(record, bytes) }
+                    val gallery = if (alsoToGallery) {
+                        com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter.exportPngToGallery(appContext, bmp, "Artium_종이스케치").getOrThrow()
+                    } else null
+                    gallery to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { paperStore.list() }
+                }
+            }
+            result.fold(
+                onSuccess = { (gallery, list) ->
+                    updatePaper { it.copy(busy = false, saved = list) }
+                    _uiState.value = _uiState.value.copy(
+                        statusMessageKo = "보정한 스케치를 앱에 저장했습니다." + (gallery?.let { g -> " 사진 앱 ${g.relativePath}에도 저장했습니다." } ?: ""),
+                    )
+                },
+                onFailure = {
+                    updatePaper { p2 -> p2.copy(busy = false) }
+                    _uiState.value = _uiState.value.copy(statusMessageKo = "스케치를 저장하지 못했습니다: ${it.message}")
+                },
+            )
+        }
+    }
+
+    fun deletePaperSketch(entry: PaperSketchStore.Entry) {
+        viewModelScope.launch {
+            val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { paperStore.delete(entry); paperStore.list() }
+            updatePaper { it.copy(saved = list) }
+            _uiState.value = _uiState.value.copy(statusMessageKo = "저장한 스케치를 지웠습니다.")
+        }
     }
 }

@@ -1,6 +1,20 @@
 package com.pashkite.artium.feature.practice
 
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import kotlinx.coroutines.withContext
@@ -90,7 +104,7 @@ fun PracticeHubScreen(
             PracticeHubTab.CROQUIS -> CroquisTabContent(ui, viewModel)
             PracticeHubTab.COPY_STUDY -> CopyStudyTabContent(ui, viewModel)
             PracticeHubTab.MANNEQUIN_3D -> Mannequin3DTabContent(ui, viewModel)
-            PracticeHubTab.PAPER_SKETCH -> PaperSketchTabContent()
+            PracticeHubTab.PAPER_SKETCH -> PaperSketchTabContent(ui, viewModel)
         }
     }
 }
@@ -532,21 +546,230 @@ private fun AxisSlider(label: String, value: Float, min: Float, max: Float, onCh
 }
 
 @Composable
-private fun PaperSketchTabContent() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+private fun PaperSketchTabContent(ui: PracticeUiState, viewModel: PracticeViewModel) {
+    val paper = ui.paper
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.loadPaperPhoto(uri)
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> viewModel.onPaperCameraResult(ok) }
+    val reference = ui.copyOriginals.firstOrNull { it.id == paper.referenceId }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("종이 스케치 촬영 및 보정", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "종이 스케치북에 그린 그림을 카메라/갤러리로 불러오면 4모서리 원근 보정(Homography), 90° 회전, 명암 대비 정리 후 오프라인 루브릭 점검으로 연결할 수 있습니다.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("보정 파이프라인 준비 완료", style = MaterialTheme.typography.titleSmall)
-                Text("• 4점 원근 투시 평면화 (`PaperSketchCorrector.correctFourCornerPerspective`)\n• 90° 단위 회전 및 흑백 명암 강화\n• 외부 서버 전송 없이 100% 기기 내 처리", style = MaterialTheme.typography.bodySmall)
+        item {
+            Text("종이 스케치 촬영·보정", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "스케치북에 그린 그림을 찍거나 사진에서 골라, 비스듬히 찍힌 종이를 반듯하게 펴고 원본과 비교한 뒤 스스로 점검합니다. 사진은 기기 밖으로 나가지 않습니다.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !paper.busy) {
+                    Text("사진 고르기")
+                }
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            takePhoto.launch(viewModel.paperCameraUri())
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            viewModel.reportPaperError("카메라 앱을 찾지 못했습니다. '사진 고르기'를 쓰세요.")
+                        }
+                    },
+                    enabled = !paper.busy,
+                ) { Text("카메라로 찍기") }
+                if (paper.source != null) TextButton(onClick = viewModel::clearPaperPhoto) { Text("닫기") }
             }
+            if (paper.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        if (paper.source != null && paper.quad != null) {
+            item {
+                Text("1. 종이 네 모서리 맞추기", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (paper.autoDetected) "자동으로 찾은 모서리입니다. 어긋나면 점을 끌어 고치세요." else "파란 점 네 개를 종이 모서리로 끌어 맞추세요. 끄는 동안 확대경이 나옵니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(6.dp))
+                PaperCornerEditor(paper, viewModel)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = viewModel::autoDetectPaper) { Text("자동 찾기") }
+                    TextButton(onClick = viewModel::resetPaperCorners) { Text("사진 전체") }
+                    TextButton(onClick = { viewModel.rotatePaper(-90) }) { Text("↺ 90°") }
+                    TextButton(onClick = { viewModel.rotatePaper(90) }) { Text("↻ 90°") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("연필 선 진하게·종이 하얗게")
+                    Switch(checked = paper.enhance, onCheckedChange = { viewModel.togglePaperEnhance() })
+                }
+            }
+            item {
+                Text("2. 보정 결과와 원본 비교", style = MaterialTheme.typography.titleSmall)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item { FilterChip(selected = paper.referenceId == null, onClick = { viewModel.setPaperReference(null) }, label = { Text("비교 안 함") }) }
+                    items(ui.copyOriginals, key = { it.id }) { img ->
+                        FilterChip(selected = paper.referenceId == img.id, onClick = { viewModel.setPaperReference(img.id) }, label = { Text(img.title.take(14)) })
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                val preview = paper.preview
+                if (reference == null) {
+                    Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+                        if (preview != null) Image(preview.asImageBitmap(), "보정한 스케치", Modifier.fillMaxSize()) else CircularProgressIndicator()
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().height(300.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ReferenceImageView(reference, viewModel, Modifier.weight(1f).fillMaxSize())
+                        Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (preview != null) Image(preview.asImageBitmap(), "보정한 스케치", Modifier.fillMaxSize())
+                            if (paper.overlayAlpha > 0f) ReferenceImageView(reference, viewModel, Modifier.fillMaxSize(), alpha = paper.overlayAlpha)
+                        }
+                    }
+                    Text("오른쪽에 원본 겹쳐 보기 ${(paper.overlayAlpha * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = paper.overlayAlpha, onValueChange = viewModel::setPaperOverlay, valueRange = 0f..0.8f)
+                }
+            }
+            item {
+                Text("3. 자가 점검", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "1(아쉬움)~5(만족)로 직접 매깁니다. 앱이 그림을 채점한 점수가 아닙니다. 자동(AI) 평가는 제공하지 않습니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                SketchCheckItem.entries.forEach { item ->
+                    Text("${item.labelKo} — ${item.hintKo}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        (1..5).forEach { r ->
+                            val selected = paper.selfCheck[item] == r
+                            FilterChip(selected = selected, onClick = { viewModel.setPaperCheck(item, if (selected) null else r) }, label = { Text("$r") })
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = paper.memo,
+                    onValueChange = viewModel::setPaperMemo,
+                    label = { Text("다음에 고칠 점 (메모)") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    minLines = 2,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    Button(onClick = { viewModel.savePaperSketch(alsoToGallery = false) }, enabled = !paper.busy && paper.preview != null) { Text("앱에 저장") }
+                    OutlinedButton(onClick = { viewModel.savePaperSketch(alsoToGallery = true) }, enabled = !paper.busy && paper.preview != null) { Text("앱 + 사진 앱에 저장") }
+                }
+            }
+        }
+        item {
+            Text("저장한 스케치 ${paper.saved.size}장", style = MaterialTheme.typography.titleSmall)
+            if (paper.saved.isEmpty()) Text("아직 저장한 스케치가 없습니다.", style = MaterialTheme.typography.bodySmall)
+        }
+        items(paper.saved, key = { it.record.id }) { entry ->
+            SavedSketchRow(entry, ui, onDelete = { viewModel.deletePaperSketch(entry) })
+        }
+    }
+}
+
+@Composable
+private fun PaperCornerEditor(paper: PaperSketchUi, viewModel: PracticeViewModel) {
+    val src = paper.source ?: return
+    val quad = paper.quad ?: return
+    val image = remember(src) { src.asImageBitmap() }
+    val currentQuad by rememberUpdatedState(quad)
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(380.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(0xFF2B2B2B))) {
+        val bw = constraints.maxWidth.toFloat()
+        val bh = constraints.maxHeight.toFloat()
+        val scale = minOf(bw / src.width, bh / src.height)
+        val ox = (bw - src.width * scale) / 2f
+        val oy = (bh - src.height * scale) / 2f
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(src, scale) {
+                detectDragGestures(
+                    onDragStart = { pos ->
+                        val pts = currentQuad.points.map { Offset(ox + it.x * scale, oy + it.y * scale) }
+                        val i = pts.indices.minBy { (pts[it] - pos).getDistance() }
+                        dragIndex = if ((pts[i] - pos).getDistance() < 56.dp.toPx()) i else -1
+                    },
+                    onDrag = { change, _ ->
+                        if (dragIndex >= 0) {
+                            change.consume()
+                            viewModel.movePaperCorner(dragIndex, (change.position.x - ox) / scale, (change.position.y - oy) / scale)
+                        }
+                    },
+                    onDragEnd = {
+                        if (dragIndex >= 0) viewModel.refreshPaperPreview()
+                        dragIndex = -1
+                    },
+                    onDragCancel = { dragIndex = -1 },
+                )
+            },
+        ) {
+            drawImage(
+                image,
+                dstOffset = IntOffset(ox.toInt(), oy.toInt()),
+                dstSize = IntSize((src.width * scale).toInt(), (src.height * scale).toInt()),
+            )
+            val pts = quad.points.map { Offset(ox + it.x * scale, oy + it.y * scale) }
+            val path = Path().apply {
+                moveTo(pts[0].x, pts[0].y)
+                pts.drop(1).forEach { lineTo(it.x, it.y) }
+                close()
+            }
+            drawPath(path, androidx.compose.ui.graphics.Color(0xFF4FC3F7), style = Stroke(2.5.dp.toPx()))
+            pts.forEachIndexed { i, p ->
+                drawCircle(androidx.compose.ui.graphics.Color.White, 13.dp.toPx(), p)
+                drawCircle(if (i == dragIndex) androidx.compose.ui.graphics.Color(0xFFFF7043) else androidx.compose.ui.graphics.Color(0xFF0288D1), 9.dp.toPx(), p)
+            }
+            // Magnifier: 3× view of the photo around the corner being dragged, in the opposite top corner.
+            if (dragIndex >= 0) {
+                val c = quad.points[dragIndex]
+                val loupe = 120.dp.toPx()
+                val srcHalf = (loupe / scale / 3f / 2f).toInt().coerceAtLeast(4)
+                val sx = (c.x.toInt() - srcHalf).coerceIn(0, maxOf(0, src.width - 2 * srcHalf))
+                val sy = (c.y.toInt() - srcHalf).coerceIn(0, maxOf(0, src.height - 2 * srcHalf))
+                val lx = if (pts[dragIndex].x < size.width / 2) size.width - loupe - 8.dp.toPx() else 8.dp.toPx()
+                val ly = 8.dp.toPx()
+                drawImage(
+                    image,
+                    srcOffset = IntOffset(sx, sy),
+                    srcSize = IntSize(minOf(2 * srcHalf, src.width - sx), minOf(2 * srcHalf, src.height - sy)),
+                    dstOffset = IntOffset(lx.toInt(), ly.toInt()),
+                    dstSize = IntSize(loupe.toInt(), loupe.toInt()),
+                )
+                val mx = lx + (c.x - sx) / (2f * srcHalf) * loupe
+                val my = ly + (c.y - sy) / (2f * srcHalf) * loupe
+                drawRect(androidx.compose.ui.graphics.Color.White, Offset(lx, ly), androidx.compose.ui.geometry.Size(loupe, loupe), style = Stroke(2.dp.toPx()))
+                drawLine(androidx.compose.ui.graphics.Color(0xFFFF7043), Offset(mx - 10.dp.toPx(), my), Offset(mx + 10.dp.toPx(), my), 2.dp.toPx())
+                drawLine(androidx.compose.ui.graphics.Color(0xFFFF7043), Offset(mx, my - 10.dp.toPx()), Offset(mx, my + 10.dp.toPx()), 2.dp.toPx())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedSketchRow(entry: PaperSketchStore.Entry, ui: PracticeUiState, onDelete: () -> Unit) {
+    val thumb by produceState<android.graphics.Bitmap?>(initialValue = null, entry.image.path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+                android.graphics.BitmapFactory.decodeFile(entry.image.path, opts)
+            }.getOrNull()
+        }
+    }
+    val rec = entry.record
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(72.dp).background(androidx.compose.ui.graphics.Color(0xFFEFEFEF)), contentAlignment = Alignment.Center) {
+                thumb?.let { Image(it.asImageBitmap(), rec.title, Modifier.fillMaxSize()) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(rec.title, style = MaterialTheme.typography.bodyMedium)
+                val refTitle = rec.referenceImageId?.let { id -> ui.copyOriginals.firstOrNull { it.id == id }?.title ?: id }
+                if (refTitle != null) Text("비교 원본: $refTitle", style = MaterialTheme.typography.bodySmall)
+                val checks = SketchCheckItem.entries.mapNotNull { item -> rec.selfCheck[item.name]?.let { "${item.labelKo} $it" } }
+                Text(if (checks.isEmpty()) "자가 점검 안 함" else "자가 점검: " + checks.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                if (rec.memo.isNotBlank()) Text("메모: ${rec.memo}", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onDelete) { Text("지우기") }
         }
     }
 }
