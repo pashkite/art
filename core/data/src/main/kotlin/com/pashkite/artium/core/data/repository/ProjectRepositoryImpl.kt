@@ -49,6 +49,7 @@ class ProjectRepositoryImpl @Inject constructor(
         projectDao.deleteById(projectId)
         if (existing != null) {
             deleteFileIfProtectedArtwork(existing.filePath)
+            deleteFileIfProtectedArtwork(timelapseGapsPath(existing.filePath))
             existing.thumbnailPath?.let { deleteFileIfProtectedArtwork(it) }
             existing.timelapseLogPath?.let { deleteFileIfInside(File(it), storagePaths.timelapseDir) }
         }
@@ -62,6 +63,7 @@ class ProjectRepositoryImpl @Inject constructor(
             expired.forEach { entity ->
                 projectDao.deleteById(entity.id)
                 deleteFileIfProtectedArtwork(entity.filePath)
+                deleteFileIfProtectedArtwork(timelapseGapsPath(entity.filePath))
                 entity.thumbnailPath?.let { deleteFileIfProtectedArtwork(it) }
                 entity.timelapseLogPath?.let {
                     deleteFileIfInside(File(it), storagePaths.timelapseDir)
@@ -109,6 +111,13 @@ class ProjectRepositoryImpl @Inject constructor(
             }
         }
         freedBytes
+    }
+
+    /** Side file written by `TimelapseGapLog` (core:drawing) next to the artwork; same naming rule. */
+    private fun timelapseGapsPath(artworkPath: String): String {
+        if (artworkPath.isBlank()) return ""
+        val f = File(artworkPath)
+        return File(f.parentFile, f.nameWithoutExtension + ".timelapse-gaps.txt").path
     }
 
     private fun deleteFileIfProtectedArtwork(path: String) {

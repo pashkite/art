@@ -23,6 +23,7 @@ import com.pashkite.artium.core.drawing.media.SpeechBubble
 import com.pashkite.artium.core.drawing.media.WebtoonDocument
 import com.pashkite.artium.core.drawing.media.WebtoonPanel
 import com.pashkite.artium.core.drawing.timelapse.Mp4VideoValidator
+import com.pashkite.artium.core.drawing.timelapse.TimelapseGapLog
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
 import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -369,6 +371,7 @@ class StudioViewModel(
     /** Caller must hold [saveMutex]. Returns true when the document is safely on disk. */
     private suspend fun persistCurrentLocked(isAutoSave: Boolean): Boolean {
         _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
+        val unrecorded = unrecordedSequenceIds()
         val result = withContext(NonCancellable + ioDispatcher) {
             runCatching {
                 val s = drawingController.state.value
@@ -378,6 +381,8 @@ class StudioViewModel(
 
                 drawingController.saveAtomic(artiumFile, nowMs = now)
                 drawingController.exportThumbnail(thumbFile)
+                // A failure here only loses the pause marks, never the artwork (T03).
+                TimelapseGapLog.write(artiumFile, unrecorded)
 
                 val existing = projectRepository.getById(s.projectId)
                 val project = Project(
@@ -504,12 +509,12 @@ class StudioViewModel(
                 runCatching {
                     val file = File(project.filePath)
                     require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
-                    ArtiumDocumentCodec.load(file)
+                    ArtiumDocumentCodec.load(file) to TimelapseGapLog.read(file)
                 }
             }
-            res.onSuccess { doc ->
+            res.onSuccess { (doc, gaps) ->
                 drawingController.loadDocument(doc)
-                beginAutoRecording(enabled = project.timelapseEnabled)
+                beginAutoRecording(enabled = project.timelapseEnabled, previouslyUnrecorded = gaps)
                 _uiState.value = _uiState.value.copy(
                     workspaceTab = StudioWorkspaceTab.CANVAS,
                     saveStatus = SaveStatus.SAVED,
@@ -563,6 +568,7 @@ class StudioViewModel(
                 // Persist the current work *before* the document is reset (inside the same lock,
                 // so the save cannot run after the reset and capture the empty new canvas).
                 if (!flushDirtyBeforeSwitchLocked()) return@withLock
+                val recordNewByDefault = runCatching { settingsRepository.settings.first().timelapseFreeDrawingDefaultOn }.getOrDefault(true)
                 val now = System.currentTimeMillis()
                 val id = ArtiumId.newUuid()
                 val title = name.trim().ifBlank { "새 작품" }
@@ -590,7 +596,7 @@ class StudioViewModel(
                     dpi = dpi,
                     filePath = artiumFile.absolutePath,
                     thumbnailPath = thumbFile.absolutePath,
-                    timelapseEnabled = type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON,
+                    timelapseEnabled = (type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON) && recordNewByDefault,
                     createdAtMs = now,
                     updatedAtMs = now,
                 )
@@ -746,11 +752,11 @@ class StudioViewModel(
     // ==================== TIMELAPSE RECORDING & MP4 GALLERY EXPORT ====================
 
     /**
-     * T01: free drawing (and webtoon) projects record the timelapse by default. Every edit already in
-     * the open document counts as recorded (pauses from earlier sessions are not stored), and edits
-     * from now on are recorded until the user pauses or cancels.
+     * T01: free drawing (and webtoon) projects record the timelapse by default (setting). Edits already
+     * in the open document count as recorded except those saved as made while paused or off
+     * ([TimelapseGapLog]); edits from now on are recorded until the user pauses or cancels.
      */
-    private fun beginAutoRecording(enabled: Boolean) {
+    private fun beginAutoRecording(enabled: Boolean, previouslyUnrecorded: Set<Long> = emptySet()) {
         if (_uiState.value.timelapseState == TimelapseRecordingState.ENCODING) return
         if (!enabled) {
             recordedSequenceIds = null
@@ -759,7 +765,7 @@ class StudioViewModel(
             return
         }
         val history = drawingController.getCommandHistory()
-        recordedSequenceIds = history.map { it.sequenceId }.toMutableSet()
+        recordedSequenceIds = history.map { it.sequenceId }.filterNot { it in previouslyUnrecorded }.toMutableSet()
         recordingSegmentStart = history.size
         _uiState.value = _uiState.value.copy(
             timelapseState = TimelapseRecordingState.RECORDING,
@@ -801,6 +807,16 @@ class StudioViewModel(
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Commands in the document that are not in the timelapse: everything not recorded in this session
+     * (paused, cancelled, or recording off) plus gaps loaded from earlier sessions.
+     */
+    internal fun unrecordedSequenceIds(): Set<Long> {
+        val ids = drawingController.getCommandHistory().map { it.sequenceId }
+        val recorded = recordedSequenceIdsSnapshot()
+        return if (recorded == null) ids.toSet() else ids.filterNot { it in recorded }.toSet()
     }
 
     private fun closeRecordingSegment() {

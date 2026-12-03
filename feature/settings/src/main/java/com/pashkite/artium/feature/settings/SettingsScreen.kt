@@ -261,6 +261,18 @@ fun SettingsScreen(
                         Text("세 손가락 탭 다시 실행 (Redo)")
                         Switch(checked = s.threeFingerRedoEnabled, onCheckedChange = { c -> viewModel.updateSettings { it.copy(threeFingerRedoEnabled = c) } })
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("새 자유 그림·웹툰 타임랩스 자동 녹화")
+                        Switch(
+                            checked = s.timelapseFreeDrawingDefaultOn,
+                            onCheckedChange = { c -> viewModel.updateSettings { it.copy(timelapseFreeDrawingDefaultOn = c) } },
+                        )
+                    }
+                    Text(
+                        "켜 두면 새 작품을 만들 때부터 녹화합니다. 이미 만든 작품에는 영향이 없고, 작품마다 타임랩스 패널에서 일시정지·재개할 수 있습니다. 일시정지한 동안의 편집은 작품을 다시 열어도 영상에 들어가지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

@@ -412,6 +412,50 @@ class StudioViewModelTest {
         assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.IDLE)
     }
 
+    @Test
+    fun timelapsePause_survivesClosingAndReopeningTheProject() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+
+        vm.createNewProjectEntry("일시정지 기억", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val first = projects.allProjects().single { it.name == "일시정지 기억" }
+        vm.drawStroke("rec_a")
+        vm.toggleTimelapsePause()
+        vm.drawStroke("paused_b")
+        vm.toggleTimelapsePause()
+        vm.drawStroke("rec_c")
+
+        // Switching projects saves the first one; reopening must not count the paused stroke as recorded.
+        vm.createNewProjectEntry("다른 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        vm.openProject(projects.allProjects().single { it.id == first.id })
+        advanceUntilIdle()
+
+        val ids = vm.recordedSequenceIdsSnapshot()!!
+        val bySeq = vm.drawingController.getCommandHistory()
+            .filterIsInstance<DocumentCommand.AddStroke>()
+            .associate { it.stroke.strokeId to it.sequenceId }
+        assertThat(bySeq.keys).containsAtLeast("rec_a", "paused_b", "rec_c")
+        assertThat(ids).containsAtLeast(bySeq["rec_a"], bySeq["rec_c"])
+        assertThat(ids).doesNotContain(bySeq["paused_b"])
+    }
+
+    @Test
+    fun newFreeDrawing_followsTheTimelapseDefaultSetting() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val settings = FakeSettingsRepository()
+        settings.update { it.copy(timelapseFreeDrawingDefaultOn = false) }
+        val vm = StudioViewModel(ctx, FakeProjectRepository(), settings, testDispatcher)
+        advanceUntilIdle()
+
+        vm.createNewProjectEntry("녹화 안 함", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.timelapseState).isEqualTo(TimelapseRecordingState.IDLE)
+    }
+
     private class FakeSettingsRepository : SettingsRepository {
         private val flow = MutableStateFlow(UserSettings())
         override val settings: Flow<UserSettings> = flow
