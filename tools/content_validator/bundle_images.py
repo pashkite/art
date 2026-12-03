@@ -4,6 +4,8 @@
 Sources (both already licence-checked against the original institutions):
   * core/content/src/main/assets/curriculum/references.json  (lesson references, Met / Commons)
   * tools/content_validator/external_candidates_grok_20261202.json  (verified images only)
+  * tools/content_validator/external_candidates_owner_sheet_20261203.json  (owner's study sheet; open licences only,
+    each licence re-read from the Commons / Wellcome API on 2026-12-03; ids SUB-### / ANA-###)
 
 Output (offline, no network needed in the app):
   * core/content/src/main/assets/references/img/<id>.jpg  — long side <= 1024 px, JPEG q82
@@ -33,6 +35,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ASSETS = os.path.join(ROOT, "core", "content", "src", "main", "assets")
 REFS = os.path.join(ASSETS, "curriculum", "references.json")
 GROK = os.path.join(os.path.dirname(__file__), "external_candidates_grok_20261202.json")
+OWNER_SHEET = os.path.join(os.path.dirname(__file__), "external_candidates_owner_sheet_20261203.json")
 OUT_DIR = os.path.join(ASSETS, "references", "img")
 MANIFEST = os.path.join(ASSETS, "references", "images.json")
 UA = "ArtiumContentTools/1.0 (+https://github.com/pashkite/art)"
@@ -86,8 +89,16 @@ def commons_render_url(file_page_url):
 
 def render_url(item):
     src, img = item["sourceUrl"], item.get("imageUrl") or ""
+    if item.get("renderUrl"):  # rendering URL recorded with the licence check (Commons API rate-limits bursts)
+        return item["renderUrl"]
     if "commons.wikimedia.org" in src:
-        return commons_render_url(src)
+        try:
+            return commons_render_url(src)
+        except RuntimeError:
+            m = re.match(r"^https://upload\.wikimedia\.org/wikipedia/commons/(\w/\w\w)/([^?]+)", img)
+            if m:  # standard 960 px thumbnail step (unscaled originals are rate-limited harder)
+                return f"https://upload.wikimedia.org/wikipedia/commons/thumb/{m.group(1)}/{m.group(2)}/{LONG_SIDE}px-{m.group(2)}"
+            raise
     if "iiif.wellcomecollection.org" in img:
         base = img[: -len("info.json")] if img.endswith("info.json") else img.split("/full/")[0] + "/"
         return base.rstrip("/") + f"/full/{LONG_SIDE},/0/default.jpg"
@@ -96,7 +107,7 @@ def render_url(item):
     return img
 
 
-def shrink(raw_bytes, work_dir):
+def shrink(raw_bytes, work_dir, crop=None):
     path = os.path.join(work_dir, "download")
     with open(path, "wb") as f:
         f.write(raw_bytes)
@@ -110,6 +121,9 @@ def shrink(raw_bytes, work_dir):
     else:
         im = im.convert("RGB")
     original = im.size
+    if crop:  # [left, top, right, bottom] as fractions — used for very tall sheets
+        w, h = im.size
+        im = im.crop((int(crop[0] * w), int(crop[1] * h), int(crop[2] * w), int(crop[3] * h)))
     im.thumbnail((LONG_SIDE, LONG_SIDE), Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=QUALITY, optimize=True, progressive=True)
@@ -152,6 +166,13 @@ def items():
             "sourceUrl": g["sourceUrl"], "imageUrl": g["imageUrl"], "license": lic, "licenseUrl": "",
             "adultNudity": bool(g.get("adultNudity")), "lessonIds": [], "attribution": g.get("attribution", ""),
             "whyKo": g.get("topic", ""),
+        })
+    for o in json.load(open(OWNER_SHEET, encoding="utf-8")):
+        out.append({
+            "id": o["id"], "title": o["title"], "author": o["author"], "date": "", "provider": o["provider"],
+            "sourceUrl": o["sourceUrl"], "imageUrl": o.get("imageUrl", ""), "license": o["license"],
+            "licenseUrl": o["licenseUrl"], "adultNudity": bool(o.get("adultNudity")), "lessonIds": o["lessonIds"],
+            "attribution": "", "whyKo": o["whyKo"], "crop": o.get("crop"), "renderUrl": o.get("renderUrl", ""),
         })
     return out
 
@@ -207,7 +228,7 @@ def main():
             if not url:
                 raise RuntimeError("no image url")
             with tempfile.TemporaryDirectory(prefix="artium_img_") as work:
-                jpg, orig, size = shrink(get(url), work)
+                jpg, orig, size = shrink(get(url), work, it.get("crop"))
             rel = f"references/img/{it['id']}.jpg"
             with open(os.path.join(ASSETS, rel), "wb") as f:
                 f.write(jpg)
@@ -217,7 +238,7 @@ def main():
                 "title": it["title"], "author": it["author"], "date": it["date"], "provider": it["provider"],
                 "sourceUrl": it["sourceUrl"], "license": lic, "licenseUrl": licence_url(lic, it["licenseUrl"]),
                 "attribution": it["attribution"] or f"{it['title']} / {it['author'] or '작가 미상'} / {it['provider']} / {lic}",
-                "modificationNote": f"원본 {orig[0]}×{orig[1]}px를 긴 변 {LONG_SIDE}px 이하로 축소, JPEG(품질 {QUALITY}) 저장, 투명 영역은 흰 배경으로",
+                "modificationNote": ("윗부분만 잘라냄, " if it.get("crop") else "") + f"원본 {orig[0]}×{orig[1]}px를 긴 변 {LONG_SIDE}px 이하로 축소, JPEG(품질 {QUALITY}) 저장, 투명 영역은 흰 배경으로",
                 "adultNudity": it["adultNudity"], "lessonIds": it["lessonIds"], "uses": uses_for(it),
                 "whyKo": it["whyKo"], "bundledDate": date.today().isoformat(),
             }

@@ -1,5 +1,60 @@
 [
  {
+  "id": "ANA-001",
+  "file": "references/img/ANA-001.jpg",
+  "sha256": "8064d0d51ac57cc5ce1e33c9c07c3e9b6e1d70c0ba169d5eeafc93aa72110016",
+  "width": 960,
+  "height": 662,
+  "title": "Torso of a reclining écorché figure. Chalk drawing by C. Landseer, ca. 1815",
+  "author": "Charles Landseer",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/uepzw7md",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Torso of a reclining écorché figure. Chalk drawing by C. Landseer, ca. 1815 / Charles Landseer / Wellcome Collection / CC BY 4.0",
+  "modificationNote": "원본 960×662px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H02-09",
+   "H02-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "누운 몸통 근육 해부 — 복근·외복사근이 흉곽과 골반 사이를 어떻게 잇는지",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "ANA-002",
+  "file": "references/img/ANA-002.jpg",
+  "sha256": "14916a493a66f529f7351c5ea6bbfca8697e1942cc4614264a585d264e05379a",
+  "width": 692,
+  "height": 960,
+  "title": "Muscles and tendons of the back: écorché figure (A. Durelli, ca. 1837)",
+  "author": "Antonio Durelli",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/jvjj8hxj",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Muscles and tendons of the back: écorché figure (A. Durelli, ca. 1837) / Antonio Durelli / Wellcome Collection / CC BY 4.0",
+  "modificationNote": "원본 960×1331px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H02-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "등 근육과 힘줄 — 승모근·광배근의 방향을 보고 등 덩어리를 나눈다",
+  "bundledDate": "2026-12-03"
+ },
+ {
   "id": "EXT-001",
   "file": "references/img/EXT-001.jpg",
   "sha256": "4ab6759353738003b6120384875592f5b30890e2b16f10f0f28f096ec30a679f",
@@ -784,6 +839,56 @@
   ],
   "whyKo": "제스처 드로잉, 액션 라인",
   "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-036",
+  "file": "references/img/EXT-036.jpg",
+  "sha256": "4ff7806f018a90e13a86e1f867e28608fb734fc8b32704b2f214b8bb82230146",
+  "width": 960,
+  "height": 959,
+  "title": "File:Anatomical_study_of_figure_leaning_forward_by_Christopher_Willard.png",
+  "author": "Christopher Willard",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Anatomical_study_of_figure_leaning_forward_by_Christopher_Willard.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Anatomical study of figure leaning forward\" by Christopher Willard, licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Anatomical_study_of_figure_leaning_forward_by_Christopher_Willard.png",
+  "modificationNote": "원본 960×959px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체 해부 스터디 — 앞으로 숙인 자세",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "EXT-037",
+  "file": "references/img/EXT-037.jpg",
+  "sha256": "2f15a420875b53e715d3ae11c39b96d7b38e77f38518519dabecf40cb17456f9",
+  "width": 523,
+  "height": 407,
+  "title": "File:Seated_male_figure_with_crossed_arm_by_Christopher_Willard.png",
+  "author": "Christopher Willard",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Seated_male_figure_with_crossed_arm_by_Christopher_Willard.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Seated male figure with crossed arm\" by Christopher Willard, licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Seated_male_figure_with_crossed_arm_by_Christopher_Willard.png",
+  "modificationNote": "원본 523×407px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "남성 인체 소묘(목탄) — 앉은 자세",
+  "bundledDate": "2026-12-03"
  },
  {
   "id": "EXT-039",
@@ -4171,5 +4276,231 @@
   ],
   "whyKo": "착의 인물 크로키 모음",
   "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "SUB-001",
+  "file": "references/img/SUB-001.jpg",
+  "sha256": "8583928f5307d33ed106a58ffdebaf91bd4db1a60c2a30a1388730f07324fec2",
+  "width": 760,
+  "height": 960,
+  "title": "Manga real face (realistic vs manga face)",
+  "author": "Denis Rizzoli",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Manga_real_face.svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Manga real face (realistic vs manga face) / Denis Rizzoli / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 960×1213px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-03",
+   "H03-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "사실적 옆얼굴과 만화풍 옆얼굴을 나란히 비교 — 코·입·턱이 어떻게 단순해지고 눈이 커지는지 본다",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-002",
+  "file": "references/img/SUB-002.jpg",
+  "sha256": "7a920d8856f3cf2c684abc0fef51247047d5dd2222195c6092557811695c3907",
+  "width": 500,
+  "height": 375,
+  "title": "Gekiga (manga vs gekiga touch)",
+  "author": "Adan",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gekiga.JPG",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Gekiga (manga vs gekiga touch) / Adan / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 640×480px 대신 위키미디어가 만든 500px 축소본을 받아 JPEG(품질 78)로 저장(원본 직접 내려받기가 요청 제한으로 막힘)",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-09",
+   "H03-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "같은 인물을 만화풍(왼쪽)과 극화풍(오른쪽) 선으로 — 선 굵기·해칭 차이를 비교",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-003",
+  "file": "references/img/SUB-003.jpg",
+  "sha256": "bc95ad778a20b5c4232f81a0ea8214d1d0b6dd24993c2616be557012bf751269",
+  "width": 500,
+  "height": 375,
+  "title": "Character Design Model Sheet A (woman, 4 views)",
+  "author": "Guilherme Silveira Dias",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fig._Character_Design_Model_Sheet_A_(cc)_2017_01.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Character Design Model Sheet A (woman, 4 views) / Guilherme Silveira Dias / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 720×540px 대신 위키미디어가 만든 500px 축소본을 받아 JPEG(품질 78)로 저장(원본 직접 내려받기가 요청 제한으로 막힘)",
+  "adultNudity": false,
+  "lessonIds": [
+   "A04-08",
+   "A01-14",
+   "A01-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "옆·앞·뒤·3/4 턴어라운드와 검은 실루엣 세 개 — 실루엣만으로 캐릭터가 구별되는지 확인하는 법",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-004",
+  "file": "references/img/SUB-004.jpg",
+  "sha256": "014c820c4a9a49129c96db7126cc53be55a037e1e0b2b85d3bc38c54e0f6c1c6",
+  "width": 500,
+  "height": 375,
+  "title": "Character Design Model Sheet B (goblin alchemist, 4 views)",
+  "author": "Guilherme Silveira Dias",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fig._Character_Design_Model_Sheet_B_(cc)_2017_02.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Character Design Model Sheet B (goblin alchemist, 4 views) / Guilherme Silveira Dias / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 720×540px 대신 위키미디어가 만든 500px 축소본을 받아 JPEG(품질 78)로 저장(원본 직접 내려받기가 요청 제한으로 막힘)",
+  "adultNudity": false,
+  "lessonIds": [
+   "A04-03",
+   "A04-08",
+   "A04-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "역할(연금술사)이 실루엣·소품으로 드러나는 캐릭터 턴어라운드",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-005",
+  "file": "references/img/SUB-005.jpg",
+  "sha256": "8a59935f30bdc409403651a9808d79bdadebff9cf253f40026e34670a22002f5",
+  "width": 960,
+  "height": 589,
+  "title": "Kiki the Cyber Squirrel – plastic model kit design sheet",
+  "author": "Tyson Tan",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Kiki_the_Cyber_Squirrel_mascot_of_Krita_plastic_model_kit_design_sheet.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Kiki the Cyber Squirrel – plastic model kit design sheet / Tyson Tan / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×589px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A04-15",
+   "A04-08",
+   "A01-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "Krita 마스코트 키키의 설정 시트 — 여러 각도·부품 분해·색 지정이 한 장에 정리된 예",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-006",
+  "file": "references/img/SUB-006.jpg",
+  "sha256": "3868df4980c1769e38628b6815a27c7409d7ee7fb937468548ff32a4a1a036d7",
+  "width": 915,
+  "height": 960,
+  "title": "Libbie character sheet (upper part)",
+  "author": "Tyson Tan",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Libbie_Tyson_Tan_character_sheet.png",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Libbie character sheet (upper part) / Tyson Tan / Wikimedia Commons / CC0 1.0",
+  "modificationNote": "윗부분만 잘라냄, 원본 960×6299px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-14",
+   "A04-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "LibreOffice 마스코트 리비 설정화 — 캐릭터 소개글, 3/4·정면·측면 뷰, 디자인 의도를 한 장에 정리한 예",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-007",
+  "file": "references/img/SUB-007.jpg",
+  "sha256": "5b20c791ae614c9ee596cb25e3dd103fba22095fd7d491dba33507431f157ed7",
+  "width": 865,
+  "height": 960,
+  "title": "Kemonomimi neko (cat-eared chibi)",
+  "author": "stilg4r",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Kemonomimi_neko.svg",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Kemonomimi neko (cat-eared chibi) / stilg4r / Wikimedia Commons / CC0 1.0",
+  "modificationNote": "원본 960×1066px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-02",
+   "A01-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "고양이귀 SD 캐릭터 — 2~3등신 데포르메 비례와 단순한 셀 채색 면 나누기",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-008",
+  "file": "references/img/SUB-008.jpg",
+  "sha256": "8119b2317c1e5568fb77baf79f1c6538b5d8e1de57419ddc0e33e44100ecdd1c",
+  "width": 960,
+  "height": 600,
+  "title": "Human body proportions",
+  "author": "Ingeborg Bernhard (Schnorch)",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Human_body_proportions.JPG",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Human body proportions / Ingeborg Bernhard (Schnorch) / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×600px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "머리 길이 단위로 잰 인체 비례 — 서브컬처 7~8등신 기준을 잡기 전 기본 비례",
+  "bundledDate": "2026-12-03"
  }
 ]
