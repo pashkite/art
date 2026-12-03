@@ -200,10 +200,10 @@
   - 원본 비교와 겹쳐 보기
   - 자가 점검과 메모
   - 앱·사진 앱 저장, 목록·삭제
-- [x] 테스트: `PaperSketchToolsTest` 5개(종이 찾기 2개·출력 비율·모서리 이동 4개는 로컬 JVM 통과, 저장소 1개는 CI에서 확인)
+- [x] 테스트: `PaperSketchToolsTest` 5개(종이 찾기 2개·출력 비율·모서리 이동 4개는 로컬 JVM 통과, 저장소 1개 포함 CI PASS run 47071851836)
 
 ## 2026-12-03 타임랩스 일시정지 구간 저장·기본값 설정 (G09 일부)
 - [x] `TimelapseGapLog`: 녹화되지 않은 편집 번호를 범위로 저장(`<id>.timelapse-gaps.txt`). 깨진 마지막 줄은 건너뜀. 저장 실패는 작품 저장을 막지 않음
 - [x] 작품 저장 시 기록, 열 때 반영. 영구 삭제 시 함께 삭제
 - [x] 설정: 새 자유 그림·웹툰 타임랩스 자동 녹화 스위치 → 새 작품 생성 시 반영
-- [x] 테스트: `TimelapseGapLogTest` 3개, `StudioViewModelTest` 2개(다시 열어도 일시정지 구간 제외, 기본값 끔)
+- [x] 테스트: `TimelapseGapLogTest` 3개, `StudioViewModelTest` 2개(다시 열어도 일시정지 구간 제외, 기본값 끔) — CI PASS (run 47071851836, 9653caf)
