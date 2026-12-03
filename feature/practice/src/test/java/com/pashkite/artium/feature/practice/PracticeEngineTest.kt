@@ -65,8 +65,8 @@ class PracticeEngineTest {
 
         // Physiological rotation limits enforced
         val elbow = skeleton.first { it.id == "elbow_R" }
-        val clamped = elbow.withClampedRotation(rx = 220f, ry = 0f, rz = 0f)
-        assertThat(clamped.rotXDeg).isEqualTo(145f)
+        val clamped = elbow.withClampedRotation(rx = -220f, ry = 0f, rz = 0f)
+        assertThat(clamped.rotXDeg).isEqualTo(-145f)
 
         val posed = Mannequin3DEngine.applyPreset(skeleton, Mannequin3DEngine.PRESETS[10])
         val json = Mannequin3DEngine.encodePose(posed)

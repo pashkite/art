@@ -85,4 +85,22 @@ class MannequinSolidRendererTest {
         val off = MannequinSolidRenderer.renderPixels(skeleton, MannequinCamera(showFloorShadow = false), 160, 160)
         assertThat(off.count { it == shadow }).isEqualTo(0)
     }
+
+    @Test
+    fun kneesBendBackward_andElbowsBendForward_withinTheirLimits() {
+        val bent = skeleton.map {
+            when (it.id) {
+                "knee_R" -> it.withClampedRotation(90f, 0f, 0f)
+                "elbow_R" -> it.withClampedRotation(-90f, 0f, 0f)
+                else -> it
+            }
+        }
+        val pose = MannequinSolidRenderer.solve(bent)
+        // The body faces +Z (the feet point that way): the shin swings behind the knee, the forearm in front of the elbow.
+        assertThat(pose.getValue("ankle_R").position.z).isLessThan(pose.getValue("knee_R").position.z - 0.3f)
+        assertThat(pose.getValue("wrist_R").position.z).isGreaterThan(pose.getValue("elbow_R").position.z + 0.2f)
+        // The opposite directions are outside the joint limits.
+        assertThat(skeleton.first { it.id == "knee_R" }.withClampedRotation(-60f, 0f, 0f).rotXDeg).isEqualTo(0f)
+        assertThat(skeleton.first { it.id == "elbow_R" }.withClampedRotation(60f, 0f, 0f).rotXDeg).isEqualTo(0f)
+    }
 }
