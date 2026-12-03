@@ -189,4 +189,4 @@
 - [x] `MannequinSolidRenderer`: 메시 읽기, 선형 블렌드 스키닝, 깊이 버퍼 래스터, 명암, 바닥 그림자, 윤곽선, 바닥 접지. 비어 있던 OpenGL 렌더러 삭제
 - [x] 엄지 기절 위치를 손바닥 아래·앞쪽으로 옮김
 - [x] 화면: 회전·이동·확대 제스처, 거리·빛 슬라이더, 그림자 토글, 관절 고르기(손가락 포함)와 X/Y/Z 회전, 내 포즈 저장·불러오기·지우기, 1600px PNG 저장
-- [x] 테스트: `MannequinSolidRendererTest` 6개(로컬 JVM 통과), `MannequinPoseStoreTest` 1개(CI에서 확인)
+- [x] 테스트: `MannequinSolidRendererTest` 7개, `MannequinPoseStoreTest` 1개 — CI PASS (run 47069738447, ca539d3)
