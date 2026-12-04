@@ -162,8 +162,11 @@ object DocumentCommandApplier {
                     val layer = layers[idx]
                     when (layer.type) {
                         LayerType.VECTOR -> {
-                            // Vector strokes stay editable, so they are not clipped to a selection.
-                            val added = (listOf(command.stroke) + command.extraStrokes).map { it.copy(isVector = true) }
+                            // Vector strokes stay editable; the selection travels with each stroke and limits
+                            // where it is painted whenever the layer is drawn.
+                            val added = (listOf(command.stroke) + command.extraStrokes).map {
+                                it.copy(isVector = true, clipPolygon = if (command.clipPolygon.size >= 3) command.clipPolygon else it.clipPolygon)
+                            }
                             layers[idx] = layer.copy(vectorStrokes = layer.vectorStrokes + added)
                         }
                         LayerType.RASTER, LayerType.REFERENCE -> {

@@ -85,4 +85,6 @@ data class StrokeRecord(
     val isVector: Boolean = false,
     val vectorWidths: List<Float> = emptyList(),
     val createdAtMs: Long,
+    /** Selection the stroke was drawn in; it is only ever painted inside (empty = no limit). */
+    val clipPolygon: List<Vec2> = emptyList(),
 )

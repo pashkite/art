@@ -24,7 +24,7 @@ class PsdLayer(
 class PsdDocument(val widthPx: Int, val heightPx: Int, val layers: List<PsdLayer>, val warnings: List<String>)
 
 /**
- * Reads the pixel layers of a Photoshop PSD (version 1, 8-bit RGB; raw or PackBits channels).
+ * Reads the pixel layers of a Photoshop PSD (version 1, 8- or 16-bit RGB; raw, PackBits or ZIP channels).
  * Group markers and empty layers are skipped; adjustment/text/smart-object layers come in as the
  * pixels Photoshop stored for them. Unsupported files fail with a message saying why.
  */
@@ -32,6 +32,7 @@ object LayeredPsdReader {
 
     fun read(input: InputStream): PsdDocument {
         val d = DataInputStream(input.buffered())
+        val warnings0 = ArrayList<String>()
         val sig = String(ByteArray(4).also { d.readFully(it) }, Charsets.ISO_8859_1)
         require(sig == "8BPS") { "PSD 파일이 아닙니다." }
         val version = d.readUnsignedShort()
@@ -42,13 +43,14 @@ object LayeredPsdReader {
         val width = d.readInt()
         val depth = d.readUnsignedShort()
         val mode = d.readUnsignedShort()
-        require(depth == 8) { "8비트 PSD만 지원합니다 (이 파일: ${depth}비트)." }
+        require(depth == 8 || depth == 16) { "8비트·16비트 PSD만 지원합니다 (이 파일: ${depth}비트)." }
+        if (depth == 16) warnings0 += "16비트 PSD를 8비트로 변환해 불러왔습니다."
         require(mode == 3) { "RGB 색상 모드 PSD만 지원합니다 (이 파일 모드: $mode)." }
         d.skipFully(d.readInt().toLong()) // color mode data
         d.skipFully(d.readInt().toLong()) // image resources
 
         val sectionLen = d.readInt().toLong() and 0xFFFFFFFFL
-        val warnings = ArrayList<String>()
+        val warnings = ArrayList<String>(warnings0)
         if (sectionLen == 0L) {
             return PsdDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
         }
@@ -92,7 +94,7 @@ object LayeredPsdReader {
             val planes = HashMap<Int, ByteArray>()
             for ((id, len) in r.channels) {
                 val data = ByteArray(len.toInt()).also { d.readFully(it) }
-                if (w > 0 && h > 0) planes[id] = decodeChannel(data, w, h)
+                if (w > 0 && h > 0) planes[id] = decodeChannel(data, w, h, depth)
             }
             // Section dividers (groups) carry no pixels; skip them and empty layers.
             if (w <= 0 || h <= 0) continue
@@ -168,20 +170,63 @@ object LayeredPsdReader {
         return pascal
     }
 
-    private fun decodeChannel(data: ByteArray, w: Int, h: Int): ByteArray {
+    /** One channel as 8-bit samples; 16-bit channels keep their high byte. */
+    private fun decodeChannel(data: ByteArray, w: Int, h: Int, depth: Int): ByteArray {
+        val bytesPerSample = depth / 8
+        val rowBytes = w * bytesPerSample
         val d = DataInputStream(data.inputStream())
-        return when (val compression = d.readUnsignedShort()) {
-            0 -> ByteArray(w * h).also { d.readFully(it) }
+        val raw: ByteArray = when (val compression = d.readUnsignedShort()) {
+            0 -> ByteArray(rowBytes * h).also { d.readFully(it) }
             1 -> {
                 val counts = IntArray(h) { d.readUnsignedShort() }
-                val out = ByteArray(w * h)
+                val out = ByteArray(rowBytes * h)
                 for (y in 0 until h) {
                     val row = ByteArray(counts[y]).also { d.readFully(it) }
-                    unpackBits(row, out, y * w, w)
+                    unpackBits(row, out, y * rowBytes, rowBytes)
                 }
                 out
             }
-            else -> error("ZIP 압축 채널(방식 $compression)은 지원하지 않습니다. Photoshop에서 '호환성 최대화'로 저장해 주세요.")
+            2, 3 -> {
+                val packed = data.copyOfRange(2, data.size)
+                val out = ByteArray(rowBytes * h)
+                val inflater = java.util.zip.Inflater()
+                try {
+                    inflater.setInput(packed)
+                    var n = 0
+                    while (n < out.size && !inflater.finished()) {
+                        val k = inflater.inflate(out, n, out.size - n)
+                        if (k == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
+                        n += k
+                    }
+                    require(n == out.size) { "압축된 채널 데이터가 손상되었습니다." }
+                } finally {
+                    inflater.end()
+                }
+                if (compression == 3) undoPrediction(out, w, h, bytesPerSample)
+                out
+            }
+            else -> error("알 수 없는 채널 압축 방식($compression)입니다.")
+        }
+        if (bytesPerSample == 1) return raw
+        return ByteArray(w * h) { i -> raw[i * 2] } // big-endian: high byte first
+    }
+
+    /** ZIP-with-prediction stores each row as differences from the previous sample. */
+    private fun undoPrediction(buf: ByteArray, w: Int, h: Int, bytesPerSample: Int) {
+        for (y in 0 until h) {
+            val row = y * w * bytesPerSample
+            if (bytesPerSample == 1) {
+                for (x in 1 until w) buf[row + x] = (buf[row + x] + buf[row + x - 1]).toByte()
+            } else {
+                var prev = ((buf[row].toInt() and 0xFF) shl 8) or (buf[row + 1].toInt() and 0xFF)
+                for (x in 1 until w) {
+                    val o = row + x * 2
+                    val v = ((((buf[o].toInt() and 0xFF) shl 8) or (buf[o + 1].toInt() and 0xFF)) + prev) and 0xFFFF
+                    buf[o] = (v shr 8).toByte()
+                    buf[o + 1] = v.toByte()
+                    prev = v
+                }
+            }
         }
     }
 

@@ -148,4 +148,64 @@ class LayeredPsdWriterTest {
         assertThat(e).isNotNull()
         assertThat(e!!.message).contains("PSD")
     }
+
+    /** Hand-built PSD: one 3x2 layer, 16-bit samples, ZIP-with-prediction channels. */
+    @Test
+    fun readerHandles16BitZipWithPredictionChannels() {
+        val w = 3
+        val h = 2
+        // 16-bit values per channel (alpha, R, G, B), row-major.
+        val planes = mapOf(
+            -1 to intArrayOf(0xFFFF, 0xFFFF, 0x8000, 0xFFFF, 0x0000, 0xFFFF),
+            0 to intArrayOf(0xFF00, 0x1000, 0x2000, 0x3000, 0x4000, 0xAB00),
+            1 to intArrayOf(0x0000, 0x0100, 0x0200, 0x0300, 0x0400, 0xCD00),
+            2 to intArrayOf(0x1100, 0x2200, 0x3300, 0x4400, 0x5500, 0xEF00),
+        )
+        fun zipPredicted(values: IntArray): ByteArray {
+            val raw = java.io.ByteArrayOutputStream()
+            for (y in 0 until h) {
+                var prev = 0
+                for (x in 0 until w) {
+                    val v = values[y * w + x]
+                    val delta = if (x == 0) v else (v - prev) and 0xFFFF
+                    raw.write(delta shr 8); raw.write(delta and 0xFF)
+                    prev = v
+                }
+            }
+            val def = java.util.zip.Deflater()
+            def.setInput(raw.toByteArray()); def.finish()
+            val buf = ByteArray(256)
+            val out = java.io.ByteArrayOutputStream()
+            out.write(0); out.write(3)
+            while (!def.finished()) { val n = def.deflate(buf); out.write(buf, 0, n) }
+            return out.toByteArray()
+        }
+        val channels = listOf(-1, 0, 1, 2).map { it to zipPredicted(planes.getValue(it)) }
+        val bos = java.io.ByteArrayOutputStream()
+        val d = java.io.DataOutputStream(bos)
+        d.writeBytes("8BPS"); d.writeShort(1); d.write(ByteArray(6)); d.writeShort(3)
+        d.writeInt(h); d.writeInt(w); d.writeShort(16); d.writeShort(3); d.writeInt(0); d.writeInt(0)
+        val li = java.io.ByteArrayOutputStream()
+        val l = java.io.DataOutputStream(li)
+        l.writeShort(1)
+        l.writeInt(0); l.writeInt(0); l.writeInt(h); l.writeInt(w)
+        l.writeShort(4)
+        for ((id, data) in channels) { l.writeShort(id); l.writeInt(data.size) }
+        l.writeBytes("8BIM"); l.writeBytes("norm"); l.writeByte(255); l.writeByte(0); l.writeByte(0); l.writeByte(0)
+        l.writeInt(12); l.writeInt(0); l.writeInt(0); l.writeByte(3); l.writeBytes("abc")
+        for ((_, data) in channels) l.write(data)
+        l.flush()
+        if (li.size() % 2 != 0) li.write(0)
+        d.writeInt(li.size() + 8); d.writeInt(li.size()); d.write(li.toByteArray()); d.writeInt(0)
+        d.flush()
+
+        val doc = com.pashkite.artium.core.drawing.codec.LayeredPsdReader.read(bos.toByteArray().inputStream())
+        assertThat(doc.layers).hasSize(1)
+        val px = doc.layers[0].argb
+        assertThat(doc.layers[0].name).isEqualTo("abc")
+        assertThat(px[0]).isEqualTo(Color.argb(0xFF, 0xFF, 0x00, 0x11))
+        assertThat(px[2]).isEqualTo(Color.argb(0x80, 0x20, 0x02, 0x33))
+        assertThat(px[5]).isEqualTo(Color.argb(0xFF, 0xAB, 0xCD, 0xEF))
+        assertThat(doc.warnings.any { it.contains("16비트") }).isTrue()
+    }
 }

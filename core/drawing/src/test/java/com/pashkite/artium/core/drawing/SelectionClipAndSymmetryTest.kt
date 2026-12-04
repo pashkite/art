@@ -58,4 +58,18 @@ class SelectionClipAndSymmetryTest {
         assertThat(c.state.value.layers.first().rasterBitmap!!.let { b -> Color.alpha(b.getPixel(50, 80)) }).isEqualTo(0)
         assertThat(c.state.value.canUndo).isFalse()
     }
+
+    @Test
+    fun vectorStrokeInASelection_staysEditableButIsOnlyPaintedInside() {
+        val c = DrawingEngineController(widthPx = 100, heightPx = 40)
+        c.execute(DocumentCommand.AddLayer(c.nextSeq(), 1L, layerId = "v", layerType = com.pashkite.artium.core.model.LayerType.VECTOR, props = com.pashkite.artium.core.model.LayerProps(name = "v"), insertIndex = 1))
+        val box = listOf(Vec2(30f, 0f), Vec2(60f, 0f), Vec2(60f, 40f), Vec2(30f, 40f))
+        c.execute(DocumentCommand.AddStroke(c.nextSeq(), 1L, layerId = "v", stroke = line("v", 20f), clipPolygon = box))
+        val layer = c.state.value.layers.first { it.id == "v" }
+        assertThat(layer.vectorStrokes).hasSize(1)
+        assertThat(layer.vectorStrokes[0].clipPolygon).isEqualTo(box)
+        val img = c.renderComposite(transparentBackground = true)
+        assertThat(Color.alpha(img.getPixel(45, 20))).isGreaterThan(200)
+        assertThat(Color.alpha(img.getPixel(15, 20))).isEqualTo(0)
+    }
 }

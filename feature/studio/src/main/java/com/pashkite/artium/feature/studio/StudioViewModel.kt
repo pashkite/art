@@ -197,6 +197,7 @@ class StudioViewModel(
 
     init {
         loadCustomBrushes()
+        loadRecentColors()
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.value = _uiState.value.copy(
@@ -977,7 +978,26 @@ class StudioViewModel(
     /** Sets the brush colour and remembers it in the recent colours. */
     fun commitBrushColor(argb: Long) {
         drawingController.setBrushColor(argb)
-        _uiState.value = _uiState.value.copy(recentColors = pushRecentColor(_uiState.value.recentColors, argb))
+        val recent = pushRecentColor(_uiState.value.recentColors, argb)
+        _uiState.value = _uiState.value.copy(recentColors = recent)
+        viewModelScope.launch(ioDispatcher) {
+            runCatching { recentColorsFile.writeText(recent.joinToString(",") { it.toString(16) }) }
+        }
+    }
+
+    private val recentColorsFile: File get() = File(appContext.filesDir, "recent_colors.txt")
+
+    /** Recent colours survive restarts (a comma-separated hex list in app files). */
+    private fun loadRecentColors() {
+        viewModelScope.launch {
+            val list = withContext(ioDispatcher) {
+                runCatching {
+                    if (!recentColorsFile.exists()) emptyList()
+                    else recentColorsFile.readText().split(',').mapNotNull { it.trim().toLongOrNull(16) }.take(16)
+                }.getOrDefault(emptyList())
+            }
+            if (_uiState.value.recentColors.isEmpty()) _uiState.value = _uiState.value.copy(recentColors = list)
+        }
     }
 
     private val customBrushFile: File get() = File(appContext.filesDir, "custom_brushes.json")

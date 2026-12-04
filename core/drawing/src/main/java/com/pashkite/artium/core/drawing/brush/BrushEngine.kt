@@ -535,7 +535,7 @@ object StrokeRasterizer {
         pressureCurve: PressureCurve = DefaultBrushes.pressureCurveFor(stroke.style),
         alphaLock: Boolean = false,
         /** Confines the paint to this polygon (a lasso selection); empty = whole bitmap. */
-        clipPolygon: List<Vec2> = emptyList(),
+        clipPolygon: List<Vec2> = stroke.clipPolygon,
     ) {
         val points = if (stroke.renderedPoints.isNotEmpty()) {
             stroke.renderedPoints
