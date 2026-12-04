@@ -1,5 +1,7 @@
 package com.pashkite.artium.feature.studio
 
+import com.pashkite.artium.core.drawing.media.WebtoonEngine
+import com.pashkite.artium.core.drawing.media.SpeechBubbleStyle
 import com.pashkite.artium.core.model.FillReferenceMode
 import com.pashkite.artium.core.model.LayerFilterType
 import com.pashkite.artium.core.drawing.tools.LayerFilters
@@ -1607,11 +1609,22 @@ class StudioViewModel(
         drawingController.updateGuides(current.copy(gridMode = next))
     }
 
-    fun addWebtoonPanel(screentone: ScreentonePattern? = null) {
+    /** Keeps the webtoon layout the same size as the open canvas. */
+    private fun webtoonDocForCanvas(): WebtoonDocument {
+        val st = drawingController.state.value
         val doc = _uiState.value.webtoonDoc
-        val nextTop = (doc.panels.maxOfOrNull { it.bounds.bottom } ?: 0f) + 32f
+        return if (doc.widthPx == st.widthPx && doc.heightPx == st.heightPx) doc else doc.copy(widthPx = st.widthPx, heightPx = st.heightPx)
+    }
+
+    fun addWebtoonPanel(screentone: ScreentonePattern? = null, heightPx: Float = 480f, gutterPx: Float = 32f) {
+        val doc = webtoonDocForCanvas()
+        val nextTop = (doc.panels.maxOfOrNull { it.bounds.bottom } ?: 0f) + gutterPx
+        if (nextTop + 40f > doc.heightPx) {
+            banner("캔버스 아래 끝에 닿아 컷을 더 넣을 수 없습니다. 더 긴 캔버스(예: 800×6400)를 만드세요.")
+            return
+        }
         val newPanel = WebtoonPanel(
-            bounds = RectFModel(24f, nextTop, doc.widthPx - 24f, nextTop + 480f),
+            bounds = RectFModel(24f, nextTop, doc.widthPx - 24f, minOf(doc.heightPx - 8f, nextTop + heightPx)),
             screentone = screentone,
         )
         _uiState.value = _uiState.value.copy(
@@ -1620,17 +1633,163 @@ class StudioViewModel(
         )
     }
 
-    fun addSpeechBubble(textKo: String) {
+    fun deleteWebtoonPanel(id: String) {
         val doc = _uiState.value.webtoonDoc
-        val y = 80f + doc.bubbles.size * 180f
+        _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(panels = doc.panels.filterNot { it.id == id }))
+    }
+
+    /** Adds a bubble in the top-left of panel [panelIndex] (or near the top of the page with no panels). */
+    fun addSpeechBubble(textKo: String, style: SpeechBubbleStyle = SpeechBubbleStyle.ELLIPSE, panelIndex: Int = 0) {
+        val doc = webtoonDocForCanvas()
+        val panel = doc.panels.getOrNull(panelIndex)
+        val left = (panel?.bounds?.left ?: 24f) + 30f
+        val sameRow = doc.bubbles.count { b -> panel != null && b.bounds.top >= panel.bounds.top && b.bounds.top < panel.bounds.bottom }
+        val top = (panel?.bounds?.top ?: 24f) + 30f + sameRow * 150f
+        val w = minOf(340f, doc.widthPx * 0.45f)
         val bubble = SpeechBubble(
-            bounds = RectFModel(80f, y, 420f, y + 120f),
-            tailTip = Vec2(320f, y + 165f),
+            bounds = RectFModel(left, top, left + w, top + 110f),
+            tailTip = Vec2(left + w * 0.7f, top + 150f),
+            style = style,
             textKo = textKo.ifBlank { "대사를 입력하세요" },
         )
-        _uiState.value = _uiState.value.copy(
-            webtoonDoc = doc.copy(bubbles = doc.bubbles + bubble),
+        _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(bubbles = doc.bubbles + bubble))
+    }
+
+    fun deleteSpeechBubble(id: String) {
+        val doc = _uiState.value.webtoonDoc
+        _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(bubbles = doc.bubbles.filterNot { it.id == id }))
+    }
+
+    /** Puts the panel layout and the speech bubbles on the canvas as two layers on top. */
+    fun applyWebtoonToCanvas() {
+        val doc = webtoonDocForCanvas()
+        if (doc.panels.isEmpty() && doc.bubbles.isEmpty()) {
+            banner("먼저 컷이나 말풍선을 추가하세요.")
+            return
+        }
+        viewModelScope.launch {
+            val pngs = withContext(ioDispatcher) {
+                listOf(
+                    "컷 테두리" to WebtoonEngine.renderFrameLayer(doc),
+                    "말풍선" to WebtoonEngine.renderBubbleLayer(doc),
+                ).map { (name, bmp) -> name to LayerFilters.encodePngBase64(bmp).also { bmp.recycle() } }
+            }
+            for ((name, png) in pngs) {
+                if (name == "말풍선" && doc.bubbles.isEmpty()) continue
+                if (name == "컷 테두리" && doc.panels.isEmpty()) continue
+                drawingController.execute(
+                    DocumentCommand.PlaceImage(
+                        sequenceId = drawingController.nextSeq(),
+                        timestampMs = System.currentTimeMillis(),
+                        layerId = ArtiumId.newUuid(),
+                        name = name,
+                        pngBase64 = png,
+                        matrix = com.pashkite.artium.core.model.Matrix2D.IDENTITY,
+                        insertIndex = drawingController.state.value.layers.size,
+                    ),
+                )
+            }
+            notifyCanvasEdited()
+            banner("컷 테두리·말풍선 레이어를 캔버스 맨 위에 넣었습니다. 그 아래 레이어에 그리세요.")
+        }
+    }
+
+    /** Saves the canvas to the gallery cut into slices of [sliceHeightPx] (upload-ready webtoon images). */
+    fun exportWebtoonSlices(sliceHeightPx: Int) {
+        val st = drawingController.state.value
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    val full = drawingController.renderComposite(excludePrivateAndRef = true)
+                    val slices = WebtoonEngine.sliceBitmaps(full, sliceHeightPx)
+                    full.recycle()
+                    try {
+                        slices.forEachIndexed { i, b ->
+                            GalleryMediaStoreExporter.exportPngToGallery(appContext, b, "${st.projectName}_${"%02d".format(i + 1)}").getOrThrow()
+                        }
+                        slices.size
+                    } finally {
+                        slices.forEach { it.recycle() }
+                    }
+                }
+            }
+            banner(result.fold({ "웹툰 이미지 ${it}장을 갤러리(Pictures/Artium)에 저장했습니다." }, { "웹툰 내보내기 실패: ${it.message}" }))
+        }
+    }
+
+    // ---- animation frames <-> canvas ----
+
+    /** Puts what the canvas shows (without reference layers) into the current animation frame. */
+    fun captureCanvasToFrame() {
+        val st = drawingController.state.value
+        val bmp = drawingController.renderComposite(excludePrivateAndRef = true, transparentBackground = true)
+        animationController.resize(st.widthPx, st.heightPx)
+        animationController.setFrameBitmap(animationController.state.value.currentFrameIndex, bmp)
+        bmp.recycle()
+        banner("캔버스 그림을 프레임 ${animationController.state.value.currentFrameIndex + 1}에 담았습니다.")
+    }
+
+    /** Places the current frame on the canvas: as a faded reference (onion skin for tracing) or as an editable layer. */
+    fun frameToCanvas(asReference: Boolean) {
+        val anim = animationController.state.value
+        val frame = anim.frames.getOrNull(anim.currentFrameIndex) ?: return
+        val st = drawingController.state.value
+        val png = LayerFilters.encodePngBase64(frame.bitmap)
+        val id = ArtiumId.newUuid()
+        drawingController.execute(
+            DocumentCommand.PlaceImage(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = id,
+                isPrivateOrReference = asReference,
+                name = "프레임 ${anim.currentFrameIndex + 1}" + if (asReference) " (참고)" else "",
+                pngBase64 = png,
+                matrix = LayerFilters.fitMatrix(frame.bitmap.width, frame.bitmap.height, st.widthPx, st.heightPx),
+                insertIndex = drawingController.state.value.layers.size,
+                asReferenceLayer = asReference,
+            ),
         )
+        if (asReference) {
+            drawingController.execute(
+                DocumentCommand.UpdateLayerProps(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = id,
+                    isPrivateOrReference = true,
+                    props = LayerProps(name = "프레임 ${anim.currentFrameIndex + 1} (참고)", opacity = 0.3f, isReferenceLayer = true),
+                ),
+            )
+        }
+        notifyCanvasEdited()
+    }
+
+    fun exportAnimation(asGif: Boolean) {
+        val name = drawingController.state.value.projectName
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    val dir = File(appContext.cacheDir, "artium_anim").apply { mkdirs() }
+                    val file = File(dir, "anim_${System.currentTimeMillis()}" + if (asGif) ".gif" else ".mp4")
+                    try {
+                        if (asGif) {
+                            animationController.exportAnimatedGif(file)
+                            GalleryMediaStoreExporter.exportGifToGallery(appContext, file, name).getOrThrow()
+                        } else {
+                            animationController.exportMp4(file)
+                            GalleryMediaStoreExporter.exportMp4ToGallery(appContext, file, name).getOrThrow()
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }
+            }
+            banner(
+                result.fold(
+                    { if (asGif) "애니메이션 GIF를 갤러리(Pictures/Artium)에 저장했습니다." else "애니메이션 MP4를 갤러리(Movies/Artium)에 저장했습니다." },
+                    { "애니메이션 내보내기 실패: ${it.message}" },
+                ),
+            )
+        }
     }
 
     fun selectTimelapseResolution(res: TimelapseResolution) {

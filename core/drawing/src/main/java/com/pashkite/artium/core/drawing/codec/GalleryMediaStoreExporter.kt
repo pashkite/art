@@ -92,6 +92,38 @@ object GalleryMediaStoreExporter {
         }
     }
 
+    /** Copies an animated GIF file into Pictures/Artium. */
+    fun exportGifToGallery(
+        context: Context,
+        sourceGifFile: File,
+        projectName: String,
+    ): Result<GalleryExportResult> = runCatching {
+        require(sourceGifFile.exists() && sourceGifFile.length() > 0L) { "내보낼 GIF 파일이 비어 있습니다." }
+        val resolver = context.contentResolver
+        val displayName = "${sanitizeFileName(projectName, "Artium_Animation")}_${timestampSuffix()}.gif"
+        val relativePath = "${Environment.DIRECTORY_PICTURES}/Artium"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/gif")
+            put(MediaStore.Images.Media.RELATIVE_PATH, relativePath)
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: error("MediaStore 이미지 항목을 생성할 수 없습니다.")
+        try {
+            var written = 0L
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(sourceGifFile).use { input -> written = input.copyTo(out) }
+            } ?: error("MediaStore 출력 스트림을 열 수 없습니다.")
+            require(written > 0L) { "저장된 GIF 파일이 비어 있습니다." }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            GalleryExportResult(uri = uri, displayName = displayName, relativePath = relativePath, bytesWritten = written)
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw t
+        }
+    }
+
     fun exportMp4ToGallery(
         context: Context,
         sourceMp4File: File,

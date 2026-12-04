@@ -1,5 +1,6 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.offset
@@ -225,8 +226,9 @@ fun StudioScreen(
             )
             StudioWorkspaceTab.WEBTOON -> WebtoonWorkspaceContent(
                 ui = ui,
-                onAddPanel = viewModel::addWebtoonPanel,
-                onAddBubble = viewModel::addSpeechBubble,
+                viewModel = viewModel,
+                canvasWidth = canvasState.widthPx,
+                canvasHeight = canvasState.heightPx,
             )
             StudioWorkspaceTab.ANIMATION -> AnimationWorkspaceContent(
                 viewModel = viewModel,
@@ -1005,10 +1007,18 @@ private fun GalleryWorkspaceContent(
 @Composable
 private fun WebtoonWorkspaceContent(
     ui: StudioUiState,
-    onAddPanel: (ScreentonePattern?) -> Unit,
-    onAddBubble: (String) -> Unit,
+    viewModel: StudioViewModel,
+    canvasWidth: Int,
+    canvasHeight: Int,
 ) {
     var bubbleText by remember { mutableStateOf("") }
+    var bubbleStyle by remember { mutableStateOf(com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.ELLIPSE) }
+    var bubblePanel by remember { mutableStateOf(0) }
+    var panelHeight by remember { mutableStateOf(480f) }
+    var gutter by remember { mutableStateOf(32f) }
+    var sliceHeight by remember { mutableStateOf(1280f) }
+    val doc = ui.webtoonDoc
+    val tall = canvasHeight >= canvasWidth * 2
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1016,40 +1026,83 @@ private fun WebtoonWorkspaceContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("웹툰 세로 스크롤 스튜디오 (UI20)", style = MaterialTheme.typography.titleMedium)
+            Text("웹툰 세로 스크롤 (UI20)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "캔버스: ${ui.webtoonDoc.widthPx}×${ui.webtoonDoc.heightPx}px · 분할 높이: ${ui.webtoonDoc.sliceHeightPx}px",
+                "현재 캔버스 ${canvasWidth}×${canvasHeight}px. 컷과 말풍선을 배치한 뒤 '캔버스에 넣기'를 누르면 맨 위 레이어로 들어가고, 그 아래 레이어에 그리면 됩니다.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onAddPanel(null) }) { Text("+ 컷 추가") }
-                OutlinedButton(onClick = { onAddPanel(ScreentonePattern.DOT_GRID) }) { Text("+ 망점 톤 컷") }
+            if (!tall) {
+                Text(
+                    "세로로 긴 캔버스가 아닙니다. 작품함 → 새 작품 → '웹툰 세로컷 (800×6400)'으로 만들면 편합니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
         item {
+            Text("컷 나누기", style = MaterialTheme.typography.titleSmall)
+            Text("새 컷 높이 ${panelHeight.roundToInt()} px · 컷 사이 간격 ${gutter.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+            Slider(value = panelHeight, onValueChange = { panelHeight = it }, valueRange = 160f..1600f)
+            Slider(value = gutter, onValueChange = { gutter = it }, valueRange = 0f..400f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.addWebtoonPanel(null, panelHeight, gutter) }) { Text("+ 컷") }
+                OutlinedButton(onClick = { viewModel.addWebtoonPanel(ScreentonePattern.DOT_GRID, panelHeight, gutter) }) { Text("+ 망점 톤 컷") }
+            }
+        }
+        itemsIndexed(doc.panels, key = { _, p -> p.id }) { idx, panel ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "컷 ${idx + 1}: y ${panel.bounds.top.toInt()}~${panel.bounds.bottom.toInt()}" + (panel.screentone?.let { " · 톤" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { viewModel.deleteWebtoonPanel(panel.id) }) { Text("삭제") }
+            }
+        }
+        item {
+            Text("말풍선", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
                 value = bubbleText,
                 onValueChange = { bubbleText = it },
-                label = { Text("한국어 말풍선 대사") },
+                label = { Text("대사") },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(6.dp))
-            Button(onClick = { onAddBubble(bubbleText); bubbleText = "" }) {
-                Text("말풍선 추가")
-            }
-        }
-        item { Text("배치된 컷 (${ui.webtoonDoc.panels.size}) · 말풍선 (${ui.webtoonDoc.bubbles.size})", style = MaterialTheme.typography.titleSmall) }
-        itemsIndexed(ui.webtoonDoc.panels) { idx, panel ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("컷 #${idx + 1}", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "영역: (${panel.bounds.left.toInt()}, ${panel.bounds.top.toInt()}) ~ (${panel.bounds.right.toInt()}, ${panel.bounds.bottom.toInt()}) · 스크린톤: ${panel.screentone?.name ?: "없음"}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val styles = listOf(
+                    com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.ELLIPSE to "말",
+                    com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.SHOUT_SPIKY to "외침",
+                    com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.THOUGHT_CLOUD to "생각",
+                )
+                items(styles, key = { it.first.name }) { (st, label) ->
+                    FilterChip(selected = bubbleStyle == st, onClick = { bubbleStyle = st }, label = { Text(label) })
                 }
             }
+            if (doc.panels.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(doc.panels.size) { i ->
+                        FilterChip(selected = bubblePanel == i, onClick = { bubblePanel = i }, label = { Text("컷 ${i + 1}") })
+                    }
+                }
+            }
+            Button(onClick = {
+                viewModel.addSpeechBubble(bubbleText, bubbleStyle, bubblePanel.coerceIn(0, (doc.panels.size - 1).coerceAtLeast(0)))
+                bubbleText = ""
+            }) { Text("말풍선 추가") }
+        }
+        itemsIndexed(doc.bubbles, key = { _, b -> b.id }) { _, b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("\"${b.textKo.take(20)}\" · y ${b.bounds.top.toInt()}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { viewModel.deleteSpeechBubble(b.id) }) { Text("삭제") }
+            }
+        }
+        item {
+            Button(onClick = viewModel::applyWebtoonToCanvas, modifier = Modifier.fillMaxWidth()) { Text("컷·말풍선을 캔버스에 넣기") }
+        }
+        item {
+            Text("내보내기", style = MaterialTheme.typography.titleSmall)
+            Text("${sliceHeight.roundToInt()} px 단위로 잘라 갤러리에 저장 (약 ${(canvasHeight / sliceHeight).let { kotlin.math.ceil(it).toInt() }}장)", style = MaterialTheme.typography.labelSmall)
+            Slider(value = sliceHeight, onValueChange = { sliceHeight = it }, valueRange = 400f..4000f)
+            OutlinedButton(onClick = { viewModel.exportWebtoonSlices(sliceHeight.roundToInt()) }) { Text("잘라서 갤러리에 저장") }
         }
     }
 }
@@ -1062,55 +1115,95 @@ private fun AnimationWorkspaceContent(
     fps: Int,
     onionSkin: Boolean,
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+    val animState by viewModel.animationController.state.collectAsState()
+    var playing by remember { mutableStateOf(false) }
+    var playIndex by remember { mutableStateOf(0) }
+    LaunchedEffect(playing, fps, frameCount) {
+        while (playing && frameCount > 0) {
+            kotlinx.coroutines.delay(1000L / fps.coerceAtLeast(1))
+            playIndex = (playIndex + 1) % frameCount
+        }
+    }
+    val shownIndex = if (playing) playIndex.coerceIn(0, frameCount - 1) else currentIndex
+    val preview = remember(animState, shownIndex, playing) {
+        if (playing) animState.frames.getOrNull(shownIndex)?.bitmap else viewModel.animationController.renderCurrentWithOnionSkin()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("프레임 애니메이션 타임라인 (타임랩스와 완전 분리)", style = MaterialTheme.typography.titleMedium)
-        Text("현재 프레임: ${currentIndex + 1} / $frameCount · 속도: ${fps}fps", style = MaterialTheme.typography.bodyMedium)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { viewModel.animationController.addFrame() }) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("프레임 추가")
+        item {
+            Text("프레임 애니메이션 (타임랩스와 별개)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "드로잉 탭에서 그린 뒤 '캔버스 → 이 프레임'으로 담고, 다음 프레임을 만든 뒤 '이 프레임 → 캔버스 참고'로 이전 그림을 깔고 따라 그리세요.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        item {
+            preview?.let { bmp ->
+                Box(Modifier.fillMaxWidth().background(Color.White)) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "프레임 미리보기",
+                        modifier = Modifier.fillMaxWidth().height(320.dp),
+                    )
+                }
             }
-            OutlinedButton(onClick = { viewModel.animationController.duplicateCurrentFrame() }) {
-                Text("복제")
-            }
-            OutlinedButton(onClick = { viewModel.animationController.deleteFrame(currentIndex) }) {
-                Text("삭제")
+            Text(
+                if (playing) "재생 중: ${shownIndex + 1} / $frameCount · ${fps}fps" else "프레임 ${currentIndex + 1} / $frameCount · ${fps}fps",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { playIndex = currentIndex; playing = !playing }) { Text(if (playing) "정지" else "재생") }
+                OutlinedButton(onClick = { viewModel.exportAnimation(asGif = true) }) { Text("GIF 저장") }
+                OutlinedButton(onClick = { viewModel.exportAnimation(asGif = false) }) { Text("MP4 저장") }
             }
         }
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("어니언 스킨 (이전/다음 프레임 투영)")
-            Switch(checked = onionSkin, onCheckedChange = viewModel.animationController::setOnionSkin)
+        item {
+            Text("캔버스와 주고받기", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = viewModel::captureCanvasToFrame) { Text("캔버스 → 이 프레임") }
+                OutlinedButton(onClick = { viewModel.frameToCanvas(asReference = true) }) { Text("이 프레임 → 캔버스 참고") }
+            }
+            OutlinedButton(onClick = { viewModel.frameToCanvas(asReference = false) }) { Text("이 프레임 → 캔버스 레이어(편집용)") }
         }
-
-        Text("재생 FPS (1~24): $fps")
-        Slider(
-            value = fps.toFloat(),
-            onValueChange = { viewModel.animationController.setFps(it.toInt()) },
-            valueRange = 1f..24f,
-        )
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(frameCount) { idx ->
-                FilterChip(
-                    selected = idx == currentIndex,
-                    onClick = { viewModel.animationController.selectFrame(idx) },
-                    label = { Text("F${idx + 1}") },
-                )
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { viewModel.animationController.addFrame() }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("프레임 추가")
+                }
+                OutlinedButton(onClick = { viewModel.animationController.duplicateCurrentFrame() }) { Text("복제") }
+                OutlinedButton(onClick = { viewModel.animationController.deleteFrame(currentIndex) }) { Text("삭제") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("어니언 스킨 (앞뒤 프레임 비침)")
+                Switch(checked = onionSkin, onCheckedChange = viewModel.animationController::setOnionSkin)
+            }
+            Text("재생 속도: ${fps}fps")
+            Slider(
+                value = fps.toFloat(),
+                onValueChange = { viewModel.animationController.setFps(it.toInt()) },
+                valueRange = 1f..24f,
+            )
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(frameCount) { idx ->
+                    FilterChip(
+                        selected = idx == currentIndex,
+                        onClick = { playing = false; viewModel.animationController.selectFrame(idx) },
+                        label = { Text("F${idx + 1}") },
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * New artwork: pick a preset size or type a custom width × height in pixels.
- * Custom sizes are validated by [CanvasSizeValidator] before the project is created.
- */
 @Composable
 private fun NewCanvasSection(
     title: String,
