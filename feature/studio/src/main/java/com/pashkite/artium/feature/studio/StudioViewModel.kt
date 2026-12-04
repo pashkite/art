@@ -1443,6 +1443,70 @@ class StudioViewModel(
         updateGuides { it.copy(perspective = it.perspective.copy(enabled = vps.isNotEmpty(), vanishingPoints = vps, horizonY = hy)) }
     }
 
+    // ---- layered PSD import ----
+
+    /** Adds the pixel layers of a PSD to the open canvas (scaled down to fit if larger), keeping their settings. */
+    fun importLayeredPsd(uri: android.net.Uri) {
+        val st = drawingController.state.value
+        viewModelScope.launch {
+            val parsed = withContext(ioDispatcher) {
+                runCatching {
+                    val doc = appContext.contentResolver.openInputStream(uri)?.use { com.pashkite.artium.core.drawing.codec.LayeredPsdReader.read(it) }
+                        ?: error("파일을 열 수 없습니다.")
+                    val s = minOf(1f, st.widthPx.toFloat() / doc.widthPx, st.heightPx.toFloat() / doc.heightPx)
+                    val ox = (st.widthPx - doc.widthPx * s) / 2f
+                    val oy = (st.heightPx - doc.heightPx * s) / 2f
+                    doc to doc.layers.map { l ->
+                        val bmp = Bitmap.createBitmap(l.argb, l.width, l.height, Bitmap.Config.ARGB_8888)
+                        val png = LayerFilters.encodePngBase64(bmp)
+                        bmp.recycle()
+                        val m = com.pashkite.artium.core.model.Matrix2D(listOf(s, 0f, ox + l.left * s, 0f, s, oy + l.top * s, 0f, 0f, 1f))
+                        Triple(l, png, m)
+                    }
+                }
+            }
+            parsed.onSuccess { (doc, prepared) ->
+                val room = 64 - drawingController.state.value.layers.size
+                val taken = prepared.take(room.coerceAtLeast(0))
+                for ((l, png, m) in taken) {
+                    val id = ArtiumId.newUuid()
+                    drawingController.execute(
+                        DocumentCommand.PlaceImage(
+                            sequenceId = drawingController.nextSeq(),
+                            timestampMs = System.currentTimeMillis(),
+                            layerId = id,
+                            name = l.name.take(40),
+                            pngBase64 = png,
+                            matrix = m,
+                            insertIndex = drawingController.state.value.layers.size,
+                        ),
+                    )
+                    drawingController.execute(
+                        DocumentCommand.UpdateLayerProps(
+                            sequenceId = drawingController.nextSeq(),
+                            timestampMs = System.currentTimeMillis(),
+                            layerId = id,
+                            props = LayerProps(
+                                name = l.name.take(40),
+                                visible = l.visible,
+                                opacity = l.opacity.coerceIn(0f, 1f),
+                                blendMode = l.blendMode,
+                                clippingMask = l.clipping,
+                            ),
+                        ),
+                    )
+                }
+                notifyCanvasEdited()
+                val notes = buildList {
+                    if (taken.size < prepared.size) add("레이어 한도(64개) 때문에 ${prepared.size - taken.size}개는 불러오지 못했습니다.")
+                    if (doc.widthPx > st.widthPx || doc.heightPx > st.heightPx) add("PSD(${doc.widthPx}×${doc.heightPx})가 캔버스보다 커서 줄여 넣었습니다.")
+                    addAll(doc.warnings.take(3))
+                }
+                banner("PSD 레이어 ${taken.size}개를 불러왔습니다." + if (notes.isEmpty()) "" else " " + notes.joinToString(" "))
+            }.onFailure { banner("PSD 불러오기 실패: ${it.message}") }
+        }
+    }
+
     // ---- layered PSD export ----
 
     fun exportLayeredPsd(uri: android.net.Uri) {

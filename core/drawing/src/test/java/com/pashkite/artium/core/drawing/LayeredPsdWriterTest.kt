@@ -112,4 +112,40 @@ class LayeredPsdWriterTest {
         val red = decode(layerChannels[0][1])
         assertThat(red.all { (it.toInt() and 0xFF) == 200 }).isTrue()
     }
+
+    @Test
+    fun readerRoundTripsWhatTheWriterWrites() {
+        val w = 30
+        val h = 12
+        val base = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(20, 120, 220)) }
+        val top = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixel(5, 6, Color.argb(200, 250, 10, 10))
+            setPixel(29, 11, Color.argb(255, 1, 2, 3))
+        }
+        val layers = listOf(
+            DrawingLayer("a", LayerType.RASTER, LayerProps(name = "밑색"), rasterBitmap = base),
+            DrawingLayer("b", LayerType.RASTER, LayerProps(name = "선화 ✏", opacity = 0.6f, blendMode = BlendModeType.SCREEN, visible = false, clippingMask = true), rasterBitmap = top),
+        )
+        val bytes = ByteArrayOutputStream().also { LayeredPsdWriter.write(w, h, layers, it) }.toByteArray()
+        val doc = com.pashkite.artium.core.drawing.codec.LayeredPsdReader.read(bytes.inputStream())
+        assertThat(doc.widthPx).isEqualTo(w)
+        assertThat(doc.heightPx).isEqualTo(h)
+        assertThat(doc.layers.map { it.name }).containsExactly("밑색", "선화 ✏").inOrder()
+        val t = doc.layers[1]
+        assertThat(t.blendMode).isEqualTo(BlendModeType.SCREEN)
+        assertThat(t.visible).isFalse()
+        assertThat(t.clipping).isTrue()
+        assertThat(t.opacity).isWithin(0.01f).of(0.6f)
+        assertThat(t.argb[6 * w + 5]).isEqualTo(Color.argb(200, 250, 10, 10))
+        assertThat(t.argb[11 * w + 29]).isEqualTo(Color.argb(255, 1, 2, 3))
+        assertThat(doc.layers[0].argb.all { it == Color.rgb(20, 120, 220) }).isTrue()
+        assertThat(doc.warnings).isEmpty()
+    }
+
+    @Test
+    fun readerRejectsNonPsdWithAMessage() {
+        val e = runCatching { com.pashkite.artium.core.drawing.codec.LayeredPsdReader.read(ByteArray(40).inputStream()) }.exceptionOrNull()
+        assertThat(e).isNotNull()
+        assertThat(e!!.message).contains("PSD")
+    }
 }

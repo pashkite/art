@@ -1764,6 +1764,12 @@ private fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: com
 
             Text("레이어 유지 내보내기", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { exportPsd.launch("artium_layers.psd") }) { Text("PSD로 내보내기 (레이어 유지)") }
+            val importPsd = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) viewModel.importLayeredPsd(uri)
+            }
+            OutlinedButton(onClick = { importPsd.launch(arrayOf("image/vnd.adobe.photoshop", "application/x-photoshop", "application/octet-stream")) }) {
+                Text("PSD 불러오기 (레이어 유지)")
+            }
             Text("레이어 이름·불투명도·블렌드·표시·클리핑을 유지합니다. 벡터·텍스트는 픽셀로 저장됩니다.", style = MaterialTheme.typography.labelSmall)
         }
     }
