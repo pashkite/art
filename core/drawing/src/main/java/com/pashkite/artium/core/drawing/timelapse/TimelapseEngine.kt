@@ -22,6 +22,7 @@ import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
 import com.pashkite.artium.core.model.ArtiumJson
 import com.pashkite.artium.core.model.DocumentCommand
+import com.pashkite.artium.core.model.DocumentCommandHistory
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileOutputStream
@@ -133,8 +134,13 @@ class TimelapseRecorder(
  */
 object TimelapsePlayer {
 
+    /**
+     * Commands that build the finished artwork, in order: undone commands are dropped (and redone
+     * ones kept) so the replay ends on exactly the canvas the user sees, then private/reference
+     * commands are removed (T03).
+     */
     fun filterReplayableCommands(commands: List<DocumentCommand>): List<DocumentCommand> =
-        commands.filterNot { it.isPrivateOrReference }
+        DocumentCommandHistory.effectiveCommands(commands).filterNot { it.isPrivateOrReference }
 
     fun renderFrameAtStep(
         canvasWidthPx: Int,

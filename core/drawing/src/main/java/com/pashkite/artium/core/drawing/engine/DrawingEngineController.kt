@@ -23,6 +23,7 @@ import com.pashkite.artium.core.drawing.tools.TransformAndDeformEngine
 import com.pashkite.artium.core.drawing.vector.VectorLineartEngine
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.DocumentCommand
+import com.pashkite.artium.core.model.DocumentCommandHistory
 import com.pashkite.artium.core.model.FillReferenceMode
 import com.pashkite.artium.core.model.LayerProps
 import com.pashkite.artium.core.model.LayerType
@@ -340,7 +341,7 @@ object DocumentCommandApplier {
  * Unified DrawingEngineController (PROJECT.md §Interface Contracts):
  * - Exposes `StateFlow<CanvasState>`
  * - Executes all 16 `DocumentCommand`s
- * - Supports >=100-step Undo/Redo (depth 200)
+ * - Supports >=100-step Undo/Redo (depth 200, memory-bounded: see [LayerUndoHistory])
  * - Atomic `.artium` save, >=5 versioned recovery checkpoints + manual pin + copy-on-restore (B07)
  * - Edit-log Timelapse recording & streaming MP4 export (T01-T08)
  */
@@ -352,12 +353,12 @@ class DrawingEngineController(
     private val maxUndoDepth: Int = 200,
     private val maxAutoCheckpoints: Int = 5,
     private val timelapseRecorder: TimelapseRecorder? = null,
+    /** Native memory the undo/redo history may hold (pixel patches and removed layers). */
+    private val maxUndoBytes: Long = DEFAULT_MAX_UNDO_BYTES,
 ) {
     private var nextSequenceId: Long = 1L
     private val commandHistory = mutableListOf<DocumentCommand>()
-    private val undoStack = ArrayDeque<List<DrawingLayer>>()
-    private val redoStack = ArrayDeque<List<DrawingLayer>>()
-    private val recordedStrokes = mutableListOf<StrokeRecord>()
+    private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes)
 
     private val initialLayerId = ArtiumId.newUuid()
     private val initialLayers = mutableListOf(
@@ -397,23 +398,33 @@ class DrawingEngineController(
 
     fun nextSeq(): Long = nextSequenceId++
 
+    /**
+     * Applies [command] to the canvas.
+     *
+     * Invariant relied on by undo, saving and rendering: a bitmap published in [CanvasState.layers] is
+     * never drawn on again. Commands that draw in place (strokes and fills) get a private copy of the
+     * target layer's bitmap; every other command produces new bitmaps or changes metadata only.
+     */
     fun execute(command: DocumentCommand) {
         val current = _state.value
-        // Save deep snapshot to undo stack
-        undoStack.addLast(cloneLayers(current.layers))
-        while (undoStack.size > maxUndoDepth) {
-            undoStack.removeFirst()
+        val working = current.layers.toMutableList()
+        if (command is DocumentCommand.AddStroke || command is DocumentCommand.FloodFill) {
+            val idx = working.indexOfFirst { it.id == command.layerId }
+            val bmp = working.getOrNull(idx)?.rasterBitmap
+            if (bmp != null) {
+                working[idx] = working[idx].copy(rasterBitmap = bmp.copy(Bitmap.Config.ARGB_8888, true))
+            }
         }
-        redoStack.clear()
-
-        val working = cloneLayers(current.layers).toMutableList()
         DocumentCommandApplier.applyInPlace(working, command, current.widthPx, current.heightPx)
+        history.record(
+            before = current.layers,
+            after = working,
+            commandSequenceId = command.sequenceId,
+            commandIsPrivate = command.isPrivateOrReference,
+        )
 
         commandHistory += command
         timelapseRecorder?.record(command)
-        if (command is DocumentCommand.AddStroke) {
-            recordedStrokes += command.stroke
-        }
 
         val activeId = if (working.any { it.id == current.activeLayerId }) {
             current.activeLayerId
@@ -424,10 +435,10 @@ class DrawingEngineController(
         _state.value = current.copy(
             layers = working.toList(),
             activeLayerId = activeId,
-            canUndo = undoStack.isNotEmpty(),
-            canRedo = redoStack.isNotEmpty(),
-            undoDepth = undoStack.size,
-            redoDepth = redoStack.size,
+            canUndo = history.canUndo,
+            canRedo = history.canRedo,
+            undoDepth = history.undoDepth,
+            redoDepth = history.redoDepth,
             isDirty = true,
             commandCount = commandHistory.size,
             revision = current.revision + 1,
@@ -435,56 +446,56 @@ class DrawingEngineController(
     }
 
     fun undo(): Boolean {
-        if (undoStack.isEmpty()) return false
         val current = _state.value
-        redoStack.addLast(cloneLayers(current.layers))
-        val prevLayers = undoStack.removeLast()
+        val (step, prevLayers) = history.undo(current.layers) ?: return false
+        // The marker names the command it undoes and shares its privacy, so a timelapse log that
+        // drops private commands also drops the markers that refer to them.
         val marker = DocumentCommand.UndoMarker(
             sequenceId = nextSeq(),
             timestampMs = System.currentTimeMillis(),
             layerId = current.activeLayerId,
-            targetSequenceId = commandHistory.lastOrNull()?.sequenceId ?: 0L,
+            isPrivateOrReference = step.commandIsPrivate,
+            targetSequenceId = step.commandSequenceId,
         )
         commandHistory += marker
-        _state.value = current.copy(
-            layers = prevLayers,
-            activeLayerId = prevLayers.firstOrNull { it.id == current.activeLayerId }?.id
-                ?: prevLayers.lastOrNull()?.id.orEmpty(),
-            canUndo = undoStack.isNotEmpty(),
-            canRedo = redoStack.isNotEmpty(),
-            undoDepth = undoStack.size,
-            redoDepth = redoStack.size,
-            isDirty = true,
-            revision = current.revision + 1,
-        )
+        timelapseRecorder?.record(marker)
+        publishHistoryMove(current, prevLayers)
         return true
     }
 
     fun redo(): Boolean {
-        if (redoStack.isEmpty()) return false
         val current = _state.value
-        undoStack.addLast(cloneLayers(current.layers))
-        val nextLayers = redoStack.removeLast()
+        val (step, nextLayers) = history.redo(current.layers) ?: return false
         val marker = DocumentCommand.RedoMarker(
             sequenceId = nextSeq(),
             timestampMs = System.currentTimeMillis(),
             layerId = current.activeLayerId,
-            targetSequenceId = commandHistory.lastOrNull()?.sequenceId ?: 0L,
+            isPrivateOrReference = step.commandIsPrivate,
+            targetSequenceId = step.commandSequenceId,
         )
         commandHistory += marker
-        _state.value = current.copy(
-            layers = nextLayers,
-            activeLayerId = nextLayers.firstOrNull { it.id == current.activeLayerId }?.id
-                ?: nextLayers.lastOrNull()?.id.orEmpty(),
-            canUndo = undoStack.isNotEmpty(),
-            canRedo = redoStack.isNotEmpty(),
-            undoDepth = undoStack.size,
-            redoDepth = redoStack.size,
-            isDirty = true,
-            revision = current.revision + 1,
-        )
+        timelapseRecorder?.record(marker)
+        publishHistoryMove(current, nextLayers)
         return true
     }
+
+    private fun publishHistoryMove(current: CanvasState, layers: List<DrawingLayer>) {
+        _state.value = current.copy(
+            layers = layers,
+            activeLayerId = layers.firstOrNull { it.id == current.activeLayerId }?.id
+                ?: layers.lastOrNull()?.id.orEmpty(),
+            canUndo = history.canUndo,
+            canRedo = history.canRedo,
+            undoDepth = history.undoDepth,
+            redoDepth = history.redoDepth,
+            isDirty = true,
+            commandCount = commandHistory.size,
+            revision = current.revision + 1,
+        )
+    }
+
+    /** Native memory currently held by the undo/redo history, for diagnostics and tests. */
+    fun undoHistoryRetainedBytes(): Long = history.retainedBytes
 
     /**
      * 1-tap "Add Raster Layer" helper for coloring beneath vector lineart (STUDIO_SPEC S05; B14).
@@ -555,7 +566,11 @@ class DrawingEngineController(
         _state.value = _state.value.copy(hoverCursor = cursor)
     }
 
-    fun getAllRecordedStrokes(): List<StrokeRecord> = recordedStrokes.toList()
+    /** Strokes that are part of the artwork now: undone strokes are excluded, redone ones included. */
+    fun getAllRecordedStrokes(): List<StrokeRecord> =
+        DocumentCommandHistory.effectiveCommands(commandHistory)
+            .filterIsInstance<DocumentCommand.AddStroke>()
+            .map { it.stroke }
 
     fun getCommandHistory(): List<DocumentCommand> = commandHistory.toList()
 
@@ -584,10 +599,8 @@ class DrawingEngineController(
         newWidthPx: Int = 1080,
         newHeightPx: Int = 1080,
     ) {
-        undoStack.clear()
-        redoStack.clear()
+        history.clear()
         commandHistory.clear()
-        recordedStrokes.clear()
         nextSequenceId = 1L
 
         val baseId = ArtiumId.newUuid()
@@ -627,14 +640,11 @@ class DrawingEngineController(
     }
 
     fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
-        undoStack.clear()
-        redoStack.clear()
+        history.clear()
         commandHistory.clear()
-        recordedStrokes.clear()
 
         commandHistory.addAll(data.commands)
         nextSequenceId = (data.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
-        data.commands.filterIsInstance<DocumentCommand.AddStroke>().forEach { recordedStrokes += it.stroke }
 
         val loadedLayers = if (data.layers.isNotEmpty()) {
             data.layers
@@ -717,7 +727,9 @@ class DrawingEngineController(
         overrideProjectName: String? = null,
     ): Long {
         val s = _state.value
-        val layersSnapshot = cloneLayers(s.layers)
+        // Published bitmaps are never drawn on again (see [execute]), so the snapshot can share them
+        // instead of copying every layer on each autosave.
+        val layersSnapshot = s.layers
         val commandsSnapshot = commandHistory.toList()
         val effectiveId = overrideProjectId ?: s.projectId
         val effectiveName = overrideProjectName ?: s.projectName
@@ -755,10 +767,6 @@ class DrawingEngineController(
             return s.revision
         } finally {
             preview.recycle()
-            layersSnapshot.forEach {
-                it.rasterBitmap?.recycle()
-                it.maskBitmap?.recycle()
-            }
         }
     }
 
@@ -810,6 +818,7 @@ class DrawingEngineController(
             heightPx = loaded.manifest.heightPx,
             maxUndoDepth = maxUndoDepth,
             maxAutoCheckpoints = maxAutoCheckpoints,
+            maxUndoBytes = maxUndoBytes,
         )
         restored._state.value = restored._state.value.copy(
             layers = loaded.layers,
@@ -829,22 +838,14 @@ class DrawingEngineController(
         onProgress: (Float) -> Unit = {},
         isCancelled: () -> Boolean = { false },
     ): TimelapseExportResult = TimelapseMp4Exporter.export(
-        canvasWidthPx = widthPx,
-        canvasHeightPx = heightPx,
+        canvasWidthPx = _state.value.widthPx,
+        canvasHeightPx = _state.value.heightPx,
         commands = commandHistory.toList(),
         config = config,
         outputFile = outputFile,
         onProgress = onProgress,
         isCancelled = isCancelled,
     )
-
-    private fun cloneLayers(source: List<DrawingLayer>): List<DrawingLayer> = source.map { layer ->
-        layer.copy(
-            rasterBitmap = layer.rasterBitmap?.copy(Bitmap.Config.ARGB_8888, true),
-            maskBitmap = layer.maskBitmap?.copy(Bitmap.Config.ARGB_8888, true),
-            vectorStrokes = layer.vectorStrokes.toList(),
-        )
-    }
 
     private fun sha256File(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -857,5 +858,13 @@ class DrawingEngineController(
             }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        /**
+         * 256 MB of pixel patches. A typical stroke patch is its bounding box twice (before and after),
+         * so this keeps the 200-step depth for ordinary drawing while capping worst-case growth.
+         */
+        const val DEFAULT_MAX_UNDO_BYTES: Long = 256L * 1024L * 1024L
     }
 }

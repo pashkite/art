@@ -22,6 +22,7 @@ import com.pashkite.artium.core.drawing.media.WebtoonPanel
 import com.pashkite.artium.core.drawing.timelapse.Mp4VideoValidator
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
+import com.pashkite.artium.core.drawing.timelapse.TimelapsePlayer
 import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
 import com.pashkite.artium.core.drawing.timelapse.VideoFrameSink
 import com.pashkite.artium.core.model.ArtiumId
@@ -714,8 +715,9 @@ class StudioViewModel(
     ) {
         if (_uiState.value.timelapseState == TimelapseRecordingState.ENCODING) return
         val history = drawingController.getCommandHistory()
-        val replayableCount = history.count { !it.isPrivateOrReference }
-        if (replayableCount <= 1) {
+        // Undone edits are not part of the artwork and are not replayed, so they do not count here.
+        val replayable = TimelapsePlayer.filterReplayableCommands(history)
+        if (replayable.size <= 1) {
             _uiState.value = _uiState.value.copy(
                 timelapseState = TimelapseRecordingState.FAILED,
                 statusBannerKo = "녹화된 그리기 과정이 부족합니다. 먼저 캔버스에 획을 그린 뒤 MP4를 생성하세요.",
@@ -729,7 +731,7 @@ class StudioViewModel(
         val recordedIds = if (inSession) recordedSequenceIdsSnapshot() else null
         recordedSequenceIds = null
         recordingSegmentStart = null
-        if (recordedIds != null && history.none { it.sequenceId in recordedIds && !it.isPrivateOrReference }) {
+        if (recordedIds != null && replayable.none { it.sequenceId in recordedIds }) {
             _uiState.value = _uiState.value.copy(
                 timelapseState = TimelapseRecordingState.FAILED,
                 statusBannerKo = "녹화 중에 그린 편집이 없습니다. 녹화를 켠 상태에서 그린 뒤 MP4를 생성하세요.",
