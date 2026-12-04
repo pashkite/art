@@ -918,6 +918,146 @@ class StudioViewModel(
         notifyCanvasEdited()
     }
 
+    private fun layerIndex(layerId: String) = drawingController.state.value.layers.indexOfFirst { it.id == layerId }
+
+    private fun banner(msg: String) {
+        _uiState.value = _uiState.value.copy(statusBannerKo = msg)
+    }
+
+    fun deleteLayer(layerId: String) {
+        val layers = drawingController.state.value.layers
+        val layer = layers.firstOrNull { it.id == layerId } ?: return
+        if (layers.size <= 1) {
+            banner("마지막 레이어는 삭제할 수 없습니다. 내용을 지우려면 '레이어 비우기'를 쓰세요.")
+            return
+        }
+        drawingController.execute(
+            DocumentCommand.DeleteLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+            ),
+        )
+        notifyCanvasEdited()
+        banner("'${layer.props.name}' 레이어를 삭제했습니다. 실행 취소로 되돌릴 수 있습니다.")
+    }
+
+    /** Moves a layer up (+1, toward the front) or down (-1) in the stack. */
+    fun moveLayer(layerId: String, delta: Int) {
+        val layers = drawingController.state.value.layers
+        val from = layerIndex(layerId)
+        val to = from + delta
+        if (from < 0 || to !in layers.indices) return
+        drawingController.execute(
+            DocumentCommand.ReorderLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layers[from].isExcludedFromTimelapse(),
+                fromIndex = from,
+                toIndex = to,
+                newParentGroupId = layers[from].props.parentGroupId,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    private fun updateProps(layerId: String, transform: (LayerProps) -> LayerProps) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        val next = transform(layer.props)
+        if (next == layer.props) return
+        drawingController.execute(
+            DocumentCommand.UpdateLayerProps(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                props = next,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    /** Commits an opacity (0..1); call once when the slider is released so undo gets one step. */
+    fun setLayerOpacity(layerId: String, opacity: Float) = updateProps(layerId) { it.copy(opacity = opacity.coerceIn(0f, 1f)) }
+
+    fun renameLayer(layerId: String, name: String) {
+        val cleaned = name.trim().take(40)
+        if (cleaned.isEmpty()) return
+        updateProps(layerId) { it.copy(name = cleaned) }
+    }
+
+    fun setLayerBlendMode(layerId: String, mode: BlendModeType) = updateProps(layerId) { it.copy(blendMode = mode) }
+
+    fun duplicateLayer(layerId: String) {
+        val layers = drawingController.state.value.layers
+        if (layers.size >= 64) {
+            banner("레이어는 최대 64개까지 만들 수 있습니다.")
+            return
+        }
+        val idx = layerIndex(layerId)
+        if (idx < 0) return
+        val src = layers[idx]
+        val newId = ArtiumId.newUuid()
+        drawingController.execute(
+            DocumentCommand.DuplicateLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = src.isExcludedFromTimelapse(),
+                newLayerId = newId,
+                newName = "${src.props.name} 복사본".take(40),
+                insertIndex = idx + 1,
+            ),
+        )
+        drawingController.selectLayer(newId)
+        notifyCanvasEdited()
+    }
+
+    /** Merges a layer into the one directly below it (the result keeps the lower layer's name). */
+    fun mergeLayerDown(layerId: String) {
+        val layers = drawingController.state.value.layers
+        val idx = layerIndex(layerId)
+        if (idx <= 0) {
+            banner("아래에 병합할 레이어가 없습니다.")
+            return
+        }
+        val upper = layers[idx]
+        val lower = layers[idx - 1]
+        if (!upper.props.visible || !lower.props.visible) {
+            banner("숨긴 레이어는 병합할 수 없습니다. 두 레이어를 모두 표시한 뒤 병합하세요.")
+            return
+        }
+        if (upper.type == LayerType.GROUP || lower.type == LayerType.GROUP) return
+        drawingController.execute(
+            DocumentCommand.MergeLayers(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = lower.id,
+                isPrivateOrReference = upper.isExcludedFromTimelapse() || lower.isExcludedFromTimelapse(),
+                sourceLayerIds = listOf(lower.id, upper.id),
+                targetLayerId = lower.id,
+            ),
+        )
+        drawingController.selectLayer(lower.id)
+        notifyCanvasEdited()
+        banner("'${upper.props.name}'을(를) '${lower.props.name}'에 병합했습니다.")
+    }
+
+    fun clearLayer(layerId: String) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        drawingController.execute(
+            DocumentCommand.ClearLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
     fun cycleSymmetryGuide() {
         val current = drawingController.state.value.guides
         val modes = SymmetryMode.entries

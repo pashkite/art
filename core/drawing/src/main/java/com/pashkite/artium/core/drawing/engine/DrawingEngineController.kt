@@ -17,6 +17,7 @@ import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportResult
 import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
 import com.pashkite.artium.core.drawing.timelapse.TimelapseRecorder
+import com.pashkite.artium.core.drawing.tools.LayerFilters
 import com.pashkite.artium.core.drawing.tools.SelectionMask
 import com.pashkite.artium.core.drawing.tools.SmartFillEngine
 import com.pashkite.artium.core.drawing.tools.TransformAndDeformEngine
@@ -132,7 +133,15 @@ object DocumentCommandApplier {
                         excludePrivateAndRef = false,
                     )
                     val targetIdx = layers.indexOfFirst { it.id == command.targetLayerId }.takeIf { it >= 0 } ?: 0
-                    val targetProps = layers.getOrNull(targetIdx)?.props ?: LayerProps(name = "병합된 레이어")
+                    // Each source's opacity and blend are already baked into the merged pixels, so the
+                    // result is drawn at full opacity; only the target's name, visibility and grouping stay.
+                    val targetProps = (layers.getOrNull(targetIdx)?.props ?: LayerProps(name = "병합된 레이어")).copy(
+                        opacity = 1f,
+                        blendMode = com.pashkite.artium.core.model.BlendModeType.NORMAL,
+                        clippingMask = false,
+                        alphaLock = false,
+                        hasLayerMask = false,
+                    )
                     layers.removeAll { it.id in command.sourceLayerIds }
                     val insertIdx = targetIdx.coerceIn(0, layers.size)
                     layers.add(
@@ -325,6 +334,89 @@ object DocumentCommandApplier {
                         levelsWhite = command.levelsWhite,
                     )
                     layers[idx] = layer.copy(rasterBitmap = adjusted)
+                }
+            }
+
+            is DocumentCommand.DuplicateLayer -> {
+                val src = layers.firstOrNull { it.id == command.layerId }
+                if (src != null) {
+                    val copy = src.copy(
+                        id = command.newLayerId,
+                        props = src.props.copy(name = command.newName),
+                        rasterBitmap = src.rasterBitmap?.copy(Bitmap.Config.ARGB_8888, true),
+                        maskBitmap = src.maskBitmap?.copy(Bitmap.Config.ARGB_8888, true),
+                    )
+                    layers.add(command.insertIndex.coerceIn(0, layers.size), copy)
+                }
+            }
+
+            is DocumentCommand.ClearLayer -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                if (idx >= 0) {
+                    val layer = layers[idx]
+                    layers[idx] = layer.copy(
+                        rasterBitmap = layer.rasterBitmap?.let { Bitmap.createBitmap(it.width, it.height, Bitmap.Config.ARGB_8888) },
+                        vectorStrokes = emptyList(),
+                        textContent = null,
+                    )
+                }
+            }
+
+            is DocumentCommand.PlaceImage -> {
+                val bmp = LayerFilters.placeImage(command.pngBase64, command.matrix, canvasWidthPx, canvasHeightPx)
+                val layer = DrawingLayer(
+                    id = command.layerId,
+                    type = if (command.asReferenceLayer) LayerType.REFERENCE else LayerType.RASTER,
+                    props = LayerProps(name = command.name, isReferenceLayer = command.asReferenceLayer),
+                    rasterBitmap = bmp,
+                    isPrivate = command.isPrivateOrReference,
+                )
+                layers.add(command.insertIndex.coerceIn(0, layers.size), layer)
+            }
+
+            is DocumentCommand.ApplyFilter -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                val bmp = layers.getOrNull(idx)?.rasterBitmap
+                if (bmp != null) {
+                    layers[idx] = layers[idx].copy(
+                        rasterBitmap = LayerFilters.applyFilter(bmp, command.filter, command.amount, command.selectionPolygon, command.prngSeed),
+                    )
+                }
+            }
+
+            is DocumentCommand.FillGradient -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                val layer = layers.getOrNull(idx)
+                if (layer != null && (layer.type == LayerType.RASTER || layer.type == LayerType.REFERENCE)) {
+                    val base = layer.rasterBitmap ?: Bitmap.createBitmap(canvasWidthPx, canvasHeightPx, Bitmap.Config.ARGB_8888)
+                    layers[idx] = layer.copy(
+                        rasterBitmap = LayerFilters.gradientFill(
+                            source = base,
+                            start = command.start,
+                            end = command.end,
+                            startColorArgb = command.startColorArgb,
+                            endColorArgb = command.endColorArgb,
+                            radial = command.radial,
+                            alphaLock = layer.props.alphaLock,
+                            selectionPolygon = command.selectionPolygon,
+                        ),
+                    )
+                }
+            }
+
+            is DocumentCommand.SetText -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                if (idx >= 0) {
+                    val t = command.text
+                    layers[idx] = layers[idx].copy(
+                        textContent = com.pashkite.artium.core.drawing.layer.TextLayerContent(
+                            text = t.text,
+                            position = t.position,
+                            fontSizePx = t.fontSizePx,
+                            colorArgb = t.colorArgb,
+                            bold = t.bold,
+                        ),
+                    )
                 }
             }
 

@@ -1,5 +1,13 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MergeType
+import androidx.compose.material.icons.filled.LayersClear
+import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.heightIn
+import com.pashkite.artium.core.model.BlendModeType
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.filled.FitScreen
@@ -628,51 +636,16 @@ private fun DrawingWorkspaceContent(
                             AssistChip(onClick = { viewModel.addLayer(LayerType.VECTOR) }, label = { Text("+벡터") })
                             AssistChip(onClick = viewModel::addOneTapColoringLayer, label = { Text("채색 레이어") })
                         }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 520.dp)) {
                             items(canvasState.layers.reversed(), key = { it.id }) { layer ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { viewModel.drawingController.selectLayer(layer.id) },
-                                ) {
-                                    Column(modifier = Modifier.padding(8.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "${layer.props.name} (${layer.type.name})",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = if (canvasState.activeLayerId == layer.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }) {
-                                                Icon(
-                                                    if (layer.props.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                                    contentDescription = "레이어 표시 토글",
-                                                )
-                                            }
-                                        }
-                                        if (ui.studioMode == StudioMode.ADVANCED) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                AssistChip(
-                                                    onClick = { viewModel.cycleLayerBlendMode(layer.id) },
-                                                    label = { Text(layer.props.blendMode.name) },
-                                                )
-                                                FilterChip(
-                                                    selected = layer.props.alphaLock,
-                                                    onClick = { viewModel.toggleLayerAlphaLock(layer.id) },
-                                                    label = { Text("알파잠금") },
-                                                )
-                                                FilterChip(
-                                                    selected = layer.props.clippingMask,
-                                                    onClick = { viewModel.toggleLayerClipping(layer.id) },
-                                                    label = { Text("클리핑") },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                LayerRow(
+                                    layer = layer,
+                                    isActive = canvasState.activeLayerId == layer.id,
+                                    isTop = canvasState.layers.lastOrNull()?.id == layer.id,
+                                    isBottom = canvasState.layers.firstOrNull()?.id == layer.id,
+                                    advanced = ui.studioMode == StudioMode.ADVANCED,
+                                    viewModel = viewModel,
+                                )
                             }
                         }
                     }
@@ -1178,4 +1151,148 @@ private fun CanvasNavigationBar(view: CanvasViewState, modifier: Modifier = Modi
             }
         }
     }
+}
+
+/** One row of the layer panel; the selected layer shows its opacity and actions. */
+@Composable
+private fun LayerRow(
+    layer: com.pashkite.artium.core.drawing.layer.DrawingLayer,
+    isActive: Boolean,
+    isTop: Boolean,
+    isBottom: Boolean,
+    advanced: Boolean,
+    viewModel: StudioViewModel,
+) {
+    var renaming by remember(layer.id) { mutableStateOf(false) }
+    var confirmDelete by remember(layer.id) { mutableStateOf(false) }
+    // Opacity follows the finger locally and is committed once on release (one undo step).
+    var opacityDraft by remember(layer.id, layer.props.opacity) { mutableStateOf(layer.props.opacity) }
+    val typeKo = when (layer.type) {
+        LayerType.RASTER -> "래스터"
+        LayerType.VECTOR -> "벡터"
+        LayerType.REFERENCE -> "참고"
+        LayerType.TEXT -> "텍스트"
+        LayerType.GROUP -> "그룹"
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { viewModel.drawingController.selectLayer(layer.id) },
+        colors = if (isActive) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors(),
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(layer.props.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    Text(
+                        "$typeKo · ${(layer.props.opacity * 100).roundToInt()}% · ${blendLabelKo(layer.props.blendMode)}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }) {
+                    Icon(
+                        if (layer.props.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        contentDescription = if (layer.props.visible) "레이어 숨기기" else "레이어 보이기",
+                    )
+                }
+            }
+            if (isActive) {
+                Text("불투명도 ${(opacityDraft * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = opacityDraft,
+                    onValueChange = { opacityDraft = it },
+                    onValueChangeFinished = { viewModel.setLayerOpacity(layer.id, opacityDraft) },
+                    valueRange = 0f..1f,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { viewModel.moveLayer(layer.id, +1) }, enabled = !isTop) {
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = "레이어 위로")
+                    }
+                    IconButton(onClick = { viewModel.moveLayer(layer.id, -1) }, enabled = !isBottom) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = "레이어 아래로")
+                    }
+                    IconButton(onClick = { viewModel.duplicateLayer(layer.id) }) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "레이어 복제")
+                    }
+                    IconButton(onClick = { viewModel.mergeLayerDown(layer.id) }, enabled = !isBottom) {
+                        Icon(Icons.Filled.MergeType, contentDescription = "아래 레이어와 병합")
+                    }
+                    IconButton(onClick = { renaming = true }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "레이어 이름 변경")
+                    }
+                    IconButton(onClick = { viewModel.clearLayer(layer.id) }) {
+                        Icon(Icons.Filled.LayersClear, contentDescription = "레이어 비우기")
+                    }
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "레이어 삭제")
+                    }
+                }
+                if (advanced) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(BlendModeType.entries, key = { it.name }) { mode ->
+                            FilterChip(
+                                selected = layer.props.blendMode == mode,
+                                onClick = { viewModel.setLayerBlendMode(layer.id, mode) },
+                                label = { Text(blendLabelKo(mode)) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            selected = layer.props.alphaLock,
+                            onClick = { viewModel.toggleLayerAlphaLock(layer.id) },
+                            label = { Text("알파잠금") },
+                        )
+                        FilterChip(
+                            selected = layer.props.clippingMask,
+                            onClick = { viewModel.toggleLayerClipping(layer.id) },
+                            label = { Text("클리핑") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (renaming) {
+        var name by remember(layer.id) { mutableStateOf(layer.props.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("레이어 이름 변경") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.renameLayer(layer.id, name)
+                    renaming = false
+                }) { Text("변경") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("취소") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("레이어 삭제") },
+            text = { Text("'${layer.props.name}' 레이어를 삭제할까요? 실행 취소로 되돌릴 수 있습니다.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteLayer(layer.id)
+                    confirmDelete = false
+                }) { Text("삭제") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
+        )
+    }
+}
+
+private fun blendLabelKo(mode: BlendModeType): String = when (mode) {
+    BlendModeType.NORMAL -> "표준"
+    BlendModeType.MULTIPLY -> "곱하기"
+    BlendModeType.SCREEN -> "스크린"
+    BlendModeType.OVERLAY -> "오버레이"
+    BlendModeType.ADD -> "더하기"
 }

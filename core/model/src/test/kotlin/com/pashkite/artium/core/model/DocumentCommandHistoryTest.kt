@@ -52,4 +52,20 @@ class DocumentCommandHistoryTest {
         val log = listOf(cmd("a"), cmd("b"), cmd("c"))
         assertThat(DocumentCommandHistory.effectiveCommands(log)).isEqualTo(log)
     }
+
+    @Test
+    fun newCommands_roundTripThroughJson() {
+        val cmds: List<DocumentCommand> = listOf(
+            DocumentCommand.DuplicateLayer(1, 1, layerId = "a", newLayerId = "b", newName = "복사", insertIndex = 2),
+            DocumentCommand.ClearLayer(2, 1, layerId = "a"),
+            DocumentCommand.PlaceImage(3, 1, layerId = "i", name = "사진", pngBase64 = "AAAA", matrix = Matrix2D.IDENTITY, insertIndex = 0),
+            DocumentCommand.ApplyFilter(4, 1, layerId = "a", filter = LayerFilterType.GAUSSIAN_BLUR, amount = 3f, selectionPolygon = listOf(Vec2(1f, 2f))),
+            DocumentCommand.FillGradient(5, 1, layerId = "a", start = Vec2(0f, 0f), end = Vec2(5f, 5f), startColorArgb = 1, endColorArgb = 2, radial = true),
+            DocumentCommand.SetText(6, 1, layerId = "t", text = TextSpec("안녕", Vec2(1f, 1f), 20f, 0xFF000000)),
+        )
+        for (c in cmds) {
+            val json = ArtiumJson.encodeToString(DocumentCommand.serializer(), c)
+            assertThat(ArtiumJson.decodeFromString(DocumentCommand.serializer(), json)).isEqualTo(c)
+        }
+    }
 }
