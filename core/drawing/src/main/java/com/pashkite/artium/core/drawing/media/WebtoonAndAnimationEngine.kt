@@ -626,3 +626,33 @@ object SimpleGif89aEncoder {
         out.write((v shr 8) and 0xFF)
     }
 }
+
+/** Animation timeline settings and frame list as saved inside an .artium file (frame pictures are separate PNG parts). */
+@Serializable
+data class SavedAnimationMeta(
+    val widthPx: Int,
+    val heightPx: Int,
+    val fps: Int,
+    val onionSkin: Boolean,
+    val frames: List<SavedAnimationFrame>,
+)
+
+@Serializable
+data class SavedAnimationFrame(val id: String, val label: String)
+
+/** Byte encodings of the webtoon layout and animation settings for the document's extra parts. */
+object DocumentExtrasCodec {
+    fun encodeWebtoon(doc: WebtoonDocument): ByteArray =
+        com.pashkite.artium.core.model.ArtiumJson.encodeToString(WebtoonDocument.serializer(), doc).toByteArray(Charsets.UTF_8)
+
+    fun decodeWebtoon(bytes: ByteArray): WebtoonDocument? = runCatching {
+        com.pashkite.artium.core.model.ArtiumJson.decodeFromString(WebtoonDocument.serializer(), bytes.toString(Charsets.UTF_8))
+    }.getOrNull()
+
+    fun encodeAnimation(meta: SavedAnimationMeta): ByteArray =
+        com.pashkite.artium.core.model.ArtiumJson.encodeToString(SavedAnimationMeta.serializer(), meta).toByteArray(Charsets.UTF_8)
+
+    fun decodeAnimation(bytes: ByteArray): SavedAnimationMeta? = runCatching {
+        com.pashkite.artium.core.model.ArtiumJson.decodeFromString(SavedAnimationMeta.serializer(), bytes.toString(Charsets.UTF_8))
+    }.getOrNull()
+}

@@ -1789,18 +1789,6 @@ class StudioViewModel(
 
     private val framePngCache = HashMap<String, Pair<Int, ByteArray>>()
 
-    @kotlinx.serialization.Serializable
-    private data class SavedAnimation(
-        val widthPx: Int,
-        val heightPx: Int,
-        val fps: Int,
-        val onionSkin: Boolean,
-        val frames: List<SavedFrame>,
-    )
-
-    @kotlinx.serialization.Serializable
-    private data class SavedFrame(val id: String, val label: String)
-
     /**
      * Puts the animation frames and webtoon layout into the document's extra parts so they are saved
      * with the artwork. Frame PNGs are re-encoded only when a frame's picture changed.
@@ -1809,12 +1797,15 @@ class StudioViewModel(
         val extras = LinkedHashMap<String, ByteArray>()
         val webtoon = _uiState.value.webtoonDoc
         if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
-            extras["webtoon.json"] = com.pashkite.artium.core.model.ArtiumJson.encodeToString(WebtoonDocument.serializer(), webtoon).toByteArray()
+            extras["webtoon.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeWebtoon(webtoon)
         }
         val anim = animationController.state.value
         if (anim.frames.isNotEmpty()) {
-            val meta = SavedAnimation(anim.widthPx, anim.heightPx, anim.fps, anim.onionSkinEnabled, anim.frames.map { SavedFrame(it.id, it.label) })
-            extras["animation.json"] = com.pashkite.artium.core.model.ArtiumJson.encodeToString(SavedAnimation.serializer(), meta).toByteArray()
+            val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(
+                anim.widthPx, anim.heightPx, anim.fps, anim.onionSkinEnabled,
+                anim.frames.map { com.pashkite.artium.core.drawing.media.SavedAnimationFrame(it.id, it.label) },
+            )
+            extras["animation.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeAnimation(meta)
             for (f in anim.frames) {
                 val key = System.identityHashCode(f.bitmap)
                 val cached = framePngCache[f.id]
@@ -1833,14 +1824,10 @@ class StudioViewModel(
     /** Restores the animation and webtoon layout saved with an artwork (or resets them if it has none). */
     private fun restoreDocumentExtras(extras: Map<String, ByteArray>) {
         framePngCache.clear()
-        val webtoon = extras["webtoon.json"]?.let {
-            runCatching { com.pashkite.artium.core.model.ArtiumJson.decodeFromString(WebtoonDocument.serializer(), it.toString(Charsets.UTF_8)) }.getOrNull()
-        } ?: WebtoonDocument()
+        val webtoon = extras["webtoon.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(it) } ?: WebtoonDocument()
         _uiState.value = _uiState.value.copy(webtoonDoc = webtoon)
 
-        val meta = extras["animation.json"]?.let {
-            runCatching { com.pashkite.artium.core.model.ArtiumJson.decodeFromString(SavedAnimation.serializer(), it.toString(Charsets.UTF_8)) }.getOrNull()
-        }
+        val meta = extras["animation.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(it) }
         val st = drawingController.state.value
         if (meta == null) {
             animationController.restore(
