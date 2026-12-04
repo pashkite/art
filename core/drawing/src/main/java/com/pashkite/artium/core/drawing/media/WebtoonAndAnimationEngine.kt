@@ -400,6 +400,19 @@ class AnimationTimelineController(
         _state.value = s.copy(frames = frames)
     }
 
+    /** Replaces the whole timeline (used when an artwork with saved frames is opened). */
+    fun restore(widthPx: Int, heightPx: Int, frames: List<AnimationFrame>, fps: Int, onionSkin: Boolean) {
+        if (frames.isEmpty()) return
+        _state.value = AnimationTimelineState(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            frames = frames,
+            currentFrameIndex = 0,
+            fps = fps.coerceIn(1, 24),
+            onionSkinEnabled = onionSkin,
+        )
+    }
+
     /** Changes the frame size, scaling every existing frame. */
     fun resize(widthPx: Int, heightPx: Int) {
         val s = _state.value

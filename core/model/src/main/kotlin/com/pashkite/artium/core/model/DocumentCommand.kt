@@ -63,6 +63,10 @@ sealed interface DocumentCommand {
         override val layerId: String,
         override val isPrivateOrReference: Boolean = false,
         val stroke: StrokeRecord,
+        /** Mirrored copies from a symmetry guide; drawn by the same command so one undo removes all. */
+        val extraStrokes: List<StrokeRecord> = emptyList(),
+        /** Lasso selection the stroke is confined to on raster layers (empty = no limit). */
+        val clipPolygon: List<Vec2> = emptyList(),
     ) : DocumentCommand
 
     @Serializable

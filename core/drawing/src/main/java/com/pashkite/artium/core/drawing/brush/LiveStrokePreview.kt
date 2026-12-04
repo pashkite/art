@@ -31,6 +31,7 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
     private var smoothX = 0f
     private var smoothY = 0f
     private var renderedUpTo = 0
+    private var clip: List<Vec2> = emptyList()
 
     /** Incremented whenever [bitmap] changes, so a view can redraw. */
     var version: Long = 0L
@@ -38,7 +39,8 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
 
     val isActive: Boolean get() = style != null
 
-    fun begin(style: StrokeStyle, stabilization: Int) {
+    fun begin(style: StrokeStyle, stabilization: Int, clipPolygon: List<Vec2> = emptyList()) {
+        clip = clipPolygon
         bitmap.eraseColor(Color.TRANSPARENT)
         raw.clear()
         smoothed.clear()
@@ -77,6 +79,7 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
                 style = st,
                 createdAtMs = 0L,
             ),
+            clipPolygon = clip,
         )
         renderedUpTo = to
         version++

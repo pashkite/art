@@ -162,19 +162,22 @@ object DocumentCommandApplier {
                     val layer = layers[idx]
                     when (layer.type) {
                         LayerType.VECTOR -> {
-                            layers[idx] = layer.copy(
-                                vectorStrokes = layer.vectorStrokes + command.stroke.copy(isVector = true),
-                            )
+                            // Vector strokes stay editable, so they are not clipped to a selection.
+                            val added = (listOf(command.stroke) + command.extraStrokes).map { it.copy(isVector = true) }
+                            layers[idx] = layer.copy(vectorStrokes = layer.vectorStrokes + added)
                         }
                         LayerType.RASTER, LayerType.REFERENCE -> {
                             val bmp = layer.rasterBitmap
                                 ?: Bitmap.createBitmap(canvasWidthPx, canvasHeightPx, Bitmap.Config.ARGB_8888)
-                            StrokeRasterizer.renderStroke(
-                                target = bmp,
-                                stroke = command.stroke,
-                                prngSeed = command.prngSeed,
-                                alphaLock = layer.props.alphaLock,
-                            )
+                            for (stroke in listOf(command.stroke) + command.extraStrokes) {
+                                StrokeRasterizer.renderStroke(
+                                    target = bmp,
+                                    stroke = stroke,
+                                    prngSeed = command.prngSeed,
+                                    alphaLock = layer.props.alphaLock,
+                                    clipPolygon = command.clipPolygon,
+                                )
+                            }
                             layers[idx] = layer.copy(rasterBitmap = bmp)
                         }
                         else -> Unit
@@ -452,6 +455,13 @@ class DrawingEngineController(
     private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes)
     private val vectorCache = VectorLayerCache()
 
+    /**
+     * Extra parts saved with the document (animation frames, webtoon layout), set by the screen that
+     * owns them; written by [saveAtomic] and filled by [loadDocument].
+     */
+    @Volatile
+    var documentExtras: Map<String, ByteArray> = emptyMap()
+
     private val initialLayerId = ArtiumId.newUuid()
     private val initialLayers = mutableListOf(
         DrawingLayer(
@@ -663,7 +673,7 @@ class DrawingEngineController(
     fun getAllRecordedStrokes(): List<StrokeRecord> =
         DocumentCommandHistory.effectiveCommands(commandHistory)
             .filterIsInstance<DocumentCommand.AddStroke>()
-            .map { it.stroke }
+            .flatMap { listOf(it.stroke) + it.extraStrokes }
 
     fun getCommandHistory(): List<DocumentCommand> = commandHistory.toList()
 
@@ -695,6 +705,7 @@ class DrawingEngineController(
         history.clear()
         vectorCache.clear()
         commandHistory.clear()
+        documentExtras = emptyMap()
         nextSequenceId = 1L
 
         val baseId = ArtiumId.newUuid()
@@ -737,6 +748,7 @@ class DrawingEngineController(
         history.clear()
         vectorCache.clear()
         commandHistory.clear()
+        documentExtras = data.extras
 
         commandHistory.addAll(data.commands)
         nextSequenceId = (data.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
@@ -855,6 +867,7 @@ class DrawingEngineController(
                 layers = layersSnapshot,
                 commands = commandsSnapshot,
                 previewBitmap = preview,
+                extras = documentExtras,
             )
             if (overrideProjectId == null && _state.value.projectId == s.projectId) {
                 _state.value = _state.value.copy(

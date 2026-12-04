@@ -51,4 +51,21 @@ class WebtoonAndAnimationBridgeTest {
         assertThat(anim.state.value.frames.map { it.bitmap.width to it.bitmap.height }).containsExactly(80 to 60, 80 to 60)
         assertThat(anim.state.value.frames[1].bitmap.getPixel(40, 30)).isEqualTo(Color.RED)
     }
+
+    @Test
+    fun documentExtras_areSavedAndLoadedWithTheArtwork() {
+        val dir = java.nio.file.Files.createTempDirectory("extras").toFile()
+        val c = com.pashkite.artium.core.drawing.engine.DrawingEngineController(widthPx = 16, heightPx = 16)
+        c.documentExtras = mapOf("webtoon.json" to "{}".toByteArray(), "animation/f1.png" to byteArrayOf(1, 2, 3))
+        val file = java.io.File(dir, "a.artium")
+        c.saveAtomic(file, nowMs = 1L)
+        val loaded = com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec.load(file)
+        assertThat(loaded.extras.keys).containsExactly("webtoon.json", "animation/f1.png")
+        assertThat(loaded.extras.getValue("animation/f1.png")).isEqualTo(byteArrayOf(1, 2, 3))
+        val other = com.pashkite.artium.core.drawing.engine.DrawingEngineController(widthPx = 16, heightPx = 16)
+        other.loadDocument(loaded)
+        assertThat(other.documentExtras.keys).containsExactly("webtoon.json", "animation/f1.png")
+        other.resetNewDocument(newWidthPx = 16, newHeightPx = 16)
+        assertThat(other.documentExtras).isEmpty()
+    }
 }

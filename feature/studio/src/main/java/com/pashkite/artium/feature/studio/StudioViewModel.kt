@@ -1,5 +1,6 @@
 package com.pashkite.artium.feature.studio
 
+import android.graphics.Bitmap
 import com.pashkite.artium.core.drawing.media.WebtoonEngine
 import com.pashkite.artium.core.drawing.media.SpeechBubbleStyle
 import com.pashkite.artium.core.model.FillReferenceMode
@@ -406,6 +407,7 @@ class StudioViewModel(
                 val artiumFile = File(artworksDir, "${s.projectId}.artium")
                 val thumbFile = File(artworksDir, "${s.projectId}.thumb.png")
 
+                refreshDocumentExtras()
                 drawingController.saveAtomic(artiumFile, nowMs = now)
                 drawingController.exportThumbnail(thumbFile)
 
@@ -472,6 +474,7 @@ class StudioViewModel(
                         val artiumFile = File(artworksDir, "$newId.artium")
                         val thumbFile = File(artworksDir, "$newId.thumb.png")
 
+                        refreshDocumentExtras()
                         val savedRevision = drawingController.saveAtomic(
                             targetFile = artiumFile,
                             nowMs = now,
@@ -538,6 +541,7 @@ class StudioViewModel(
             }
             res.onSuccess { doc ->
                 drawingController.loadDocument(doc)
+                restoreDocumentExtras(doc.extras)
                 _uiState.value = _uiState.value.copy(
                     workspaceTab = StudioWorkspaceTab.CANVAS,
                     saveStatus = SaveStatus.SAVED,
@@ -566,6 +570,7 @@ class StudioViewModel(
                         val file = File(project.filePath)
                         if (isOpen) {
                             drawingController.renameProject(cleaned)
+                            refreshDocumentExtras()
                             drawingController.saveAtomic(file, nowMs = now)
                         } else if (file.exists()) {
                             val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
@@ -603,8 +608,11 @@ class StudioViewModel(
                     newWidthPx = widthPx,
                     newHeightPx = heightPx,
                 )
+                // A new artwork starts with its own empty animation and webtoon layout.
+                restoreDocumentExtras(emptyMap())
 
                 withContext(ioDispatcher) {
+                    refreshDocumentExtras()
                     drawingController.saveAtomic(artiumFile, nowMs = now)
                     drawingController.exportThumbnail(thumbFile)
                 }
@@ -1711,6 +1719,80 @@ class StudioViewModel(
             }
             banner(result.fold({ "웹툰 이미지 ${it}장을 갤러리(Pictures/Artium)에 저장했습니다." }, { "웹툰 내보내기 실패: ${it.message}" }))
         }
+    }
+
+    // ---- animation frames and webtoon layout saved inside the .artium file ----
+
+    private val framePngCache = HashMap<String, Pair<Int, ByteArray>>()
+
+    @kotlinx.serialization.Serializable
+    private data class SavedAnimation(
+        val widthPx: Int,
+        val heightPx: Int,
+        val fps: Int,
+        val onionSkin: Boolean,
+        val frames: List<SavedFrame>,
+    )
+
+    @kotlinx.serialization.Serializable
+    private data class SavedFrame(val id: String, val label: String)
+
+    /**
+     * Puts the animation frames and webtoon layout into the document's extra parts so they are saved
+     * with the artwork. Frame PNGs are re-encoded only when a frame's picture changed.
+     */
+    private fun refreshDocumentExtras() {
+        val extras = LinkedHashMap<String, ByteArray>()
+        val webtoon = _uiState.value.webtoonDoc
+        if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
+            extras["webtoon.json"] = com.pashkite.artium.core.model.ArtiumJson.encodeToString(WebtoonDocument.serializer(), webtoon).toByteArray()
+        }
+        val anim = animationController.state.value
+        if (anim.frames.isNotEmpty()) {
+            val meta = SavedAnimation(anim.widthPx, anim.heightPx, anim.fps, anim.onionSkinEnabled, anim.frames.map { SavedFrame(it.id, it.label) })
+            extras["animation.json"] = com.pashkite.artium.core.model.ArtiumJson.encodeToString(SavedAnimation.serializer(), meta).toByteArray()
+            for (f in anim.frames) {
+                val key = System.identityHashCode(f.bitmap)
+                val cached = framePngCache[f.id]
+                val png = if (cached != null && cached.first == key) {
+                    cached.second
+                } else {
+                    java.io.ByteArrayOutputStream().also { f.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                        .also { framePngCache[f.id] = key to it }
+                }
+                extras["animation/${f.id}.png"] = png
+            }
+        }
+        drawingController.documentExtras = extras
+    }
+
+    /** Restores the animation and webtoon layout saved with an artwork (or resets them if it has none). */
+    private fun restoreDocumentExtras(extras: Map<String, ByteArray>) {
+        framePngCache.clear()
+        val webtoon = extras["webtoon.json"]?.let {
+            runCatching { com.pashkite.artium.core.model.ArtiumJson.decodeFromString(WebtoonDocument.serializer(), it.toString(Charsets.UTF_8)) }.getOrNull()
+        } ?: WebtoonDocument()
+        _uiState.value = _uiState.value.copy(webtoonDoc = webtoon)
+
+        val meta = extras["animation.json"]?.let {
+            runCatching { com.pashkite.artium.core.model.ArtiumJson.decodeFromString(SavedAnimation.serializer(), it.toString(Charsets.UTF_8)) }.getOrNull()
+        }
+        val st = drawingController.state.value
+        if (meta == null) {
+            animationController.restore(
+                st.widthPx, st.heightPx,
+                listOf(com.pashkite.artium.core.drawing.media.AnimationFrame(bitmap = Bitmap.createBitmap(st.widthPx, st.heightPx, Bitmap.Config.ARGB_8888), label = "프레임 1")),
+                fps = 12, onionSkin = true,
+            )
+            return
+        }
+        val frames = meta.frames.map { f ->
+            val bytes = extras["animation/${f.id}.png"]
+            val bmp = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.copy(Bitmap.Config.ARGB_8888, true) }
+                ?: Bitmap.createBitmap(meta.widthPx, meta.heightPx, Bitmap.Config.ARGB_8888)
+            com.pashkite.artium.core.drawing.media.AnimationFrame(id = f.id, bitmap = bmp, label = f.label)
+        }
+        animationController.restore(meta.widthPx, meta.heightPx, frames, meta.fps, meta.onionSkin)
     }
 
     // ---- animation frames <-> canvas ----

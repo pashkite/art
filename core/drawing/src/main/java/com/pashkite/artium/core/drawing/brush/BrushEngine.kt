@@ -534,6 +534,8 @@ object StrokeRasterizer {
         prngSeed: Long = 0L,
         pressureCurve: PressureCurve = DefaultBrushes.pressureCurveFor(stroke.style),
         alphaLock: Boolean = false,
+        /** Confines the paint to this polygon (a lasso selection); empty = whole bitmap. */
+        clipPolygon: List<Vec2> = emptyList(),
     ) {
         val points = if (stroke.renderedPoints.isNotEmpty()) {
             stroke.renderedPoints
@@ -543,6 +545,15 @@ object StrokeRasterizer {
         if (points.isEmpty()) return
 
         val canvas = Canvas(target)
+        if (clipPolygon.size >= 3) {
+            canvas.clipPath(
+                android.graphics.Path().apply {
+                    moveTo(clipPolygon[0].x, clipPolygon[0].y)
+                    for (k in 1 until clipPolygon.size) lineTo(clipPolygon[k].x, clipPolygon[k].y)
+                    close()
+                },
+            )
+        }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             strokeCap = Paint.Cap.ROUND

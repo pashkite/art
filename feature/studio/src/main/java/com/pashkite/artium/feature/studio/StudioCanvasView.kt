@@ -381,7 +381,7 @@ fun StudioCanvasView(
                             else -> {
                                 val style = previewStyleOrNull()
                                 if (style != null) {
-                                    preview.begin(style, state.stabilization)
+                                    preview.begin(style, state.stabilization, editing.selection)
                                     preview.add(pts)
                                     previewVersion = preview.version
                                 }
@@ -427,7 +427,7 @@ fun StudioCanvasView(
                         val liftedId = event.getPointerId(event.actionIndex)
                         if (liftedId == activePointerId && activeRawPoints.isNotEmpty() && activeTool !in GEOMETRY_TOOLS) {
                             // The pen left the screen before the resting hand did: finish the stroke now.
-                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted)
+                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection)
                             onCanvasEdited()
                             cancelActiveStroke()
                         }
@@ -465,6 +465,7 @@ fun StudioCanvasView(
                                 activeTool = activeTool,
                                 rawPoints = activeRawPoints.toList(),
                                 onStrokeCommitted = onStrokeCommitted,
+                                selection = editing.selection,
                             )
                             edited = true
                         }
@@ -762,6 +763,7 @@ private fun commitActiveStroke(
     activeTool: StudioTool,
     rawPoints: List<RawStylusPoint>,
     onStrokeCommitted: (StrokeRecord) -> Unit,
+    selection: List<Vec2> = emptyList(),
 ) {
     val state = controller.state.value
     val activeLayer = state.layers.firstOrNull { it.id == state.activeLayerId } ?: return
@@ -832,17 +834,18 @@ private fun commitActiveStroke(
         createdAtMs = nowMs,
     )
 
+    // The stroke and its symmetry copies are one command (one undo step), confined to the selection.
     val allStrokes = DrawingGuides.generateSymmetryStrokes(baseStroke, state.guides)
-    for (s in allStrokes) {
-        controller.execute(
-            DocumentCommand.AddStroke(
-                sequenceId = controller.nextSeq(),
-                timestampMs = nowMs,
-                layerId = state.activeLayerId,
-                isPrivateOrReference = activeLayer.isExcludedFromTimelapse(),
-                stroke = s,
-            ),
-        )
-    }
+    controller.execute(
+        DocumentCommand.AddStroke(
+            sequenceId = controller.nextSeq(),
+            timestampMs = nowMs,
+            layerId = state.activeLayerId,
+            isPrivateOrReference = activeLayer.isExcludedFromTimelapse(),
+            stroke = allStrokes.first(),
+            extraStrokes = allStrokes.drop(1),
+            clipPolygon = if (selection.size >= 3) selection else emptyList(),
+        ),
+    )
     onStrokeCommitted(baseStroke)
 }
