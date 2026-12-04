@@ -1,5 +1,15 @@
 package com.pashkite.artium.feature.practice
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -149,10 +159,14 @@ private fun CopyStudyTabContent(ui: PracticeUiState, viewModel: PracticeViewMode
 
 @Composable
 private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewModel) {
-    val rendered = remember(ui.skeleton, ui.camera) {
-        Mannequin3DEngine.renderToBitmap(ui.skeleton, ui.camera, 440, 440)
+    // Rendered off the main thread; a new pose/camera cancels the previous render.
+    val rendered by produceState<Bitmap?>(initialValue = null, ui.skeleton, ui.camera, ui.selectedJointId) {
+        value = withContext(Dispatchers.Default) {
+            MannequinRenderer.render(ui.skeleton, ui.camera, 560, 560, selectedJointId = ui.selectedJointId)
+        }
     }
     val selectedJoint = ui.skeleton.firstOrNull { it.id == ui.selectedJointId }
+    val cam = ui.camera
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -161,29 +175,75 @@ private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewMo
     ) {
         item {
             Text("3D 관절 인체 마네킹 (${ui.skeleton.size}관절 · 손가락 리깅 포함)", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(6.dp))
-            Image(
-                bitmap = rendered.asImageBitmap(),
-                contentDescription = "3D 인체 마네킹 미리보기",
-                modifier = Modifier.fillMaxWidth().height(260.dp),
+            Text(
+                "몸을 누르면 그 관절이 선택되고, 끌면 카메라가 돕니다. 이 마네킹은 자세·비례 참고용이며 근육 해부학 자료가 아닙니다.",
+                style = MaterialTheme.typography.bodySmall,
             )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                CameraViewPreset.entries.forEach { vp ->
-                    FilterChip(
-                        selected = ui.camera.yawDeg == vp.yawDeg && ui.camera.pitchDeg == vp.pitchDeg,
-                        onClick = { viewModel.setCameraPreset(vp) },
-                        label = { Text(vp.labelKo) },
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            viewModel.pickJointAt(pos.x / size.width, pos.y / size.height)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            viewModel.orbitCamera(drag.x / size.width, drag.y / size.height)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = rendered
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "3D 인체 마네킹",
+                        modifier = Modifier.fillMaxSize(),
                     )
+                } else {
+                    CircularProgressIndicator()
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("직교 투영(Orthographic)")
-                Switch(checked = ui.camera.orthographic, onCheckedChange = { viewModel.toggleOrthographic() })
+        }
+        item {
+            Text("관절 선택", style = MaterialTheme.typography.titleSmall)
+            MannequinJointGroups.forEach { (groupKo, ids) ->
+                Text(groupKo, style = MaterialTheme.typography.labelMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ids, key = { it }) { id ->
+                        val joint = ui.skeleton.firstOrNull { it.id == id } ?: return@items
+                        FilterChip(
+                            selected = id == ui.selectedJointId,
+                            onClick = { viewModel.selectJoint(id) },
+                            label = { Text(joint.nameKo) },
+                        )
+                    }
+                }
             }
-            Text("카메라 회전 (Yaw): ${ui.camera.yawDeg.toInt()}°")
-            Slider(value = ui.camera.yawDeg, onValueChange = viewModel::setCameraYaw, valueRange = -180f..180f)
+        }
+        if (selectedJoint != null) {
+            item {
+                Text("관절 조절: ${selectedJoint.nameKo}", style = MaterialTheme.typography.titleSmall)
+                val l = selectedJoint.limits
+                AxisSlider("X (앞뒤 굽힘)", selectedJoint.rotXDeg, l.minXDeg, l.maxXDeg) {
+                    viewModel.rotateSelectedJoint(it, selectedJoint.rotYDeg, selectedJoint.rotZDeg)
+                }
+                AxisSlider("Y (비틀기)", selectedJoint.rotYDeg, l.minYDeg, l.maxYDeg) {
+                    viewModel.rotateSelectedJoint(selectedJoint.rotXDeg, it, selectedJoint.rotZDeg)
+                }
+                AxisSlider("Z (옆으로)", selectedJoint.rotZDeg, l.minZDeg, l.maxZDeg) {
+                    viewModel.rotateSelectedJoint(selectedJoint.rotXDeg, selectedJoint.rotYDeg, it)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("관절 축 표시")
+                    Switch(checked = cam.showJointAxes, onCheckedChange = { on -> viewModel.updateCamera { it.copy(showJointAxes = on) } })
+                    OutlinedButton(onClick = { viewModel.resetMannequinPose() }) { Text("자세 초기화") }
+                }
+            }
         }
         item {
             Text("내장 포즈 프리셋 (${Mannequin3DEngine.PRESETS.size}종)", style = MaterialTheme.typography.titleSmall)
@@ -195,16 +255,80 @@ private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewMo
                 }
             }
         }
-        if (selectedJoint != null) {
-            item {
-                Text("관절 조절: ${selectedJoint.nameKo} (X: ${selectedJoint.rotXDeg.toInt()}°)", style = MaterialTheme.typography.titleSmall)
-                Slider(
-                    value = selectedJoint.rotXDeg,
-                    onValueChange = { viewModel.rotateSelectedJoint(it, selectedJoint.rotYDeg, selectedJoint.rotZDeg) },
-                    valueRange = selectedJoint.limits.minXDeg..selectedJoint.limits.maxXDeg,
-                )
+        item {
+            Text("카메라", style = MaterialTheme.typography.titleSmall)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CameraViewPreset.entries, key = { it.name }) { vp ->
+                    FilterChip(
+                        selected = cam.yawDeg == vp.yawDeg && cam.pitchDeg == vp.pitchDeg,
+                        onClick = { viewModel.setCameraPreset(vp) },
+                        label = { Text(vp.labelKo) },
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("직교 투영")
+                Switch(checked = cam.orthographic, onCheckedChange = { viewModel.toggleOrthographic() })
+            }
+            AxisSlider("회전", cam.yawDeg, -180f, 180f) { v -> viewModel.updateCamera { it.copy(yawDeg = v) } }
+            AxisSlider("높이(내려다보기)", cam.pitchDeg, -30f, 85f) { v -> viewModel.updateCamera { it.copy(pitchDeg = v) } }
+            AxisSlider("거리(확대/축소)", cam.distance, 1.6f, 7f, unit = "") { v -> viewModel.updateCamera { it.copy(distance = v) } }
+            AxisSlider("좌우 이동", cam.panX, -1.5f, 1.5f, unit = "") { v -> viewModel.updateCamera { it.copy(panX = v) } }
+            AxisSlider("상하 이동", cam.panY, -1.5f, 1.5f, unit = "") { v -> viewModel.updateCamera { it.copy(panY = v) } }
+        }
+        item {
+            Text("조명 · 바닥", style = MaterialTheme.typography.titleSmall)
+            AxisSlider("빛 방향", cam.lightAzimuthDeg, -180f, 180f) { v -> viewModel.updateCamera { it.copy(lightAzimuthDeg = v) } }
+            AxisSlider("빛 높이", cam.lightElevationDeg, 5f, 89f) { v -> viewModel.updateCamera { it.copy(lightElevationDeg = v) } }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("바닥 그림자")
+                Switch(checked = cam.showFloorShadow, onCheckedChange = { on -> viewModel.updateCamera { it.copy(showFloorShadow = on) } })
             }
         }
+        item {
+            val p = ui.proportions
+            Text("체형 비례", style = MaterialTheme.typography.titleSmall)
+            val range = MannequinProportions.MIN..MannequinProportions.MAX
+            AxisSlider("머리 크기", p.headSize, range.start, range.endInclusive, unit = "×") { viewModel.setProportions(p.copy(headSize = it)) }
+            AxisSlider("어깨 너비", p.shoulderWidth, range.start, range.endInclusive, unit = "×") { viewModel.setProportions(p.copy(shoulderWidth = it)) }
+            AxisSlider("몸통 길이", p.torsoLength, range.start, range.endInclusive, unit = "×") { viewModel.setProportions(p.copy(torsoLength = it)) }
+            AxisSlider("팔 길이", p.armLength, range.start, range.endInclusive, unit = "×") { viewModel.setProportions(p.copy(armLength = it)) }
+            AxisSlider("다리 길이", p.legLength, range.start, range.endInclusive, unit = "×") { viewModel.setProportions(p.copy(legLength = it)) }
+        }
+        item {
+            Text("저장 · 내보내기", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.saveMannequinPose() }) { Text("자세 저장") }
+                Button(onClick = { viewModel.exportMannequinPng() }, enabled = !ui.mannequinExporting) {
+                    Text(if (ui.mannequinExporting) "PNG 저장 중…" else "PNG로 갤러리 저장")
+                }
+            }
+        }
+        items(ui.savedPoses, key = { it.id }) { pose ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(pose.nameKo, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { viewModel.loadMannequinPose(pose) }) { Text("불러오기") }
+                OutlinedButton(onClick = { viewModel.deleteMannequinPose(pose) }) { Text("삭제") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AxisSlider(label: String, value: Float, min: Float, max: Float, unit: String = "°", onChange: (Float) -> Unit) {
+    if (max <= min) return // axis locked for this joint (e.g. a knee only bends one way)
+    val shown = if (unit == "°") "${value.toInt()}°" else "%.2f%s".format(value, unit)
+    Text("$label: $shown", style = MaterialTheme.typography.bodySmall)
+    Slider(value = value.coerceIn(min, max), onValueChange = onChange, valueRange = min..max)
+}
+
+private val MannequinJointGroups: List<Pair<String, List<String>>> = buildList {
+    add("몸통" to listOf("pelvis", "spine", "chest", "neck", "head"))
+    add("팔" to listOf("L", "R").flatMap { s -> listOf("clavicle_$s", "shoulder_$s", "elbow_$s", "wrist_$s") })
+    add("다리" to listOf("L", "R").flatMap { s -> listOf("hip_$s", "knee_$s", "ankle_$s", "foot_$s") })
+    for (s in listOf("L", "R")) {
+        val sideKo = if (s == "L") "왼손" else "오른손"
+        add(sideKo to listOf("thumb", "index", "middle", "ring", "pinky").flatMap { f -> (1..3).map { "${f}_${it}_$s" } })
     }
 }
 

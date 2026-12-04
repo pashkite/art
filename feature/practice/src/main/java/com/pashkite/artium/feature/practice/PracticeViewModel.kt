@@ -1,5 +1,6 @@
 package com.pashkite.artium.feature.practice
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pashkite.artium.core.model.ArtiumId
@@ -8,7 +9,12 @@ import com.pashkite.artium.core.model.PracticeSessionItem
 import com.pashkite.artium.core.model.SessionStatus
 import com.pashkite.artium.core.model.SessionType
 import com.pashkite.artium.core.model.repository.PracticeRepository
+import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,18 +40,31 @@ data class PracticeUiState(
     val skeleton: List<ArticulatedJoint> = Mannequin3DEngine.createDefaultSkeleton(),
     val selectedJointId: String = "shoulder_R",
     val camera: MannequinCamera = MannequinCamera(),
+    val proportions: MannequinProportions = MannequinProportions(),
+    val savedPoses: List<MannequinPoseStore.SavedPose> = emptyList(),
+    val mannequinExporting: Boolean = false,
     val statusMessageKo: String? = null,
 )
 
 @HiltViewModel
 class PracticeViewModel @Inject constructor(
     private val practiceRepository: PracticeRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    private val poseStore = MannequinPoseStore(File(appContext.filesDir, "mannequin_poses"))
 
     private val _uiState = MutableStateFlow(PracticeUiState())
     val uiState: StateFlow<PracticeUiState> = _uiState.asStateFlow()
 
     private var timer = MonotonicCroquisTimer(_uiState.value.croquisSteps)
+
+    init {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { poseStore.list() }
+            _uiState.value = _uiState.value.copy(savedPoses = saved)
+        }
+    }
 
     fun selectTab(tab: PracticeHubTab) {
         _uiState.value = _uiState.value.copy(activeTab = tab)
@@ -158,8 +177,24 @@ class PracticeViewModel @Inject constructor(
         )
     }
 
+    fun resetMannequinPose() {
+        _uiState.value = _uiState.value.copy(
+            skeleton = Mannequin3DEngine.resetPose(_uiState.value.skeleton),
+            statusMessageKo = "기본 자세로 되돌렸습니다.",
+        )
+    }
+
     fun selectJoint(jointId: String) {
-        _uiState.value = _uiState.value.copy(selectedJointId = jointId)
+        if (_uiState.value.skeleton.any { it.id == jointId }) {
+            _uiState.value = _uiState.value.copy(selectedJointId = jointId)
+        }
+    }
+
+    /** Selects the joint under a tap on the 3D view; [fx], [fy] are 0..1 fractions of the view. */
+    fun pickJointAt(fx: Float, fy: Float) {
+        val size = PICK_VIEW_SIZE
+        val id = MannequinRenderer.pickJoint(_uiState.value.skeleton, _uiState.value.camera, size, size, fx * size, fy * size)
+        if (id != null) selectJoint(id)
     }
 
     fun rotateSelectedJoint(rx: Float, ry: Float, rz: Float) {
@@ -183,5 +218,105 @@ class PracticeViewModel @Inject constructor(
 
     fun setCameraYaw(yawDeg: Float) {
         _uiState.value = _uiState.value.copy(camera = _uiState.value.camera.copy(yawDeg = yawDeg))
+    }
+
+    fun updateCamera(transform: (MannequinCamera) -> MannequinCamera) {
+        val next = transform(_uiState.value.camera)
+        _uiState.value = _uiState.value.copy(
+            camera = next.copy(
+                yawDeg = wrapDegrees(next.yawDeg),
+                pitchDeg = next.pitchDeg.coerceIn(-30f, 85f),
+                distance = next.distance.coerceIn(1.6f, 7f),
+                panX = next.panX.coerceIn(-1.5f, 1.5f),
+                panY = next.panY.coerceIn(-1.5f, 1.5f),
+                lightAzimuthDeg = wrapDegrees(next.lightAzimuthDeg),
+                lightElevationDeg = next.lightElevationDeg.coerceIn(5f, 89f),
+            ),
+        )
+    }
+
+    /** Drag on the 3D view orbits the camera. */
+    fun orbitCamera(dxFraction: Float, dyFraction: Float) {
+        updateCamera { it.copy(yawDeg = it.yawDeg - dxFraction * 180f, pitchDeg = it.pitchDeg + dyFraction * 120f) }
+    }
+
+    fun setProportions(proportions: MannequinProportions) {
+        val p = proportions.clamped()
+        _uiState.value = _uiState.value.copy(
+            proportions = p,
+            skeleton = Mannequin3DEngine.applyProportions(_uiState.value.skeleton, p),
+        )
+    }
+
+    fun saveMannequinPose() {
+        val ui = _uiState.value
+        val name = "내 자세 ${ui.savedPoses.size + 1}"
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { poseStore.save(ArtiumId.newUuid(), name, ui.skeleton, ui.proportions, System.currentTimeMillis()); poseStore.list() }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { _uiState.value.copy(savedPoses = it, statusMessageKo = "'$name'을(를) 저장했습니다.") },
+                onFailure = { _uiState.value.copy(statusMessageKo = "자세 저장 실패: ${it.message}") },
+            )
+        }
+    }
+
+    fun loadMannequinPose(pose: MannequinPoseStore.SavedPose) {
+        val proportions = pose.proportions.clamped()
+        // Rebuild on the current skeleton definition so poses saved by older builds still load.
+        val base = Mannequin3DEngine.createDefaultSkeleton(proportions)
+        val saved = pose.joints.associateBy { it.id }
+        val skeleton = base.map { j -> saved[j.id]?.let { s -> j.withClampedRotation(s.rotXDeg, s.rotYDeg, s.rotZDeg) } ?: j }
+        _uiState.value = _uiState.value.copy(
+            skeleton = skeleton,
+            proportions = proportions,
+            statusMessageKo = "'${pose.nameKo}'을(를) 불러왔습니다.",
+        )
+    }
+
+    fun deleteMannequinPose(pose: MannequinPoseStore.SavedPose) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { poseStore.delete(pose.id); poseStore.list() }
+            _uiState.value = _uiState.value.copy(savedPoses = list, statusMessageKo = "'${pose.nameKo}'을(를) 삭제했습니다.")
+        }
+    }
+
+    /** Renders the current pose at 1080x1080 and saves it to the gallery (Pictures/Artium) as a reference PNG. */
+    fun exportMannequinPng() {
+        val ui = _uiState.value
+        if (ui.mannequinExporting) return
+        _uiState.value = ui.copy(mannequinExporting = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val bmp = MannequinRenderer.render(ui.skeleton, ui.camera.copy(showJointAxes = false), 1080, 1080, selectedJointId = null)
+                    try {
+                        GalleryMediaStoreExporter.exportPngToGallery(appContext, bmp, "Artium_3D_pose").getOrThrow()
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+            _uiState.value = _uiState.value.copy(
+                mannequinExporting = false,
+                statusMessageKo = result.fold(
+                    onSuccess = { "3D 자세를 갤러리(Pictures/Artium)에 PNG로 저장했습니다." },
+                    onFailure = { "PNG 저장 실패: ${it.message}" },
+                ),
+            )
+        }
+    }
+
+    private fun wrapDegrees(d: Float): Float {
+        var v = d % 360f
+        if (v > 180f) v -= 360f
+        if (v < -180f) v += 360f
+        return v
+    }
+
+    companion object {
+        /** Logical size used to map taps on the (square) 3D view to joints. */
+        const val PICK_VIEW_SIZE = 1000
     }
 }
