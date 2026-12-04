@@ -71,7 +71,13 @@ class StudioViewModelTest {
         assertThat(vm.uiState.value.focusMode).isTrue()
 
         vm.addWebtoonPanel()
-        assertThat(vm.uiState.value.webtoonDoc.panels).hasSize(3)
+        assertThat(vm.uiState.value.webtoonDoc.panels).hasSize(1)
+        // Panels are laid out on the open 1080x1080 canvas and never run past its bottom.
+        repeat(5) { vm.addWebtoonPanel() }
+        val doc = vm.uiState.value.webtoonDoc
+        assertThat(doc.widthPx).isEqualTo(1080)
+        assertThat(doc.panels.size).isAtLeast(2)
+        assertThat(doc.panels.all { it.bounds.bottom <= 1080f }).isTrue()
 
         vm.animationController.addFrame()
         assertThat(vm.animationController.state.value.frames).hasSize(5)

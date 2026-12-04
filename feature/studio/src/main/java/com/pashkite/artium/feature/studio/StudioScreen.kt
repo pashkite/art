@@ -1,5 +1,38 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import com.pashkite.artium.core.model.LayerFilterType
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MergeType
+import androidx.compose.material.icons.filled.LayersClear
+import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.heightIn
+import com.pashkite.artium.core.model.BlendModeType
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.RotateLeft
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Flip
+import kotlin.math.roundToInt
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -193,8 +226,9 @@ fun StudioScreen(
             )
             StudioWorkspaceTab.WEBTOON -> WebtoonWorkspaceContent(
                 ui = ui,
-                onAddPanel = viewModel::addWebtoonPanel,
-                onAddBubble = viewModel::addSpeechBubble,
+                viewModel = viewModel,
+                canvasWidth = canvasState.widthPx,
+                canvasHeight = canvasState.heightPx,
             )
             StudioWorkspaceTab.ANIMATION -> AnimationWorkspaceContent(
                 viewModel = viewModel,
@@ -216,6 +250,7 @@ private fun DrawingWorkspaceContent(
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
+    val canvasView = rememberCanvasViewState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (!ui.focusMode) {
@@ -297,8 +332,23 @@ private fun DrawingWorkspaceContent(
                 debugTelemetryEnabled = BuildConfig.DEBUG && ui.showStylusDebugHud,
                 onStylusTelemetry = viewModel::updateStylusTelemetry,
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
+                onCanvasEdited = viewModel::notifyCanvasEdited,
+                onColorPicked = viewModel::commitBrushColor,
+                viewState = canvasView,
+                editing = CanvasEditing(
+                    selection = ui.selection,
+                    transform = ui.transform,
+                    shapeKind = ui.shapeKind,
+                    onSelection = viewModel::setSelection,
+                    onGradient = viewModel::drawGradient,
+                    onShape = viewModel::drawShape,
+                    onTextTap = viewModel::beginTextAt,
+                    onTransformDrag = viewModel::dragTransform,
+                    onRuler = viewModel::placeRuler,
+                ),
                 modifier = Modifier.fillMaxSize(),
             )
+            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp))
 
             // Debug-only S-Pen Tilt & Orientation Diagnostic HUD (BuildConfig.DEBUG)
             if (BuildConfig.DEBUG && ui.showStylusDebugHud) {
@@ -350,8 +400,8 @@ private fun DrawingWorkspaceContent(
                         .padding(8.dp),
                 ) {
                     Column(
-                        modifier = Modifier.padding(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(4.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         IconButton(onClick = { viewModel.selectTool(StudioTool.BRUSH) }) {
                             Icon(
@@ -392,6 +442,19 @@ private fun DrawingWorkspaceContent(
                             IconButton(onClick = viewModel::cycleGridGuide) {
                                 Icon(Icons.Filled.GridOn, contentDescription = "격자 전환")
                             }
+                        }
+                        ToolButton(ui, viewModel, StudioTool.LASSO, Icons.Filled.Gesture, "올가미 선택")
+                        ToolButton(ui, viewModel, StudioTool.MOVE, Icons.Filled.OpenWith, "이동·변형")
+                        ToolButton(ui, viewModel, StudioTool.GRADIENT, Icons.Filled.Gradient, "그라데이션")
+                        ToolButton(ui, viewModel, StudioTool.SHAPE, Icons.Filled.Category, "도형")
+                        ToolButton(ui, viewModel, StudioTool.TEXT, Icons.Filled.TextFields, "텍스트")
+                        ToolButton(ui, viewModel, StudioTool.RULER, Icons.Filled.Straighten, "자")
+                        IconButton(onClick = viewModel::toggleEditPanel) {
+                            Icon(
+                                Icons.Filled.AutoAwesome,
+                                contentDescription = "선택·필터·불러오기·가이드",
+                                tint = if (ui.showEditPanel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 }
@@ -546,7 +609,25 @@ private fun DrawingWorkspaceContent(
                                 )
                             }
                         }
-                        items(ui.brushes) { preset ->
+                        item { BrushSettingsSection(canvasState.selectedBrush, viewModel) }
+                        if (ui.customBrushes.isNotEmpty()) {
+                            item { Text("내 브러시", style = MaterialTheme.typography.titleSmall) }
+                            items(ui.customBrushes, key = { it.id }) { preset ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(
+                                        selected = canvasState.selectedBrush.id == preset.id,
+                                        onClick = { viewModel.drawingController.selectBrush(preset) },
+                                        label = { Text(preset.nameKo) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { viewModel.deleteCustomBrush(preset.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "내 브러시 삭제")
+                                    }
+                                }
+                            }
+                        }
+                        item { Text("기본 브러시 (${ui.brushes.size}종)", style = MaterialTheme.typography.titleSmall) }
+                        items(ui.brushes, key = { it.id }) { preset ->
                             FilterChip(
                                 selected = canvasState.selectedBrush.id == preset.id,
                                 onClick = { viewModel.drawingController.selectBrush(preset) },
@@ -567,13 +648,21 @@ private fun DrawingWorkspaceContent(
                     modifier = Modifier
                         .align(panelAlignment)
                         .padding(12.dp)
-                        .width(260.dp),
+                        .width(300.dp)
+                        .fillMaxHeight(0.9f),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("색상 팔레트", style = MaterialTheme.typography.titleMedium)
+                        Text("색 선택", style = MaterialTheme.typography.titleMedium)
+                        ColorPicker(
+                            colorArgb = canvasState.selectedColorArgb,
+                            recentColors = ui.recentColors,
+                            onColorChanging = viewModel::previewBrushColor,
+                            onColorCommitted = viewModel::commitBrushColor,
+                        )
+                        Text("팔레트", style = MaterialTheme.typography.titleSmall)
                         ui.palettes.forEach { palette ->
                             Text(palette.nameKo, style = MaterialTheme.typography.labelLarge)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -588,13 +677,42 @@ private fun DrawingWorkspaceContent(
                                                 color = if (canvasState.selectedColorArgb == argb) MaterialTheme.colorScheme.primary else Color.Gray,
                                                 shape = CircleShape,
                                             )
-                                            .clickable { viewModel.drawingController.setBrushColor(argb) },
+                                            .clickable { viewModel.commitBrushColor(argb) },
                                     )
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            if (ui.showEditPanel) {
+                EditPanel(
+                    ui = ui,
+                    viewModel = viewModel,
+                    guides = canvasState.guides,
+                    modifier = Modifier
+                        .align(panelAlignment)
+                        .padding(12.dp)
+                        .width(310.dp)
+                        .fillMaxHeight(0.9f),
+                )
+            }
+
+            ui.transform?.let { t ->
+                TransformBar(t, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
+            }
+            if (ui.activeTool == StudioTool.GRADIENT || ui.activeTool == StudioTool.SHAPE || ui.activeTool == StudioTool.RULER) {
+                ToolOptionsBar(ui, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
+            }
+            ui.textDraftAt?.let { TextEntryDialog(viewModel) }
+            ui.referenceImage?.let { img ->
+                ReferenceWindow(
+                    image = img,
+                    geometry = ui.referenceWindowGeometry,
+                    onGeometryChanged = viewModel::updateReferenceWindowGeometry,
+                    onClose = viewModel::closeReferenceWindow,
+                )
             }
 
             if (ui.showLayerPanel) {
@@ -617,51 +735,16 @@ private fun DrawingWorkspaceContent(
                             AssistChip(onClick = { viewModel.addLayer(LayerType.VECTOR) }, label = { Text("+벡터") })
                             AssistChip(onClick = viewModel::addOneTapColoringLayer, label = { Text("채색 레이어") })
                         }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 520.dp)) {
                             items(canvasState.layers.reversed(), key = { it.id }) { layer ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { viewModel.drawingController.selectLayer(layer.id) },
-                                ) {
-                                    Column(modifier = Modifier.padding(8.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "${layer.props.name} (${layer.type.name})",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = if (canvasState.activeLayerId == layer.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }) {
-                                                Icon(
-                                                    if (layer.props.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                                    contentDescription = "레이어 표시 토글",
-                                                )
-                                            }
-                                        }
-                                        if (ui.studioMode == StudioMode.ADVANCED) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                AssistChip(
-                                                    onClick = { viewModel.cycleLayerBlendMode(layer.id) },
-                                                    label = { Text(layer.props.blendMode.name) },
-                                                )
-                                                FilterChip(
-                                                    selected = layer.props.alphaLock,
-                                                    onClick = { viewModel.toggleLayerAlphaLock(layer.id) },
-                                                    label = { Text("알파잠금") },
-                                                )
-                                                FilterChip(
-                                                    selected = layer.props.clippingMask,
-                                                    onClick = { viewModel.toggleLayerClipping(layer.id) },
-                                                    label = { Text("클리핑") },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                LayerRow(
+                                    layer = layer,
+                                    isActive = canvasState.activeLayerId == layer.id,
+                                    isTop = canvasState.layers.lastOrNull()?.id == layer.id,
+                                    isBottom = canvasState.layers.firstOrNull()?.id == layer.id,
+                                    advanced = ui.studioMode == StudioMode.ADVANCED,
+                                    viewModel = viewModel,
+                                )
                             }
                         }
                     }
@@ -931,10 +1014,18 @@ private fun GalleryWorkspaceContent(
 @Composable
 private fun WebtoonWorkspaceContent(
     ui: StudioUiState,
-    onAddPanel: (ScreentonePattern?) -> Unit,
-    onAddBubble: (String) -> Unit,
+    viewModel: StudioViewModel,
+    canvasWidth: Int,
+    canvasHeight: Int,
 ) {
     var bubbleText by remember { mutableStateOf("") }
+    var bubbleStyle by remember { mutableStateOf(com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.ELLIPSE) }
+    var bubblePanel by remember { mutableStateOf(0) }
+    var panelHeight by remember { mutableStateOf(480f) }
+    var gutter by remember { mutableStateOf(32f) }
+    var sliceHeight by remember { mutableStateOf(1280f) }
+    val doc = ui.webtoonDoc
+    val tall = canvasHeight >= canvasWidth * 2
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -942,40 +1033,83 @@ private fun WebtoonWorkspaceContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("웹툰 세로 스크롤 스튜디오 (UI20)", style = MaterialTheme.typography.titleMedium)
+            Text("웹툰 세로 스크롤 (UI20)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "캔버스: ${ui.webtoonDoc.widthPx}×${ui.webtoonDoc.heightPx}px · 분할 높이: ${ui.webtoonDoc.sliceHeightPx}px",
+                "현재 캔버스 ${canvasWidth}×${canvasHeight}px. 컷과 말풍선을 배치한 뒤 '캔버스에 넣기'를 누르면 맨 위 레이어로 들어가고, 그 아래 레이어에 그리면 됩니다.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onAddPanel(null) }) { Text("+ 컷 추가") }
-                OutlinedButton(onClick = { onAddPanel(ScreentonePattern.DOT_GRID) }) { Text("+ 망점 톤 컷") }
+            if (!tall) {
+                Text(
+                    "세로로 긴 캔버스가 아닙니다. 작품함 → 새 작품 → '웹툰 세로컷 (800×6400)'으로 만들면 편합니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
         item {
+            Text("컷 나누기", style = MaterialTheme.typography.titleSmall)
+            Text("새 컷 높이 ${panelHeight.roundToInt()} px · 컷 사이 간격 ${gutter.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+            Slider(value = panelHeight, onValueChange = { panelHeight = it }, valueRange = 160f..1600f)
+            Slider(value = gutter, onValueChange = { gutter = it }, valueRange = 0f..400f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.addWebtoonPanel(null, panelHeight, gutter) }) { Text("+ 컷") }
+                OutlinedButton(onClick = { viewModel.addWebtoonPanel(ScreentonePattern.DOT_GRID, panelHeight, gutter) }) { Text("+ 망점 톤 컷") }
+            }
+        }
+        itemsIndexed(doc.panels, key = { _, p -> p.id }) { idx, panel ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "컷 ${idx + 1}: y ${panel.bounds.top.toInt()}~${panel.bounds.bottom.toInt()}" + (panel.screentone?.let { " · 톤" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { viewModel.deleteWebtoonPanel(panel.id) }) { Text("삭제") }
+            }
+        }
+        item {
+            Text("말풍선", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
                 value = bubbleText,
                 onValueChange = { bubbleText = it },
-                label = { Text("한국어 말풍선 대사") },
+                label = { Text("대사") },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(6.dp))
-            Button(onClick = { onAddBubble(bubbleText); bubbleText = "" }) {
-                Text("말풍선 추가")
-            }
-        }
-        item { Text("배치된 컷 (${ui.webtoonDoc.panels.size}) · 말풍선 (${ui.webtoonDoc.bubbles.size})", style = MaterialTheme.typography.titleSmall) }
-        itemsIndexed(ui.webtoonDoc.panels) { idx, panel ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("컷 #${idx + 1}", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "영역: (${panel.bounds.left.toInt()}, ${panel.bounds.top.toInt()}) ~ (${panel.bounds.right.toInt()}, ${panel.bounds.bottom.toInt()}) · 스크린톤: ${panel.screentone?.name ?: "없음"}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val styles = listOf(
+                    com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.ELLIPSE to "말",
+                    com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.SHOUT_SPIKY to "외침",
+                    com.pashkite.artium.core.drawing.media.SpeechBubbleStyle.THOUGHT_CLOUD to "생각",
+                )
+                items(styles, key = { it.first.name }) { (st, label) ->
+                    FilterChip(selected = bubbleStyle == st, onClick = { bubbleStyle = st }, label = { Text(label) })
                 }
             }
+            if (doc.panels.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(doc.panels.size) { i ->
+                        FilterChip(selected = bubblePanel == i, onClick = { bubblePanel = i }, label = { Text("컷 ${i + 1}") })
+                    }
+                }
+            }
+            Button(onClick = {
+                viewModel.addSpeechBubble(bubbleText, bubbleStyle, bubblePanel.coerceIn(0, (doc.panels.size - 1).coerceAtLeast(0)))
+                bubbleText = ""
+            }) { Text("말풍선 추가") }
+        }
+        itemsIndexed(doc.bubbles, key = { _, b -> b.id }) { _, b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("\"${b.textKo.take(20)}\" · y ${b.bounds.top.toInt()}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { viewModel.deleteSpeechBubble(b.id) }) { Text("삭제") }
+            }
+        }
+        item {
+            Button(onClick = viewModel::applyWebtoonToCanvas, modifier = Modifier.fillMaxWidth()) { Text("컷·말풍선을 캔버스에 넣기") }
+        }
+        item {
+            Text("내보내기", style = MaterialTheme.typography.titleSmall)
+            Text("${sliceHeight.roundToInt()} px 단위로 잘라 갤러리에 저장 (약 ${(canvasHeight / sliceHeight).let { kotlin.math.ceil(it).toInt() }}장)", style = MaterialTheme.typography.labelSmall)
+            Slider(value = sliceHeight, onValueChange = { sliceHeight = it }, valueRange = 400f..4000f)
+            OutlinedButton(onClick = { viewModel.exportWebtoonSlices(sliceHeight.roundToInt()) }) { Text("잘라서 갤러리에 저장") }
         }
     }
 }
@@ -988,55 +1122,95 @@ private fun AnimationWorkspaceContent(
     fps: Int,
     onionSkin: Boolean,
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+    val animState by viewModel.animationController.state.collectAsState()
+    var playing by remember { mutableStateOf(false) }
+    var playIndex by remember { mutableStateOf(0) }
+    LaunchedEffect(playing, fps, frameCount) {
+        while (playing && frameCount > 0) {
+            kotlinx.coroutines.delay(1000L / fps.coerceAtLeast(1))
+            playIndex = (playIndex + 1) % frameCount
+        }
+    }
+    val shownIndex = if (playing) playIndex.coerceIn(0, frameCount - 1) else currentIndex
+    val preview = remember(animState, shownIndex, playing) {
+        if (playing) animState.frames.getOrNull(shownIndex)?.bitmap else viewModel.animationController.renderCurrentWithOnionSkin()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("프레임 애니메이션 타임라인 (타임랩스와 완전 분리)", style = MaterialTheme.typography.titleMedium)
-        Text("현재 프레임: ${currentIndex + 1} / $frameCount · 속도: ${fps}fps", style = MaterialTheme.typography.bodyMedium)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { viewModel.animationController.addFrame() }) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("프레임 추가")
+        item {
+            Text("프레임 애니메이션 (타임랩스와 별개)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "드로잉 탭에서 그린 뒤 '캔버스 → 이 프레임'으로 담고, 다음 프레임을 만든 뒤 '이 프레임 → 캔버스 참고'로 이전 그림을 깔고 따라 그리세요.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        item {
+            preview?.let { bmp ->
+                Box(Modifier.fillMaxWidth().background(Color.White)) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "프레임 미리보기",
+                        modifier = Modifier.fillMaxWidth().height(320.dp),
+                    )
+                }
             }
-            OutlinedButton(onClick = { viewModel.animationController.duplicateCurrentFrame() }) {
-                Text("복제")
-            }
-            OutlinedButton(onClick = { viewModel.animationController.deleteFrame(currentIndex) }) {
-                Text("삭제")
+            Text(
+                if (playing) "재생 중: ${shownIndex + 1} / $frameCount · ${fps}fps" else "프레임 ${currentIndex + 1} / $frameCount · ${fps}fps",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { playIndex = currentIndex; playing = !playing }) { Text(if (playing) "정지" else "재생") }
+                OutlinedButton(onClick = { viewModel.exportAnimation(asGif = true) }) { Text("GIF 저장") }
+                OutlinedButton(onClick = { viewModel.exportAnimation(asGif = false) }) { Text("MP4 저장") }
             }
         }
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("어니언 스킨 (이전/다음 프레임 투영)")
-            Switch(checked = onionSkin, onCheckedChange = viewModel.animationController::setOnionSkin)
+        item {
+            Text("캔버스와 주고받기", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = viewModel::captureCanvasToFrame) { Text("캔버스 → 이 프레임") }
+                OutlinedButton(onClick = { viewModel.frameToCanvas(asReference = true) }) { Text("이 프레임 → 캔버스 참고") }
+            }
+            OutlinedButton(onClick = { viewModel.frameToCanvas(asReference = false) }) { Text("이 프레임 → 캔버스 레이어(편집용)") }
         }
-
-        Text("재생 FPS (1~24): $fps")
-        Slider(
-            value = fps.toFloat(),
-            onValueChange = { viewModel.animationController.setFps(it.toInt()) },
-            valueRange = 1f..24f,
-        )
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(frameCount) { idx ->
-                FilterChip(
-                    selected = idx == currentIndex,
-                    onClick = { viewModel.animationController.selectFrame(idx) },
-                    label = { Text("F${idx + 1}") },
-                )
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { viewModel.animationController.addFrame() }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("프레임 추가")
+                }
+                OutlinedButton(onClick = { viewModel.animationController.duplicateCurrentFrame() }) { Text("복제") }
+                OutlinedButton(onClick = { viewModel.animationController.deleteFrame(currentIndex) }) { Text("삭제") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("어니언 스킨 (앞뒤 프레임 비침)")
+                Switch(checked = onionSkin, onCheckedChange = viewModel.animationController::setOnionSkin)
+            }
+            Text("재생 속도: ${fps}fps")
+            Slider(
+                value = fps.toFloat(),
+                onValueChange = { viewModel.animationController.setFps(it.toInt()) },
+                valueRange = 1f..24f,
+            )
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(frameCount) { idx ->
+                    FilterChip(
+                        selected = idx == currentIndex,
+                        onClick = { playing = false; viewModel.animationController.selectFrame(idx) },
+                        label = { Text("F${idx + 1}") },
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * New artwork: pick a preset size or type a custom width × height in pixels.
- * Custom sizes are validated by [CanvasSizeValidator] before the project is created.
- */
 @Composable
 private fun NewCanvasSection(
     title: String,
@@ -1129,5 +1303,557 @@ private fun NewCanvasSection(
             },
             modifier = Modifier.testTag("create_canvas_button"),
         ) { Text("이 크기로 새 작품 만들기") }
+    }
+}
+
+/**
+ * Zoom / rotate / mirror controls over the canvas. Two-finger pinch and twist do the same; this bar
+ * shows the current state and offers exact resets.
+ */
+@Composable
+private fun CanvasNavigationBar(view: CanvasViewState, modifier: Modifier = Modifier) {
+    val vp = view.viewport
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        tonalElevation = 3.dp,
+        shadowElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+            IconButton(onClick = { view.zoomBy(1f / 1.25f) }) { Icon(Icons.Filled.ZoomOut, contentDescription = "축소") }
+            TextButton(onClick = view::zoomToActualPixels) {
+                Text("${(vp.scale * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            }
+            IconButton(onClick = { view.zoomBy(1.25f) }) { Icon(Icons.Filled.ZoomIn, contentDescription = "확대") }
+            IconButton(onClick = view::fitToScreen) { Icon(Icons.Filled.FitScreen, contentDescription = "화면에 맞추기") }
+            IconButton(onClick = { view.rotateBy(-15f) }) { Icon(Icons.Filled.RotateLeft, contentDescription = "왼쪽으로 15도 회전") }
+            TextButton(onClick = view::resetRotation) {
+                Text("${vp.rotationDegrees.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
+            }
+            IconButton(onClick = { view.rotateBy(15f) }) { Icon(Icons.Filled.RotateRight, contentDescription = "오른쪽으로 15도 회전") }
+            IconButton(onClick = view::toggleMirror) {
+                Icon(
+                    Icons.Filled.Flip,
+                    contentDescription = if (vp.mirrored) "좌우 반전 보기 끄기" else "좌우 반전 보기",
+                    tint = if (vp.mirrored) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** One row of the layer panel; the selected layer shows its opacity and actions. */
+@Composable
+private fun LayerRow(
+    layer: com.pashkite.artium.core.drawing.layer.DrawingLayer,
+    isActive: Boolean,
+    isTop: Boolean,
+    isBottom: Boolean,
+    advanced: Boolean,
+    viewModel: StudioViewModel,
+) {
+    var renaming by remember(layer.id) { mutableStateOf(false) }
+    var confirmDelete by remember(layer.id) { mutableStateOf(false) }
+    // Opacity follows the finger locally and is committed once on release (one undo step).
+    var opacityDraft by remember(layer.id, layer.props.opacity) { mutableStateOf(layer.props.opacity) }
+    val typeKo = when (layer.type) {
+        LayerType.RASTER -> "래스터"
+        LayerType.VECTOR -> "벡터"
+        LayerType.REFERENCE -> "참고"
+        LayerType.TEXT -> "텍스트"
+        LayerType.GROUP -> "그룹"
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { viewModel.drawingController.selectLayer(layer.id) },
+        colors = if (isActive) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors(),
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(layer.props.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    Text(
+                        "$typeKo · ${(layer.props.opacity * 100).roundToInt()}% · ${blendLabelKo(layer.props.blendMode)}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }) {
+                    Icon(
+                        if (layer.props.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        contentDescription = if (layer.props.visible) "레이어 숨기기" else "레이어 보이기",
+                    )
+                }
+            }
+            if (isActive) {
+                Text("불투명도 ${(opacityDraft * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = opacityDraft,
+                    onValueChange = { opacityDraft = it },
+                    onValueChangeFinished = { viewModel.setLayerOpacity(layer.id, opacityDraft) },
+                    valueRange = 0f..1f,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { viewModel.moveLayer(layer.id, +1) }, enabled = !isTop) {
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = "레이어 위로")
+                    }
+                    IconButton(onClick = { viewModel.moveLayer(layer.id, -1) }, enabled = !isBottom) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = "레이어 아래로")
+                    }
+                    IconButton(onClick = { viewModel.duplicateLayer(layer.id) }) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "레이어 복제")
+                    }
+                    IconButton(onClick = { viewModel.mergeLayerDown(layer.id) }, enabled = !isBottom) {
+                        Icon(Icons.Filled.MergeType, contentDescription = "아래 레이어와 병합")
+                    }
+                    IconButton(onClick = { renaming = true }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "레이어 이름 변경")
+                    }
+                    IconButton(onClick = { viewModel.clearLayer(layer.id) }) {
+                        Icon(Icons.Filled.LayersClear, contentDescription = "레이어 비우기")
+                    }
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "레이어 삭제")
+                    }
+                }
+                if (advanced) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(BlendModeType.entries, key = { it.name }) { mode ->
+                            FilterChip(
+                                selected = layer.props.blendMode == mode,
+                                onClick = { viewModel.setLayerBlendMode(layer.id, mode) },
+                                label = { Text(blendLabelKo(mode)) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            selected = layer.props.alphaLock,
+                            onClick = { viewModel.toggleLayerAlphaLock(layer.id) },
+                            label = { Text("알파잠금") },
+                        )
+                        FilterChip(
+                            selected = layer.props.clippingMask,
+                            onClick = { viewModel.toggleLayerClipping(layer.id) },
+                            label = { Text("클리핑") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (renaming) {
+        var name by remember(layer.id) { mutableStateOf(layer.props.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("레이어 이름 변경") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.renameLayer(layer.id, name)
+                    renaming = false
+                }) { Text("변경") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("취소") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("레이어 삭제") },
+            text = { Text("'${layer.props.name}' 레이어를 삭제할까요? 실행 취소로 되돌릴 수 있습니다.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteLayer(layer.id)
+                    confirmDelete = false
+                }) { Text("삭제") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
+        )
+    }
+}
+
+private fun blendLabelKo(mode: BlendModeType): String = when (mode) {
+    BlendModeType.NORMAL -> "표준"
+    BlendModeType.MULTIPLY -> "곱하기"
+    BlendModeType.SCREEN -> "스크린"
+    BlendModeType.OVERLAY -> "오버레이"
+    BlendModeType.ADD -> "더하기"
+}
+
+/** Advanced settings of the selected brush, recorded into each stroke so strokes re-render the same. */
+@Composable
+private fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.BrushPreset, viewModel: StudioViewModel) {
+    var expanded by remember { mutableStateOf(false) }
+    var saveName by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "브러시 세부 설정 접기" else "브러시 세부 설정 (${brush.nameKo})")
+        }
+        if (expanded) {
+            Text("간격: ${(brush.spacingRatio * 100).roundToInt()}% (작을수록 매끈)", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.spacingRatio,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(spacingRatio = v) } },
+                valueRange = 0.08f..0.5f,
+            )
+            Text("필압 → 굵기: ${(brush.pressureSizeInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.pressureSizeInfluence,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureSizeInfluence = v) } },
+                valueRange = 0f..1f,
+            )
+            Text("필압 → 농도: ${(brush.pressureOpacityInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.pressureOpacityInfluence,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureOpacityInfluence = v) } },
+                valueRange = 0f..1f,
+            )
+            val curveKo = when {
+                brush.pressureGamma < 0.85f -> "부드럽게 (약한 힘에도 진하게)"
+                brush.pressureGamma > 1.15f -> "단단하게 (세게 눌러야 진하게)"
+                else -> "보통"
+            }
+            Text("필압 곡선: $curveKo", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.pressureGamma,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureGamma = v) } },
+                valueRange = 0.4f..2.5f,
+            )
+            if (brush.tiltSupported) {
+                Text("기울기 → 굵기: ${(brush.tiltWidthInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = brush.tiltWidthInfluence,
+                    onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(tiltWidthInfluence = v) } },
+                    valueRange = 0f..1f,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = saveName,
+                    onValueChange = { saveName = it.take(30) },
+                    singleLine = true,
+                    label = { Text("새 브러시 이름") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = {
+                    viewModel.saveSelectedBrushAsCustom(saveName)
+                    saveName = ""
+                }) { Text("내 브러시로 저장") }
+                TextButton(onClick = viewModel::resetSelectedBrush) { Text("원래대로") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolButton(ui: StudioUiState, viewModel: StudioViewModel, tool: StudioTool, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+    IconButton(onClick = { viewModel.selectTool(tool) }) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (ui.activeTool == tool) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Gradient / shape options shown while those tools are active. */
+@Composable
+private fun ToolOptionsBar(ui: StudioUiState, viewModel: StudioViewModel, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), tonalElevation = 4.dp) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ui.activeTool == StudioTool.GRADIENT) {
+                FilterChip(selected = !ui.gradientRadial, onClick = { viewModel.setGradientOptions(false, ui.gradientToTransparent) }, label = { Text("선형") })
+                FilterChip(selected = ui.gradientRadial, onClick = { viewModel.setGradientOptions(true, ui.gradientToTransparent) }, label = { Text("원형") })
+                FilterChip(selected = ui.gradientToTransparent, onClick = { viewModel.setGradientOptions(ui.gradientRadial, true) }, label = { Text("→ 투명") })
+                FilterChip(selected = !ui.gradientToTransparent, onClick = { viewModel.setGradientOptions(ui.gradientRadial, false) }, label = { Text("→ 최근 색") })
+                Text("끌어서 방향 지정", style = MaterialTheme.typography.labelSmall)
+            } else if (ui.activeTool == StudioTool.RULER) {
+                val kinds = listOf(
+                    com.pashkite.artium.core.drawing.assist.RulerKind.STRAIGHT to "직선 자",
+                    com.pashkite.artium.core.drawing.assist.RulerKind.PARALLEL to "평행선 자",
+                    com.pashkite.artium.core.drawing.assist.RulerKind.ELLIPSE to "타원 자",
+                )
+                kinds.forEach { (k, label) ->
+                    FilterChip(selected = ui.rulerKind == k, onClick = { viewModel.setRulerKind(k) }, label = { Text(label) })
+                }
+                TextButton(onClick = viewModel::clearRuler) { Text("자 끄기") }
+                Text("끌어서 자 놓기", style = MaterialTheme.typography.labelSmall)
+            } else {
+                ShapeKind.entries.forEach { k ->
+                    FilterChip(selected = ui.shapeKind == k, onClick = { viewModel.setShapeOptions(k, ui.shapeFilled) }, label = { Text(k.labelKo) })
+                }
+                FilterChip(selected = ui.shapeFilled, onClick = { viewModel.setShapeOptions(ui.shapeKind, !ui.shapeFilled) }, label = { Text("채우기") })
+            }
+        }
+    }
+}
+
+/** Scale / rotate / flip controls while moving; one-finger drag on the canvas moves. */
+@Composable
+private fun TransformBar(t: TransformSession, viewModel: StudioViewModel, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier.width(420.dp), shape = RoundedCornerShape(14.dp), tonalElevation = 6.dp) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (t.selection.size >= 3) "선택 영역 이동·변형 — 캔버스를 끌어 이동" else "레이어 전체 이동·변형 — 캔버스를 끌어 이동",
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Text("크기 ${(t.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(value = t.scale, onValueChange = { v -> viewModel.updateTransform { it.copy(scale = v) } }, valueRange = 0.1f..4f)
+            Text("회전 ${t.rotationDeg.roundToInt()}°", style = MaterialTheme.typography.labelSmall)
+            Slider(value = t.rotationDeg, onValueChange = { v -> viewModel.updateTransform { it.copy(rotationDeg = v) } }, valueRange = -180f..180f)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = t.flipH, onClick = { viewModel.updateTransform { it.copy(flipH = !it.flipH) } }, label = { Text("좌우 뒤집기") })
+                FilterChip(selected = t.flipV, onClick = { viewModel.updateTransform { it.copy(flipV = !it.flipV) } }, label = { Text("상하 뒤집기") })
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = viewModel::cancelTransform) { Text("취소") }
+                Button(onClick = viewModel::applyTransform) { Text("적용") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextEntryDialog(viewModel: StudioViewModel) {
+    var text by remember { mutableStateOf("") }
+    var size by remember { mutableStateOf(48f) }
+    var bold by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = viewModel::cancelText,
+        title = { Text("텍스트 추가") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(value = text, onValueChange = { text = it.take(500) }, label = { Text("내용") }, minLines = 2)
+                Text("글자 크기 ${size.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                Slider(value = size, onValueChange = { size = it }, valueRange = 12f..240f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("굵게")
+                    Switch(checked = bold, onCheckedChange = { bold = it })
+                }
+                Text("새 텍스트 레이어로 추가되며, 현재 브러시 색을 씁니다.", style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { viewModel.commitText(text, size, bold) }) { Text("추가") } },
+        dismissButton = { TextButton(onClick = viewModel::cancelText) { Text("취소") } },
+    )
+}
+
+/** Selection actions, filters, picture import, guides and layered PSD export. */
+@Composable
+private fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: com.pashkite.artium.core.drawing.assist.GuideSettings, modifier: Modifier = Modifier) {
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.importImage(uri, asReference = false)
+    }
+    val pickReference = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.importImage(uri, asReference = true)
+    }
+    val exportPsd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/vnd.adobe.photoshop")) { uri ->
+        if (uri != null) viewModel.exportLayeredPsd(uri)
+    }
+    var filter by remember { mutableStateOf(LayerFilterType.GAUSSIAN_BLUR) }
+    var amount by remember { mutableStateOf(4f) }
+    val hasSelection = ui.selection.size >= 3
+
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp) {
+        Column(
+            Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("선택 영역", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (hasSelection) "선택 영역이 있습니다. 필터·그라데이션·이동은 선택 영역에만 적용됩니다." else "올가미 도구로 캔버스를 둘러 그리면 선택됩니다.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = viewModel::selectAll) { Text("전체") }
+                OutlinedButton(onClick = viewModel::clearSelection, enabled = hasSelection) { Text("해제") }
+                OutlinedButton(onClick = viewModel::fillSelection, enabled = hasSelection) { Text("채우기") }
+            }
+            OutlinedButton(onClick = { viewModel.applyFilter(LayerFilterType.CLEAR, 0f) }, enabled = hasSelection) { Text("선택 영역 지우기") }
+
+            Text("필터 (현재 레이어)", style = MaterialTheme.typography.titleMedium)
+            val filters = listOf(
+                LayerFilterType.GAUSSIAN_BLUR to "흐림",
+                LayerFilterType.SHARPEN to "선명하게",
+                LayerFilterType.NOISE to "노이즈",
+                LayerFilterType.MOSAIC to "모자이크",
+                LayerFilterType.GRAYSCALE to "흑백",
+                LayerFilterType.INVERT to "색 반전",
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(filters, key = { it.first.name }) { (f, label) ->
+                    FilterChip(selected = filter == f, onClick = {
+                        filter = f
+                        amount = when (f) {
+                            LayerFilterType.GAUSSIAN_BLUR -> 4f
+                            LayerFilterType.SHARPEN -> 1f
+                            LayerFilterType.NOISE -> 0.3f
+                            LayerFilterType.MOSAIC -> 16f
+                            else -> 0f
+                        }
+                    }, label = { Text(label) })
+                }
+            }
+            when (filter) {
+                LayerFilterType.GAUSSIAN_BLUR -> {
+                    Text("반경 ${"%.1f".format(amount)} px", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = amount, onValueChange = { amount = it }, valueRange = 0.5f..40f)
+                }
+                LayerFilterType.SHARPEN -> {
+                    Text("강도 ${"%.1f".format(amount)}", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = amount, onValueChange = { amount = it }, valueRange = 0.2f..3f)
+                }
+                LayerFilterType.NOISE -> {
+                    Text("양 ${(amount * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = amount, onValueChange = { amount = it }, valueRange = 0.02f..1f)
+                }
+                LayerFilterType.MOSAIC -> {
+                    Text("칸 크기 ${amount.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = amount, onValueChange = { amount = it }, valueRange = 2f..128f)
+                }
+                else -> Unit
+            }
+            Button(onClick = { viewModel.applyFilter(filter, amount) }) { Text(if (hasSelection) "선택 영역에 적용" else "레이어에 적용") }
+
+            Text("이미지 불러오기", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("새 레이어로") }
+                OutlinedButton(onClick = { pickReference.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("참고 레이어로") }
+            }
+            Text("참고 레이어는 내보내기·타임랩스에 들어가지 않습니다.", style = MaterialTheme.typography.labelSmall)
+            val pickWindow = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri != null) viewModel.openReferenceWindow(uri)
+            }
+            Text("참고 창 (캔버스 위에 띄우는 그림)", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { pickWindow.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("사진 띄우기") }
+                OutlinedButton(onClick = { viewModel.useMannequinPose(asLayer = false) }) { Text("3D 자세 띄우기") }
+            }
+            OutlinedButton(onClick = { viewModel.useMannequinPose(asLayer = true) }) { Text("3D 자세를 참고 레이어로 깔기") }
+
+            Text("가이드", style = MaterialTheme.typography.titleMedium)
+            Text("격자", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(com.pashkite.artium.core.drawing.assist.GridMode.entries, key = { it.name }) { g ->
+                    FilterChip(selected = guides.gridMode == g, onClick = { viewModel.updateGuides { it.copy(gridMode = g) } }, label = { Text(gridLabelKo(g)) })
+                }
+            }
+            if (guides.gridMode == com.pashkite.artium.core.drawing.assist.GridMode.SQUARE || guides.gridMode == com.pashkite.artium.core.drawing.assist.GridMode.ISOMETRIC) {
+                Text("간격 ${guides.gridSpacingPx.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                Slider(value = guides.gridSpacingPx, onValueChange = { v -> viewModel.updateGuides { it.copy(gridSpacingPx = v) } }, valueRange = 16f..256f)
+            }
+            Text("대칭", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(com.pashkite.artium.core.drawing.assist.SymmetryMode.entries, key = { it.name }) { m ->
+                    FilterChip(selected = guides.symmetryMode == m, onClick = { viewModel.setSymmetry(m) }, label = { Text(symmetryLabelKo(m)) })
+                }
+            }
+            Text("원근 (선이 소실점 방향으로 맞춰짐)", style = MaterialTheme.typography.labelLarge)
+            val vpCount = if (guides.perspective.enabled) guides.perspective.vanishingPoints.size else 0
+            var horizon by remember { mutableStateOf(0.45f) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(selected = vpCount == 0, onClick = { viewModel.setPerspective(0, horizon) }, label = { Text("끔") })
+                FilterChip(selected = vpCount == 1, onClick = { viewModel.setPerspective(1, horizon) }, label = { Text("1점") })
+                FilterChip(selected = vpCount == 2, onClick = { viewModel.setPerspective(2, horizon) }, label = { Text("2점") })
+            }
+            if (vpCount > 0) {
+                Text("지평선 높이 ${(horizon * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Slider(value = horizon, onValueChange = { horizon = it }, onValueChangeFinished = { viewModel.setPerspective(vpCount, horizon) }, valueRange = 0.05f..0.95f)
+            }
+
+            Text("레이어 유지 내보내기", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { exportPsd.launch("artium_layers.psd") }) { Text("PSD로 내보내기 (레이어 유지)") }
+            val importPsd = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) viewModel.importLayeredPsd(uri)
+            }
+            OutlinedButton(onClick = { importPsd.launch(arrayOf("image/vnd.adobe.photoshop", "application/x-photoshop", "application/octet-stream")) }) {
+                Text("PSD 불러오기 (레이어 유지)")
+            }
+            Text("레이어 이름·불투명도·블렌드·표시·클리핑을 유지합니다. 벡터·텍스트는 픽셀로 저장됩니다.", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private fun gridLabelKo(g: com.pashkite.artium.core.drawing.assist.GridMode) = when (g) {
+    com.pashkite.artium.core.drawing.assist.GridMode.NONE -> "끔"
+    com.pashkite.artium.core.drawing.assist.GridMode.SQUARE -> "사각"
+    com.pashkite.artium.core.drawing.assist.GridMode.ISOMETRIC -> "등각"
+    com.pashkite.artium.core.drawing.assist.GridMode.RULE_OF_THIRDS -> "3분할"
+}
+
+private fun symmetryLabelKo(m: com.pashkite.artium.core.drawing.assist.SymmetryMode) = when (m) {
+    com.pashkite.artium.core.drawing.assist.SymmetryMode.NONE -> "끔"
+    com.pashkite.artium.core.drawing.assist.SymmetryMode.VERTICAL -> "좌우"
+    com.pashkite.artium.core.drawing.assist.SymmetryMode.HORIZONTAL -> "상하"
+    com.pashkite.artium.core.drawing.assist.SymmetryMode.QUADRANT -> "4분할"
+    com.pashkite.artium.core.drawing.assist.SymmetryMode.RADIAL_6 -> "방사 6"
+    com.pashkite.artium.core.drawing.assist.SymmetryMode.RADIAL_8 -> "방사 8"
+}
+
+/**
+ * Floating reference picture over the canvas: drag the title bar to move, buttons to resize or
+ * flip it. It is only a view; nothing is added to the artwork.
+ */
+@Composable
+private fun ReferenceWindow(
+    image: android.graphics.Bitmap,
+    geometry: Triple<Float, Float, Float>,
+    onGeometryChanged: (Float, Float, Float) -> Unit,
+    onClose: () -> Unit,
+) {
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(geometry.first, geometry.second)) }
+    var widthDp by remember { mutableStateOf(geometry.third) }
+    var flipped by remember { mutableStateOf(false) }
+    val aspect = image.height.toFloat() / image.width.coerceAtLeast(1)
+    Surface(
+        modifier = Modifier
+            .offset { androidx.compose.ui.unit.IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
+            .width(widthDp.dp),
+        shape = RoundedCornerShape(10.dp),
+        tonalElevation = 8.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectDragGestures(onDragEnd = { onGeometryChanged(offset.x, offset.y, widthDp) }) { change, drag ->
+                            change.consume()
+                            offset += drag
+                        }
+                    }
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("참고", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                TextButton(onClick = {
+                    widthDp = (widthDp - 60f).coerceAtLeast(140f)
+                    onGeometryChanged(offset.x, offset.y, widthDp)
+                }) { Text("−") }
+                TextButton(onClick = {
+                    widthDp = (widthDp + 60f).coerceAtMost(720f)
+                    onGeometryChanged(offset.x, offset.y, widthDp)
+                }) { Text("+") }
+                TextButton(onClick = { flipped = !flipped }) { Text("반전") }
+                TextButton(onClick = onClose) { Text("닫기") }
+            }
+            androidx.compose.foundation.Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = "참고 그림",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height((widthDp * aspect).dp)
+                    .graphicsLayer { scaleX = if (flipped) -1f else 1f },
+            )
+        }
     }
 }

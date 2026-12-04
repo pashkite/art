@@ -17,8 +17,31 @@ enum class FillReferenceMode {
     VISIBLE_LAYERS,
 }
 
+@Serializable
+enum class LayerFilterType {
+    GAUSSIAN_BLUR,
+    SHARPEN,
+    NOISE,
+    MOSAIC,
+    GRAYSCALE,
+    INVERT,
+
+    /** Makes pixels transparent (with a selection: erase the selected area). */
+    CLEAR,
+}
+
+/** Text of a text layer (the drawing module renders it). */
+@Serializable
+data class TextSpec(
+    val text: String,
+    val position: Vec2,
+    val fontSizePx: Float,
+    val colorArgb: Long,
+    val bold: Boolean = false,
+)
+
 /**
- * Unified 16-command Document Command Journal shared across Undo/Redo, Auto-Save,
+ * Unified Document Command Journal shared across Undo/Redo, Auto-Save,
  * Crash Recovery, and Edit-Log Timelapse (STUDIO_SPEC T02).
  */
 @Serializable
@@ -40,6 +63,10 @@ sealed interface DocumentCommand {
         override val layerId: String,
         override val isPrivateOrReference: Boolean = false,
         val stroke: StrokeRecord,
+        /** Mirrored copies from a symmetry guide; drawn by the same command so one undo removes all. */
+        val extraStrokes: List<StrokeRecord> = emptyList(),
+        /** Lasso selection the stroke is confined to on raster layers (empty = no limit). */
+        val clipPolygon: List<Vec2> = emptyList(),
     ) : DocumentCommand
 
     @Serializable
@@ -220,6 +247,100 @@ sealed interface DocumentCommand {
         val levelsMid: Float = 0.5f,
         val levelsWhite: Float = 1f,
         val useSelectionMask: Boolean = false,
+    ) : DocumentCommand
+
+    /** Copies a layer (pixels, vector strokes, text, props) to a new layer at [insertIndex]. */
+    @Serializable
+    @SerialName("duplicate_layer")
+    data class DuplicateLayer(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val newLayerId: String,
+        val newName: String,
+        val insertIndex: Int,
+    ) : DocumentCommand
+
+    /** Erases everything on a layer (pixels and vector strokes); the layer itself stays. */
+    @Serializable
+    @SerialName("clear_layer")
+    data class ClearLayer(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+    ) : DocumentCommand
+
+    /**
+     * Adds a new raster layer [layerId] holding an imported picture, drawn with [matrix]
+     * (picture pixels -> document). The PNG travels with the command so replay and timelapse work.
+     */
+    @Serializable
+    @SerialName("place_image")
+    data class PlaceImage(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val name: String,
+        val pngBase64: String,
+        val matrix: Matrix2D,
+        val insertIndex: Int,
+        val asReferenceLayer: Boolean = false,
+    ) : DocumentCommand
+
+    /** Image filter on one layer, optionally limited to a lasso selection. */
+    @Serializable
+    @SerialName("apply_filter")
+    data class ApplyFilter(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val filter: LayerFilterType,
+        /** Strength: blur radius / sharpen amount / noise amount (0..1) / mosaic cell size; unused otherwise. */
+        val amount: Float,
+        val selectionPolygon: List<Vec2> = emptyList(),
+    ) : DocumentCommand
+
+    /** Linear or radial two-colour gradient painted over a layer (respecting alpha lock), optionally in a selection. */
+    @Serializable
+    @SerialName("fill_gradient")
+    data class FillGradient(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val start: Vec2,
+        val end: Vec2,
+        val startColorArgb: Long,
+        val endColorArgb: Long,
+        val radial: Boolean = false,
+        val selectionPolygon: List<Vec2> = emptyList(),
+    ) : DocumentCommand
+
+    /** Sets the text of a text layer. */
+    @Serializable
+    @SerialName("set_text")
+    data class SetText(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val text: TextSpec,
     ) : DocumentCommand
 
     @Serializable

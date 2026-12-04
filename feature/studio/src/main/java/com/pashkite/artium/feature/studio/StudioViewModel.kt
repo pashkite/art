@@ -1,5 +1,12 @@
 package com.pashkite.artium.feature.studio
 
+import android.graphics.Bitmap
+import com.pashkite.artium.core.drawing.media.WebtoonEngine
+import com.pashkite.artium.core.drawing.media.SpeechBubbleStyle
+import com.pashkite.artium.core.model.FillReferenceMode
+import com.pashkite.artium.core.model.LayerFilterType
+import com.pashkite.artium.core.drawing.tools.LayerFilters
+import com.pashkite.artium.core.drawing.assist.GuideSettings
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -22,6 +29,7 @@ import com.pashkite.artium.core.drawing.media.WebtoonPanel
 import com.pashkite.artium.core.drawing.timelapse.Mp4VideoValidator
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
+import com.pashkite.artium.core.drawing.timelapse.TimelapsePlayer
 import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
 import com.pashkite.artium.core.drawing.timelapse.VideoFrameSink
 import com.pashkite.artium.core.model.ArtiumId
@@ -95,12 +103,34 @@ data class StudioUiState(
     val threeFingerRedoEnabled: Boolean = true,
     val activeTool: StudioTool = StudioTool.BRUSH,
     val brushes: List<BrushPreset> = DefaultBrushes.ALL,
+    /** Brushes the user saved from adjusted settings (stored in app files). */
+    val customBrushes: List<BrushPreset> = emptyList(),
     val palettes: List<ColorPalette> = DefaultBrushes.DEFAULT_PALETTES,
+    /** Colours picked recently, newest first (this session). */
+    val recentColors: List<Long> = emptyList(),
     val showLayerPanel: Boolean = false,
     val showBrushPanel: Boolean = false,
     val showColorPanel: Boolean = false,
     val showTimelapsePanel: Boolean = false,
     val showFilePanel: Boolean = false,
+    /** Selection, filters, picture import, guides and layer export. */
+    val showEditPanel: Boolean = false,
+    /** Lasso selection in document coordinates; empty = no selection (operations apply to the whole layer). */
+    val selection: List<Vec2> = emptyList(),
+    /** Move/scale/rotate session on the active layer (or its selection); null when not transforming. */
+    val transform: TransformSession? = null,
+    val gradientRadial: Boolean = false,
+    /** Gradient ends in transparent (true) or in the second most recent colour (false). */
+    val gradientToTransparent: Boolean = true,
+    val shapeKind: ShapeKind = ShapeKind.LINE,
+    val shapeFilled: Boolean = false,
+    val rulerKind: com.pashkite.artium.core.drawing.assist.RulerKind = com.pashkite.artium.core.drawing.assist.RulerKind.STRAIGHT,
+    /** Picture shown in the floating reference window (not part of the artwork); null = window closed. */
+    val referenceImage: android.graphics.Bitmap? = null,
+    /** Reference window position (x, y in px) and width (dp); remembered across restarts. */
+    val referenceWindowGeometry: Triple<Float, Float, Float> = Triple(40f, 120f, 260f),
+    /** Where a new text was tapped, while its text dialog is open. */
+    val textDraftAt: Vec2? = null,
     val saveStatus: SaveStatus = SaveStatus.IDLE,
     val lastSavedTimeMs: Long = 0L,
     val exportTransparentBg: Boolean = false,
@@ -112,12 +142,8 @@ data class StudioUiState(
     val lastExportedMp4: GalleryExportResult? = null,
     val showStylusDebugHud: Boolean = false,
     val stylusTelemetry: StylusDebugTelemetry = StylusDebugTelemetry(),
-    val webtoonDoc: WebtoonDocument = WebtoonDocument(
-        panels = listOf(
-            WebtoonPanel(bounds = RectFModel(24f, 24f, 776f, 520f)),
-            WebtoonPanel(bounds = RectFModel(24f, 560f, 776f, 1120f)),
-        ),
-    ),
+    /** Panel layout; starts empty and is sized to the open canvas when panels are added. */
+    val webtoonDoc: WebtoonDocument = WebtoonDocument(),
     val statusBannerKo: String? = null,
 )
 
@@ -172,6 +198,9 @@ class StudioViewModel(
     private var recordingSegmentStart: Int? = null
 
     init {
+        loadCustomBrushes()
+        loadRecentColors()
+        loadReferenceWindowGeometry()
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.value = _uiState.value.copy(
@@ -231,11 +260,26 @@ class StudioViewModel(
             showColorPanel = false,
             showTimelapsePanel = false,
             showFilePanel = false,
+            showEditPanel = false,
         )
     }
 
     fun selectTool(tool: StudioTool) {
         _uiState.value = _uiState.value.copy(activeTool = tool)
+        if (tool == StudioTool.MOVE && _uiState.value.transform == null) startTransform()
+        if (tool != StudioTool.MOVE && _uiState.value.transform != null) cancelTransform()
+    }
+
+    fun toggleEditPanel() {
+        val show = !_uiState.value.showEditPanel
+        _uiState.value = _uiState.value.copy(
+            showEditPanel = show,
+            showLayerPanel = false,
+            showBrushPanel = false,
+            showColorPanel = false,
+            showTimelapsePanel = false,
+            showFilePanel = false,
+        )
     }
 
     fun toggleLayerPanel() {
@@ -246,6 +290,7 @@ class StudioViewModel(
             showColorPanel = false,
             showTimelapsePanel = false,
             showFilePanel = false,
+            showEditPanel = false,
         )
     }
 
@@ -257,6 +302,7 @@ class StudioViewModel(
             showColorPanel = false,
             showTimelapsePanel = false,
             showFilePanel = false,
+            showEditPanel = false,
         )
     }
 
@@ -268,6 +314,7 @@ class StudioViewModel(
             showBrushPanel = false,
             showTimelapsePanel = false,
             showFilePanel = false,
+            showEditPanel = false,
         )
     }
 
@@ -279,6 +326,7 @@ class StudioViewModel(
             showBrushPanel = false,
             showColorPanel = false,
             showFilePanel = false,
+            showEditPanel = false,
         )
     }
 
@@ -286,6 +334,7 @@ class StudioViewModel(
         val show = !_uiState.value.showFilePanel
         _uiState.value = _uiState.value.copy(
             showFilePanel = show,
+            showEditPanel = false,
             showLayerPanel = false,
             showBrushPanel = false,
             showColorPanel = false,
@@ -362,6 +411,7 @@ class StudioViewModel(
                 val artiumFile = File(artworksDir, "${s.projectId}.artium")
                 val thumbFile = File(artworksDir, "${s.projectId}.thumb.png")
 
+                refreshDocumentExtras()
                 drawingController.saveAtomic(artiumFile, nowMs = now)
                 drawingController.exportThumbnail(thumbFile)
 
@@ -428,6 +478,7 @@ class StudioViewModel(
                         val artiumFile = File(artworksDir, "$newId.artium")
                         val thumbFile = File(artworksDir, "$newId.thumb.png")
 
+                        refreshDocumentExtras()
                         val savedRevision = drawingController.saveAtomic(
                             targetFile = artiumFile,
                             nowMs = now,
@@ -494,6 +545,7 @@ class StudioViewModel(
             }
             res.onSuccess { doc ->
                 drawingController.loadDocument(doc)
+                restoreDocumentExtras(doc.extras)
                 _uiState.value = _uiState.value.copy(
                     workspaceTab = StudioWorkspaceTab.CANVAS,
                     saveStatus = SaveStatus.SAVED,
@@ -522,6 +574,7 @@ class StudioViewModel(
                         val file = File(project.filePath)
                         if (isOpen) {
                             drawingController.renameProject(cleaned)
+                            refreshDocumentExtras()
                             drawingController.saveAtomic(file, nowMs = now)
                         } else if (file.exists()) {
                             val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
@@ -559,8 +612,11 @@ class StudioViewModel(
                     newWidthPx = widthPx,
                     newHeightPx = heightPx,
                 )
+                // A new artwork starts with its own empty animation and webtoon layout.
+                restoreDocumentExtras(emptyMap())
 
                 withContext(ioDispatcher) {
+                    refreshDocumentExtras()
                     drawingController.saveAtomic(artiumFile, nowMs = now)
                     drawingController.exportThumbnail(thumbFile)
                 }
@@ -714,8 +770,9 @@ class StudioViewModel(
     ) {
         if (_uiState.value.timelapseState == TimelapseRecordingState.ENCODING) return
         val history = drawingController.getCommandHistory()
-        val replayableCount = history.count { !it.isPrivateOrReference }
-        if (replayableCount <= 1) {
+        // Undone edits are not part of the artwork and are not replayed, so they do not count here.
+        val replayable = TimelapsePlayer.filterReplayableCommands(history)
+        if (replayable.size <= 1) {
             _uiState.value = _uiState.value.copy(
                 timelapseState = TimelapseRecordingState.FAILED,
                 statusBannerKo = "녹화된 그리기 과정이 부족합니다. 먼저 캔버스에 획을 그린 뒤 MP4를 생성하세요.",
@@ -729,7 +786,7 @@ class StudioViewModel(
         val recordedIds = if (inSession) recordedSequenceIdsSnapshot() else null
         recordedSequenceIds = null
         recordingSegmentStart = null
-        if (recordedIds != null && history.none { it.sequenceId in recordedIds && !it.isPrivateOrReference }) {
+        if (recordedIds != null && replayable.none { it.sequenceId in recordedIds }) {
             _uiState.value = _uiState.value.copy(
                 timelapseState = TimelapseRecordingState.FAILED,
                 statusBannerKo = "녹화 중에 그린 편집이 없습니다. 녹화를 켠 상태에서 그린 뒤 MP4를 생성하세요.",
@@ -916,6 +973,738 @@ class StudioViewModel(
         notifyCanvasEdited()
     }
 
+    /** Sets the brush colour while a colour is being picked (no history entry). */
+    fun previewBrushColor(argb: Long) {
+        drawingController.setBrushColor(argb)
+    }
+
+    /** Sets the brush colour and remembers it in the recent colours. */
+    fun commitBrushColor(argb: Long) {
+        drawingController.setBrushColor(argb)
+        val recent = pushRecentColor(_uiState.value.recentColors, argb)
+        _uiState.value = _uiState.value.copy(recentColors = recent)
+        viewModelScope.launch(ioDispatcher) {
+            runCatching { recentColorsFile.writeText(recent.joinToString(",") { it.toString(16) }) }
+        }
+    }
+
+    private val recentColorsFile: File get() = File(appContext.filesDir, "recent_colors.txt")
+
+    /** Recent colours survive restarts (a comma-separated hex list in app files). */
+    private fun loadRecentColors() {
+        viewModelScope.launch {
+            val list = withContext(ioDispatcher) {
+                runCatching {
+                    if (!recentColorsFile.exists()) emptyList()
+                    else recentColorsFile.readText().split(',').mapNotNull { it.trim().toLongOrNull(16) }.take(16)
+                }.getOrDefault(emptyList())
+            }
+            if (_uiState.value.recentColors.isEmpty()) _uiState.value = _uiState.value.copy(recentColors = list)
+        }
+    }
+
+    private val customBrushFile: File get() = File(appContext.filesDir, "custom_brushes.json")
+
+    private fun loadCustomBrushes() {
+        viewModelScope.launch {
+            val list = withContext(ioDispatcher) {
+                runCatching { if (customBrushFile.exists()) DefaultBrushes.decodePresets(customBrushFile.readText()) else emptyList() }
+                    .getOrDefault(emptyList())
+            }
+            _uiState.value = _uiState.value.copy(customBrushes = list)
+        }
+    }
+
+    private fun persistCustomBrushes(list: List<BrushPreset>) {
+        _uiState.value = _uiState.value.copy(customBrushes = list)
+        viewModelScope.launch(ioDispatcher) {
+            runCatching {
+                val tmp = File(customBrushFile.parentFile, "custom_brushes.json.tmp")
+                tmp.writeText(DefaultBrushes.encodePresets(list))
+                if (!tmp.renameTo(customBrushFile)) {
+                    tmp.copyTo(customBrushFile, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    /** Adjusts the selected brush (spacing, pressure response, tilt); size/opacity stay as they are. */
+    fun adjustSelectedBrush(transform: (BrushPreset) -> BrushPreset) {
+        val current = drawingController.state.value.selectedBrush
+        drawingController.updateSelectedBrush(transform(current))
+    }
+
+    /** Puts the selected brush back to its built-in (or saved custom) settings. */
+    fun resetSelectedBrush() {
+        val current = drawingController.state.value.selectedBrush
+        val original = (_uiState.value.customBrushes + DefaultBrushes.ALL).firstOrNull { it.id == current.id } ?: return
+        drawingController.updateSelectedBrush(original)
+    }
+
+    fun saveSelectedBrushAsCustom(nameKo: String) {
+        val s = drawingController.state.value
+        val name = nameKo.trim().ifBlank { "내 브러시 ${_uiState.value.customBrushes.size + 1}" }.take(30)
+        val preset = s.selectedBrush.copy(
+            id = "custom_" + ArtiumId.newUuid(),
+            nameKo = name,
+            defaultSizePx = s.brushSizePx,
+            defaultOpacity = s.brushOpacity,
+            defaultStabilization = s.stabilization,
+            isCustom = true,
+            baseBrushId = s.selectedBrush.baseBrushId ?: s.selectedBrush.id,
+        )
+        persistCustomBrushes(_uiState.value.customBrushes + preset)
+        drawingController.selectBrush(preset)
+        banner("'$name' 브러시를 저장했습니다.")
+    }
+
+    fun deleteCustomBrush(id: String) {
+        persistCustomBrushes(_uiState.value.customBrushes.filterNot { it.id == id })
+    }
+
+    // ==================== SELECTION / TRANSFORM / GRADIENT / SHAPES / TEXT / FILTERS ====================
+
+    private fun activeLayer() = drawingController.state.value.let { st -> st.layers.firstOrNull { it.id == st.activeLayerId } }
+
+    fun setSelection(points: List<Vec2>) {
+        _uiState.value = _uiState.value.copy(selection = if (points.size >= 3) points else emptyList())
+    }
+
+    fun clearSelection() = setSelection(emptyList())
+
+    fun selectAll() {
+        val s = drawingController.state.value
+        setSelection(listOf(Vec2(0f, 0f), Vec2(s.widthPx.toFloat(), 0f), Vec2(s.widthPx.toFloat(), s.heightPx.toFloat()), Vec2(0f, s.heightPx.toFloat())))
+    }
+
+    /** Fills the selection on the active layer with the brush colour. */
+    fun fillSelection() {
+        val sel = _uiState.value.selection
+        val layer = activeLayer() ?: return
+        if (sel.size < 3) {
+            banner("먼저 올가미 도구로 영역을 선택하세요.")
+            return
+        }
+        if (layer.type != LayerType.RASTER) {
+            banner("채우기는 래스터 레이어에서만 할 수 있습니다.")
+            return
+        }
+        drawingController.execute(
+            DocumentCommand.FloodFill(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layer.id,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                seedPoint = sel.first(),
+                colorArgb = drawingController.state.value.selectedColorArgb,
+                tolerance = 0,
+                gapClosePx = 0,
+                expandPx = 0,
+                referenceMode = FillReferenceMode.ACTIVE_LAYER,
+                lassoPolygon = sel,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    /** Applies a filter to the active layer, limited to the selection if there is one. */
+    fun applyFilter(filter: LayerFilterType, amount: Float) {
+        val layer = activeLayer() ?: return
+        if (layer.rasterBitmap == null) {
+            banner("필터는 래스터 레이어에만 적용됩니다. 벡터·텍스트 레이어는 먼저 병합하세요.")
+            return
+        }
+        drawingController.execute(
+            DocumentCommand.ApplyFilter(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                prngSeed = System.nanoTime(),
+                layerId = layer.id,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                filter = filter,
+                amount = amount,
+                selectionPolygon = _uiState.value.selection,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    fun setGradientOptions(radial: Boolean, toTransparent: Boolean) {
+        _uiState.value = _uiState.value.copy(gradientRadial = radial, gradientToTransparent = toTransparent)
+    }
+
+    /** Gradient tool: drag from [start] to [end] on the canvas. */
+    fun drawGradient(start: Vec2, end: Vec2) {
+        val layer = activeLayer() ?: return
+        if (layer.type != LayerType.RASTER) {
+            banner("그라데이션은 래스터 레이어에서만 그릴 수 있습니다.")
+            return
+        }
+        val ui = _uiState.value
+        val c0 = drawingController.state.value.selectedColorArgb
+        val c1 = if (ui.gradientToTransparent) c0 and 0x00FFFFFFL else (ui.recentColors.firstOrNull { it != c0 } ?: 0xFFFFFFFFL)
+        drawingController.execute(
+            DocumentCommand.FillGradient(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layer.id,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                start = start,
+                end = end,
+                startColorArgb = c0,
+                endColorArgb = c1,
+                radial = ui.gradientRadial,
+                selectionPolygon = ui.selection,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    fun setShapeOptions(kind: ShapeKind, filled: Boolean) {
+        _uiState.value = _uiState.value.copy(shapeKind = kind, shapeFilled = filled)
+    }
+
+    /** Shape tool: line, rectangle or ellipse from [start] to [end], outlined with the brush or filled. */
+    fun drawShape(start: Vec2, end: Vec2) {
+        val st = drawingController.state.value
+        val layer = activeLayer() ?: return
+        val ui = _uiState.value
+        val outline = ShapeGeometry.outline(ui.shapeKind, start, end)
+        if (outline.size < 2) return
+        if (ui.shapeFilled && ui.shapeKind != ShapeKind.LINE) {
+            if (layer.type != LayerType.RASTER) {
+                banner("채운 도형은 래스터 레이어에서만 그릴 수 있습니다.")
+                return
+            }
+            drawingController.execute(
+                DocumentCommand.FloodFill(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = layer.id,
+                    isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                    seedPoint = outline.first(),
+                    colorArgb = st.selectedColorArgb,
+                    tolerance = 0,
+                    gapClosePx = 0,
+                    expandPx = 0,
+                    referenceMode = FillReferenceMode.ACTIVE_LAYER,
+                    lassoPolygon = outline,
+                ),
+            )
+        } else {
+            val now = System.currentTimeMillis()
+            val style = st.selectedBrush.toStrokeStyle(
+                colorArgb = st.selectedColorArgb,
+                sizePx = st.brushSizePx,
+                opacity = st.brushOpacity,
+                stabilization = 0,
+            )
+            // Even pressure along the shape so its width is constant.
+            val raw = outline.mapIndexed { i, p ->
+                com.pashkite.artium.core.model.RawStylusPoint(p.x, p.y, now + i, 1f, 0f, 0f, com.pashkite.artium.core.model.StylusToolType.STYLUS)
+            }
+            drawingController.execute(
+                DocumentCommand.AddStroke(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = now,
+                    layerId = layer.id,
+                    isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                    stroke = com.pashkite.artium.core.model.StrokeRecord(
+                        strokeId = ArtiumId.newUuid(),
+                        layerId = layer.id,
+                        rawPoints = raw,
+                        renderedPoints = outline,
+                        style = style,
+                        isAutoCorrected = true,
+                        isVector = layer.type == LayerType.VECTOR,
+                        createdAtMs = now,
+                    ),
+                ),
+            )
+        }
+        notifyCanvasEdited()
+    }
+
+    fun beginTextAt(point: Vec2) {
+        _uiState.value = _uiState.value.copy(textDraftAt = point)
+    }
+
+    fun cancelText() {
+        _uiState.value = _uiState.value.copy(textDraftAt = null)
+    }
+
+    /** Adds a new text layer with [text] where the text tool was tapped. */
+    fun commitText(text: String, sizePx: Float, bold: Boolean) {
+        val at = _uiState.value.textDraftAt ?: return
+        _uiState.value = _uiState.value.copy(textDraftAt = null)
+        if (text.isBlank()) return
+        val layers = drawingController.state.value.layers
+        if (layers.size >= 64) {
+            banner("레이어는 최대 64개까지 만들 수 있습니다.")
+            return
+        }
+        val id = ArtiumId.newUuid()
+        drawingController.execute(
+            DocumentCommand.AddLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = id,
+                layerType = LayerType.TEXT,
+                props = LayerProps(name = "텍스트: ${text.lines().first().take(12)}"),
+                insertIndex = layers.size,
+            ),
+        )
+        drawingController.execute(
+            DocumentCommand.SetText(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = id,
+                text = com.pashkite.artium.core.model.TextSpec(text, at, sizePx.coerceIn(8f, 400f), drawingController.state.value.selectedColorArgb, bold),
+            ),
+        )
+        drawingController.selectLayer(id)
+        notifyCanvasEdited()
+    }
+
+    // ---- transform (move / scale / rotate / flip) ----
+
+    fun startTransform() {
+        val layer = activeLayer()
+        if (layer?.rasterBitmap == null) {
+            banner("이동·변형은 래스터 레이어에서 할 수 있습니다.")
+            _uiState.value = _uiState.value.copy(activeTool = StudioTool.BRUSH)
+            return
+        }
+        val st = drawingController.state.value
+        val sel = _uiState.value.selection
+        val pivot = if (sel.size >= 3) {
+            Vec2((sel.minOf { it.x } + sel.maxOf { it.x }) / 2f, (sel.minOf { it.y } + sel.maxOf { it.y }) / 2f)
+        } else {
+            Vec2(st.widthPx / 2f, st.heightPx / 2f)
+        }
+        val (base, floating) = TransformPreviewBuilder.build(st.widthPx, st.heightPx, st.layers, layer.id, sel)
+        _uiState.value = _uiState.value.copy(
+            transform = TransformSession(layerId = layer.id, selection = sel, pivot = pivot, baseComposite = base, floating = floating, floatingAlpha = layer.props.opacity),
+        )
+    }
+
+    fun updateTransform(transform: (TransformSession) -> TransformSession) {
+        val t = _uiState.value.transform ?: return
+        _uiState.value = _uiState.value.copy(transform = transform(t))
+    }
+
+    fun dragTransform(dx: Float, dy: Float) = updateTransform { it.copy(translateX = it.translateX + dx, translateY = it.translateY + dy) }
+
+    fun applyTransform() {
+        val t = _uiState.value.transform ?: return
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == t.layerId }
+        _uiState.value = _uiState.value.copy(transform = null, activeTool = StudioTool.BRUSH)
+        if (layer == null || t.isIdentity) return
+        drawingController.execute(
+            DocumentCommand.TransformSelection(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = t.layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                selectionPolygon = t.selection,
+                matrix = t.matrix(),
+            ),
+        )
+        // The selection moves with its pixels.
+        if (t.selection.size >= 3) setSelection(t.selection.map { t.mapPoint(it) })
+        notifyCanvasEdited()
+    }
+
+    fun cancelTransform() {
+        _uiState.value = _uiState.value.copy(
+            transform = null,
+            activeTool = if (_uiState.value.activeTool == StudioTool.MOVE) StudioTool.BRUSH else _uiState.value.activeTool,
+        )
+    }
+
+    // ---- picture import ----
+
+    /** Adds a picture from the gallery as a new layer, scaled down to fit the canvas. */
+    fun importImage(uri: android.net.Uri, asReference: Boolean) {
+        val st = drawingController.state.value
+        if (st.layers.size >= 64) {
+            banner("레이어는 최대 64개까지 만들 수 있습니다.")
+            return
+        }
+        viewModelScope.launch {
+            val prepared = withContext(ioDispatcher) {
+                runCatching {
+                    val bmp = ImageImport.decodeScaled(appContext, uri, maxSide = maxOf(st.widthPx, st.heightPx) * 2)
+                    try {
+                        Triple(LayerFilters.encodePngBase64(bmp), bmp.width, bmp.height)
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+            prepared.onSuccess { (png, w, h) ->
+                val id = ArtiumId.newUuid()
+                drawingController.execute(
+                    DocumentCommand.PlaceImage(
+                        sequenceId = drawingController.nextSeq(),
+                        timestampMs = System.currentTimeMillis(),
+                        layerId = id,
+                        isPrivateOrReference = asReference,
+                        name = if (asReference) "참고 이미지" else "불러온 이미지",
+                        pngBase64 = png,
+                        matrix = LayerFilters.fitMatrix(w, h, st.widthPx, st.heightPx),
+                        insertIndex = drawingController.state.value.layers.size,
+                        asReferenceLayer = asReference,
+                    ),
+                )
+                drawingController.selectLayer(id)
+                notifyCanvasEdited()
+                banner(if (asReference) "참고 레이어로 불러왔습니다 (내보내기·타임랩스에서 제외)." else "이미지를 새 레이어로 불러왔습니다. 이동 도구로 위치를 조정하세요.")
+            }.onFailure { banner("이미지를 불러오지 못했습니다: ${it.message}") }
+        }
+    }
+
+    // ---- reference window / 3D mannequin pose ----
+
+    fun openReferenceWindow(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val bmp = withContext(ioDispatcher) { runCatching { ImageImport.decodeScaled(appContext, uri, maxSide = 1600) } }
+            bmp.onSuccess { _uiState.value = _uiState.value.copy(referenceImage = it) }
+                .onFailure { banner("참고 이미지를 열지 못했습니다: ${it.message}") }
+        }
+    }
+
+    private val referenceGeometryFile: File get() = File(appContext.filesDir, "reference_window.txt")
+
+    fun updateReferenceWindowGeometry(x: Float, y: Float, widthDp: Float) {
+        val g = Triple(x, y, widthDp)
+        _uiState.value = _uiState.value.copy(referenceWindowGeometry = g)
+        viewModelScope.launch(ioDispatcher) { runCatching { referenceGeometryFile.writeText("$x,$y,$widthDp") } }
+    }
+
+    private fun loadReferenceWindowGeometry() {
+        viewModelScope.launch {
+            val g = withContext(ioDispatcher) {
+                runCatching {
+                    referenceGeometryFile.takeIf { it.exists() }?.readText()?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }
+                }.getOrNull()
+            }
+            if (g != null && g.size == 3) _uiState.value = _uiState.value.copy(referenceWindowGeometry = Triple(g[0], g[1], g[2]))
+        }
+    }
+
+    fun closeReferenceWindow() {
+        _uiState.value = _uiState.value.copy(referenceImage = null)
+    }
+
+    /**
+     * Uses the pose last sent from the 3D mannequin screen: as a floating reference window, or as a
+     * reference layer on the canvas (excluded from export and timelapse) to draw over.
+     */
+    fun useMannequinPose(asLayer: Boolean) {
+        val file = com.pashkite.artium.core.drawing.codec.SharedReferenceFiles.mannequinPng(appContext.filesDir)
+        viewModelScope.launch {
+            val bmp = withContext(ioDispatcher) {
+                if (file.exists()) runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() else null
+            }
+            if (bmp == null) {
+                banner("보낸 3D 자세가 없습니다. 연습 → 3D 인체에서 '드로잉으로 보내기'를 먼저 누르세요.")
+                return@launch
+            }
+            if (!asLayer) {
+                _uiState.value = _uiState.value.copy(referenceImage = bmp)
+                return@launch
+            }
+            val st = drawingController.state.value
+            val png = withContext(ioDispatcher) { LayerFilters.encodePngBase64(bmp) }
+            val id = ArtiumId.newUuid()
+            drawingController.execute(
+                DocumentCommand.PlaceImage(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = id,
+                    isPrivateOrReference = true,
+                    name = "3D 자세 참고",
+                    pngBase64 = png,
+                    matrix = LayerFilters.fitMatrix(bmp.width, bmp.height, st.widthPx, st.heightPx),
+                    insertIndex = drawingController.state.value.layers.size,
+                    asReferenceLayer = true,
+                ),
+            )
+            bmp.recycle()
+            // Draw on a fresh layer above the pose, with the pose faded underneath.
+            drawingController.execute(
+                DocumentCommand.UpdateLayerProps(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = id,
+                    isPrivateOrReference = true,
+                    props = LayerProps(name = "3D 자세 참고", opacity = 0.45f, isReferenceLayer = true),
+                ),
+            )
+            addLayer(LayerType.RASTER)
+            banner("3D 자세를 참고 레이어(45%)로 깔고, 위에 새 레이어를 만들었습니다.")
+        }
+    }
+
+    // ---- guides ----
+
+    fun updateGuides(transform: (GuideSettings) -> GuideSettings) {
+        drawingController.updateGuides(transform(drawingController.state.value.guides))
+    }
+
+    /** Ruler tool: places a ruler from [a] to [b] of the chosen kind. */
+    fun placeRuler(a: Vec2, b: Vec2) {
+        val kind = _uiState.value.rulerKind
+        updateGuides { it.copy(ruler = com.pashkite.artium.core.drawing.assist.RulerGuide(a, b, kind)) }
+        banner("자를 놓았습니다. 브러시로 그리면 선이 자에 맞춰집니다. 끄려면 자 도구에서 '자 끄기'.")
+    }
+
+    fun setRulerKind(kind: com.pashkite.artium.core.drawing.assist.RulerKind) {
+        _uiState.value = _uiState.value.copy(rulerKind = kind)
+        updateGuides { g -> g.copy(ruler = g.ruler?.copy(kind = kind)) }
+    }
+
+    fun clearRuler() = updateGuides { it.copy(ruler = null) }
+
+    fun setSymmetry(mode: SymmetryMode) {
+        val st = drawingController.state.value
+        updateGuides { it.copy(symmetryMode = mode, symmetryCenter = Vec2(st.widthPx / 2f, st.heightPx / 2f)) }
+    }
+
+    /** Perspective guide with 1 or 2 vanishing points on a horizon at [horizonFraction] of the height (0 = off). */
+    fun setPerspective(points: Int, horizonFraction: Float) {
+        val st = drawingController.state.value
+        val hy = st.heightPx * horizonFraction.coerceIn(0.05f, 0.95f)
+        val vps = when (points) {
+            1 -> listOf(Vec2(st.widthPx / 2f, hy))
+            2 -> listOf(Vec2(-st.widthPx * 0.35f, hy), Vec2(st.widthPx * 1.35f, hy))
+            else -> emptyList()
+        }
+        updateGuides { it.copy(perspective = it.perspective.copy(enabled = vps.isNotEmpty(), vanishingPoints = vps, horizonY = hy)) }
+    }
+
+    // ---- layered PSD import ----
+
+    /** Adds the pixel layers of a PSD to the open canvas (scaled down to fit if larger), keeping their settings. */
+    fun importLayeredPsd(uri: android.net.Uri) {
+        val st = drawingController.state.value
+        viewModelScope.launch {
+            val parsed = withContext(ioDispatcher) {
+                runCatching {
+                    val doc = appContext.contentResolver.openInputStream(uri)?.use { com.pashkite.artium.core.drawing.codec.LayeredPsdReader.read(it) }
+                        ?: error("파일을 열 수 없습니다.")
+                    val s = minOf(1f, st.widthPx.toFloat() / doc.widthPx, st.heightPx.toFloat() / doc.heightPx)
+                    val ox = (st.widthPx - doc.widthPx * s) / 2f
+                    val oy = (st.heightPx - doc.heightPx * s) / 2f
+                    doc to doc.layers.map { l ->
+                        val bmp = Bitmap.createBitmap(l.argb, l.width, l.height, Bitmap.Config.ARGB_8888)
+                        val png = LayerFilters.encodePngBase64(bmp)
+                        bmp.recycle()
+                        val m = com.pashkite.artium.core.model.Matrix2D(listOf(s, 0f, ox + l.left * s, 0f, s, oy + l.top * s, 0f, 0f, 1f))
+                        Triple(l, png, m)
+                    }
+                }
+            }
+            parsed.onSuccess { (doc, prepared) ->
+                val room = 64 - drawingController.state.value.layers.size
+                val taken = prepared.take(room.coerceAtLeast(0))
+                for ((l, png, m) in taken) {
+                    val id = ArtiumId.newUuid()
+                    drawingController.execute(
+                        DocumentCommand.PlaceImage(
+                            sequenceId = drawingController.nextSeq(),
+                            timestampMs = System.currentTimeMillis(),
+                            layerId = id,
+                            name = l.name.take(40),
+                            pngBase64 = png,
+                            matrix = m,
+                            insertIndex = drawingController.state.value.layers.size,
+                        ),
+                    )
+                    drawingController.execute(
+                        DocumentCommand.UpdateLayerProps(
+                            sequenceId = drawingController.nextSeq(),
+                            timestampMs = System.currentTimeMillis(),
+                            layerId = id,
+                            props = LayerProps(
+                                name = l.name.take(40),
+                                visible = l.visible,
+                                opacity = l.opacity.coerceIn(0f, 1f),
+                                blendMode = l.blendMode,
+                                clippingMask = l.clipping,
+                            ),
+                        ),
+                    )
+                }
+                notifyCanvasEdited()
+                val notes = buildList {
+                    if (taken.size < prepared.size) add("레이어 한도(64개) 때문에 ${prepared.size - taken.size}개는 불러오지 못했습니다.")
+                    if (doc.widthPx > st.widthPx || doc.heightPx > st.heightPx) add("PSD(${doc.widthPx}×${doc.heightPx})가 캔버스보다 커서 줄여 넣었습니다.")
+                    addAll(doc.warnings.take(3))
+                }
+                banner("PSD 레이어 ${taken.size}개를 불러왔습니다." + if (notes.isEmpty()) "" else " " + notes.joinToString(" "))
+            }.onFailure { banner("PSD 불러오기 실패: ${it.message}") }
+        }
+    }
+
+    // ---- layered PSD export ----
+
+    fun exportLayeredPsd(uri: android.net.Uri) {
+        val st = drawingController.state.value
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    appContext.contentResolver.openOutputStream(uri, "w")?.use { out ->
+                        com.pashkite.artium.core.drawing.codec.LayeredPsdWriter.write(st.widthPx, st.heightPx, st.layers, out)
+                    } ?: error("저장 위치를 열 수 없습니다.")
+                }
+            }
+            banner(result.fold({ "레이어를 유지한 PSD로 내보냈습니다 (${st.layers.size}개 레이어)." }, { "PSD 내보내기 실패: ${it.message}" }))
+        }
+    }
+
+    private fun layerIndex(layerId: String) = drawingController.state.value.layers.indexOfFirst { it.id == layerId }
+
+    private fun banner(msg: String) {
+        _uiState.value = _uiState.value.copy(statusBannerKo = msg)
+    }
+
+    fun deleteLayer(layerId: String) {
+        val layers = drawingController.state.value.layers
+        val layer = layers.firstOrNull { it.id == layerId } ?: return
+        if (layers.size <= 1) {
+            banner("마지막 레이어는 삭제할 수 없습니다. 내용을 지우려면 '레이어 비우기'를 쓰세요.")
+            return
+        }
+        drawingController.execute(
+            DocumentCommand.DeleteLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+            ),
+        )
+        notifyCanvasEdited()
+        banner("'${layer.props.name}' 레이어를 삭제했습니다. 실행 취소로 되돌릴 수 있습니다.")
+    }
+
+    /** Moves a layer up (+1, toward the front) or down (-1) in the stack. */
+    fun moveLayer(layerId: String, delta: Int) {
+        val layers = drawingController.state.value.layers
+        val from = layerIndex(layerId)
+        val to = from + delta
+        if (from < 0 || to !in layers.indices) return
+        drawingController.execute(
+            DocumentCommand.ReorderLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layers[from].isExcludedFromTimelapse(),
+                fromIndex = from,
+                toIndex = to,
+                newParentGroupId = layers[from].props.parentGroupId,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    private fun updateProps(layerId: String, transform: (LayerProps) -> LayerProps) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        val next = transform(layer.props)
+        if (next == layer.props) return
+        drawingController.execute(
+            DocumentCommand.UpdateLayerProps(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+                props = next,
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
+    /** Commits an opacity (0..1); call once when the slider is released so undo gets one step. */
+    fun setLayerOpacity(layerId: String, opacity: Float) = updateProps(layerId) { it.copy(opacity = opacity.coerceIn(0f, 1f)) }
+
+    fun renameLayer(layerId: String, name: String) {
+        val cleaned = name.trim().take(40)
+        if (cleaned.isEmpty()) return
+        updateProps(layerId) { it.copy(name = cleaned) }
+    }
+
+    fun setLayerBlendMode(layerId: String, mode: BlendModeType) = updateProps(layerId) { it.copy(blendMode = mode) }
+
+    fun duplicateLayer(layerId: String) {
+        val layers = drawingController.state.value.layers
+        if (layers.size >= 64) {
+            banner("레이어는 최대 64개까지 만들 수 있습니다.")
+            return
+        }
+        val idx = layerIndex(layerId)
+        if (idx < 0) return
+        val src = layers[idx]
+        val newId = ArtiumId.newUuid()
+        drawingController.execute(
+            DocumentCommand.DuplicateLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = src.isExcludedFromTimelapse(),
+                newLayerId = newId,
+                newName = "${src.props.name} 복사본".take(40),
+                insertIndex = idx + 1,
+            ),
+        )
+        drawingController.selectLayer(newId)
+        notifyCanvasEdited()
+    }
+
+    /** Merges a layer into the one directly below it (the result keeps the lower layer's name). */
+    fun mergeLayerDown(layerId: String) {
+        val layers = drawingController.state.value.layers
+        val idx = layerIndex(layerId)
+        if (idx <= 0) {
+            banner("아래에 병합할 레이어가 없습니다.")
+            return
+        }
+        val upper = layers[idx]
+        val lower = layers[idx - 1]
+        if (!upper.props.visible || !lower.props.visible) {
+            banner("숨긴 레이어는 병합할 수 없습니다. 두 레이어를 모두 표시한 뒤 병합하세요.")
+            return
+        }
+        if (upper.type == LayerType.GROUP || lower.type == LayerType.GROUP) return
+        drawingController.execute(
+            DocumentCommand.MergeLayers(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = lower.id,
+                isPrivateOrReference = upper.isExcludedFromTimelapse() || lower.isExcludedFromTimelapse(),
+                sourceLayerIds = listOf(lower.id, upper.id),
+                targetLayerId = lower.id,
+            ),
+        )
+        drawingController.selectLayer(lower.id)
+        notifyCanvasEdited()
+        banner("'${upper.props.name}'을(를) '${lower.props.name}'에 병합했습니다.")
+    }
+
+    fun clearLayer(layerId: String) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        drawingController.execute(
+            DocumentCommand.ClearLayer(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(),
+            ),
+        )
+        notifyCanvasEdited()
+    }
+
     fun cycleSymmetryGuide() {
         val current = drawingController.state.value.guides
         val modes = SymmetryMode.entries
@@ -930,11 +1719,22 @@ class StudioViewModel(
         drawingController.updateGuides(current.copy(gridMode = next))
     }
 
-    fun addWebtoonPanel(screentone: ScreentonePattern? = null) {
+    /** Keeps the webtoon layout the same size as the open canvas. */
+    private fun webtoonDocForCanvas(): WebtoonDocument {
+        val st = drawingController.state.value
         val doc = _uiState.value.webtoonDoc
-        val nextTop = (doc.panels.maxOfOrNull { it.bounds.bottom } ?: 0f) + 32f
+        return if (doc.widthPx == st.widthPx && doc.heightPx == st.heightPx) doc else doc.copy(widthPx = st.widthPx, heightPx = st.heightPx)
+    }
+
+    fun addWebtoonPanel(screentone: ScreentonePattern? = null, heightPx: Float = 480f, gutterPx: Float = 32f) {
+        val doc = webtoonDocForCanvas()
+        val nextTop = (doc.panels.maxOfOrNull { it.bounds.bottom } ?: 0f) + gutterPx
+        if (nextTop + 40f > doc.heightPx) {
+            banner("캔버스 아래 끝에 닿아 컷을 더 넣을 수 없습니다. 더 긴 캔버스(예: 800×6400)를 만드세요.")
+            return
+        }
         val newPanel = WebtoonPanel(
-            bounds = RectFModel(24f, nextTop, doc.widthPx - 24f, nextTop + 480f),
+            bounds = RectFModel(24f, nextTop, doc.widthPx - 24f, minOf(doc.heightPx - 8f, nextTop + heightPx)),
             screentone = screentone,
         )
         _uiState.value = _uiState.value.copy(
@@ -943,17 +1743,224 @@ class StudioViewModel(
         )
     }
 
-    fun addSpeechBubble(textKo: String) {
+    fun deleteWebtoonPanel(id: String) {
         val doc = _uiState.value.webtoonDoc
-        val y = 80f + doc.bubbles.size * 180f
+        _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(panels = doc.panels.filterNot { it.id == id }))
+    }
+
+    /** Adds a bubble in the top-left of panel [panelIndex] (or near the top of the page with no panels). */
+    fun addSpeechBubble(textKo: String, style: SpeechBubbleStyle = SpeechBubbleStyle.ELLIPSE, panelIndex: Int = 0) {
+        val doc = webtoonDocForCanvas()
+        val panel = doc.panels.getOrNull(panelIndex)
+        val left = (panel?.bounds?.left ?: 24f) + 30f
+        val sameRow = doc.bubbles.count { b -> panel != null && b.bounds.top >= panel.bounds.top && b.bounds.top < panel.bounds.bottom }
+        val top = (panel?.bounds?.top ?: 24f) + 30f + sameRow * 150f
+        val w = minOf(340f, doc.widthPx * 0.45f)
         val bubble = SpeechBubble(
-            bounds = RectFModel(80f, y, 420f, y + 120f),
-            tailTip = Vec2(320f, y + 165f),
+            bounds = RectFModel(left, top, left + w, top + 110f),
+            tailTip = Vec2(left + w * 0.7f, top + 150f),
+            style = style,
             textKo = textKo.ifBlank { "대사를 입력하세요" },
         )
-        _uiState.value = _uiState.value.copy(
-            webtoonDoc = doc.copy(bubbles = doc.bubbles + bubble),
+        _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(bubbles = doc.bubbles + bubble))
+    }
+
+    fun deleteSpeechBubble(id: String) {
+        val doc = _uiState.value.webtoonDoc
+        _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(bubbles = doc.bubbles.filterNot { it.id == id }))
+    }
+
+    /** Puts the panel layout and the speech bubbles on the canvas as two layers on top. */
+    fun applyWebtoonToCanvas() {
+        val doc = webtoonDocForCanvas()
+        if (doc.panels.isEmpty() && doc.bubbles.isEmpty()) {
+            banner("먼저 컷이나 말풍선을 추가하세요.")
+            return
+        }
+        viewModelScope.launch {
+            val pngs = withContext(ioDispatcher) {
+                listOf(
+                    "컷 테두리" to WebtoonEngine.renderFrameLayer(doc),
+                    "말풍선" to WebtoonEngine.renderBubbleLayer(doc),
+                ).map { (name, bmp) -> name to LayerFilters.encodePngBase64(bmp).also { bmp.recycle() } }
+            }
+            for ((name, png) in pngs) {
+                if (name == "말풍선" && doc.bubbles.isEmpty()) continue
+                if (name == "컷 테두리" && doc.panels.isEmpty()) continue
+                drawingController.execute(
+                    DocumentCommand.PlaceImage(
+                        sequenceId = drawingController.nextSeq(),
+                        timestampMs = System.currentTimeMillis(),
+                        layerId = ArtiumId.newUuid(),
+                        name = name,
+                        pngBase64 = png,
+                        matrix = com.pashkite.artium.core.model.Matrix2D.IDENTITY,
+                        insertIndex = drawingController.state.value.layers.size,
+                    ),
+                )
+            }
+            notifyCanvasEdited()
+            banner("컷 테두리·말풍선 레이어를 캔버스 맨 위에 넣었습니다. 그 아래 레이어에 그리세요.")
+        }
+    }
+
+    /** Saves the canvas to the gallery cut into slices of [sliceHeightPx] (upload-ready webtoon images). */
+    fun exportWebtoonSlices(sliceHeightPx: Int) {
+        val st = drawingController.state.value
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    val full = drawingController.renderComposite(excludePrivateAndRef = true)
+                    val slices = WebtoonEngine.sliceBitmaps(full, sliceHeightPx)
+                    full.recycle()
+                    try {
+                        slices.forEachIndexed { i, b ->
+                            GalleryMediaStoreExporter.exportPngToGallery(appContext, b, "${st.projectName}_${"%02d".format(i + 1)}").getOrThrow()
+                        }
+                        slices.size
+                    } finally {
+                        slices.forEach { it.recycle() }
+                    }
+                }
+            }
+            banner(result.fold({ "웹툰 이미지 ${it}장을 갤러리(Pictures/Artium)에 저장했습니다." }, { "웹툰 내보내기 실패: ${it.message}" }))
+        }
+    }
+
+    // ---- animation frames and webtoon layout saved inside the .artium file ----
+
+    private val framePngCache = HashMap<String, Pair<Int, ByteArray>>()
+
+    /**
+     * Puts the animation frames and webtoon layout into the document's extra parts so they are saved
+     * with the artwork. Frame PNGs are re-encoded only when a frame's picture changed.
+     */
+    private fun refreshDocumentExtras() {
+        val extras = LinkedHashMap<String, ByteArray>()
+        val webtoon = _uiState.value.webtoonDoc
+        if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
+            extras["webtoon.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeWebtoon(webtoon)
+        }
+        val anim = animationController.state.value
+        if (anim.frames.isNotEmpty()) {
+            val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(
+                anim.widthPx, anim.heightPx, anim.fps, anim.onionSkinEnabled,
+                anim.frames.map { com.pashkite.artium.core.drawing.media.SavedAnimationFrame(it.id, it.label) },
+            )
+            extras["animation.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeAnimation(meta)
+            for (f in anim.frames) {
+                val key = System.identityHashCode(f.bitmap)
+                val cached = framePngCache[f.id]
+                val png = if (cached != null && cached.first == key) {
+                    cached.second
+                } else {
+                    java.io.ByteArrayOutputStream().also { f.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                        .also { framePngCache[f.id] = key to it }
+                }
+                extras["animation/${f.id}.png"] = png
+            }
+        }
+        drawingController.documentExtras = extras
+    }
+
+    /** Restores the animation and webtoon layout saved with an artwork (or resets them if it has none). */
+    private fun restoreDocumentExtras(extras: Map<String, ByteArray>) {
+        framePngCache.clear()
+        val webtoon = extras["webtoon.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(it) } ?: WebtoonDocument()
+        _uiState.value = _uiState.value.copy(webtoonDoc = webtoon)
+
+        val meta = extras["animation.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(it) }
+        val st = drawingController.state.value
+        if (meta == null) {
+            animationController.restore(
+                st.widthPx, st.heightPx,
+                listOf(com.pashkite.artium.core.drawing.media.AnimationFrame(bitmap = Bitmap.createBitmap(st.widthPx, st.heightPx, Bitmap.Config.ARGB_8888), label = "프레임 1")),
+                fps = 12, onionSkin = true,
+            )
+            return
+        }
+        val frames = meta.frames.map { f ->
+            val bytes = extras["animation/${f.id}.png"]
+            val bmp = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.copy(Bitmap.Config.ARGB_8888, true) }
+                ?: Bitmap.createBitmap(meta.widthPx, meta.heightPx, Bitmap.Config.ARGB_8888)
+            com.pashkite.artium.core.drawing.media.AnimationFrame(id = f.id, bitmap = bmp, label = f.label)
+        }
+        animationController.restore(meta.widthPx, meta.heightPx, frames, meta.fps, meta.onionSkin)
+    }
+
+    // ---- animation frames <-> canvas ----
+
+    /** Puts what the canvas shows (without reference layers) into the current animation frame. */
+    fun captureCanvasToFrame() {
+        val st = drawingController.state.value
+        val bmp = drawingController.renderComposite(excludePrivateAndRef = true, transparentBackground = true)
+        animationController.resize(st.widthPx, st.heightPx)
+        animationController.setFrameBitmap(animationController.state.value.currentFrameIndex, bmp)
+        bmp.recycle()
+        banner("캔버스 그림을 프레임 ${animationController.state.value.currentFrameIndex + 1}에 담았습니다.")
+    }
+
+    /** Places the current frame on the canvas: as a faded reference (onion skin for tracing) or as an editable layer. */
+    fun frameToCanvas(asReference: Boolean) {
+        val anim = animationController.state.value
+        val frame = anim.frames.getOrNull(anim.currentFrameIndex) ?: return
+        val st = drawingController.state.value
+        val png = LayerFilters.encodePngBase64(frame.bitmap)
+        val id = ArtiumId.newUuid()
+        drawingController.execute(
+            DocumentCommand.PlaceImage(
+                sequenceId = drawingController.nextSeq(),
+                timestampMs = System.currentTimeMillis(),
+                layerId = id,
+                isPrivateOrReference = asReference,
+                name = "프레임 ${anim.currentFrameIndex + 1}" + if (asReference) " (참고)" else "",
+                pngBase64 = png,
+                matrix = LayerFilters.fitMatrix(frame.bitmap.width, frame.bitmap.height, st.widthPx, st.heightPx),
+                insertIndex = drawingController.state.value.layers.size,
+                asReferenceLayer = asReference,
+            ),
         )
+        if (asReference) {
+            drawingController.execute(
+                DocumentCommand.UpdateLayerProps(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = id,
+                    isPrivateOrReference = true,
+                    props = LayerProps(name = "프레임 ${anim.currentFrameIndex + 1} (참고)", opacity = 0.3f, isReferenceLayer = true),
+                ),
+            )
+        }
+        notifyCanvasEdited()
+    }
+
+    fun exportAnimation(asGif: Boolean) {
+        val name = drawingController.state.value.projectName
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    val dir = File(appContext.cacheDir, "artium_anim").apply { mkdirs() }
+                    val file = File(dir, "anim_${System.currentTimeMillis()}" + if (asGif) ".gif" else ".mp4")
+                    try {
+                        if (asGif) {
+                            animationController.exportAnimatedGif(file)
+                            GalleryMediaStoreExporter.exportGifToGallery(appContext, file, name).getOrThrow()
+                        } else {
+                            animationController.exportMp4(file)
+                            GalleryMediaStoreExporter.exportMp4ToGallery(appContext, file, name).getOrThrow()
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }
+            }
+            banner(
+                result.fold(
+                    { if (asGif) "애니메이션 GIF를 갤러리(Pictures/Artium)에 저장했습니다." else "애니메이션 MP4를 갤러리(Movies/Artium)에 저장했습니다." },
+                    { "애니메이션 내보내기 실패: ${it.message}" },
+                ),
+            )
+        }
     }
 
     fun selectTimelapseResolution(res: TimelapseResolution) {

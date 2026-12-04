@@ -47,6 +47,10 @@ data class BrushPreset(
     val pigmentLoad: Float = 1f,
     val defaultStabilization: Int = 15,
     val isCustom: Boolean = false,
+    /** Pressure response exponent (<1 softer: light pressure already gives width; >1 firmer). */
+    val pressureGamma: Float = 1f,
+    /** For a custom brush: the built-in brush it was made from. */
+    val baseBrushId: String? = null,
 ) {
     fun toStrokeStyle(
         colorArgb: Long,
@@ -65,6 +69,12 @@ data class BrushPreset(
         isEraser = brushType == BrushType.ERASER_STROKE ||
             brushType == BrushType.ERASER_PARTIAL ||
             brushType == BrushType.ERASER_INTERSECTION,
+        baseBrushId = baseBrushId ?: id,
+        spacingRatio = spacingRatio,
+        pressureSizeInfluence = pressureSizeInfluence,
+        pressureOpacityInfluence = pressureOpacityInfluence,
+        pressureGamma = pressureGamma,
+        tiltWidthInfluence = tiltWidthInfluence,
     )
 }
 
@@ -326,6 +336,58 @@ object DefaultBrushes {
             tiltSupported = false,
             defaultStabilization = 0,
         ),
+        // Additional built-ins: variations of the brush engines above with their own settings.
+        BrushPreset(
+            id = "brush_pencil_2b", nameKo = "연필 (2B, 진하게)", brushType = BrushType.PENCIL,
+            defaultSizePx = 6f, defaultOpacity = 0.95f, spacingRatio = 0.12f, pressureSizeInfluence = 0.55f,
+            pressureOpacityInfluence = 0.6f, tiltWidthInfluence = 0.8f, tiltSupported = true, tiltSizeScale = 3.4f,
+            tiltAspectRatio = 0.34f, tiltOpacityReduction = 0.3f, textureGrain = 0.7f, defaultStabilization = 8,
+            pressureGamma = 0.8f,
+        ),
+        BrushPreset(
+            id = "brush_mechanical", nameKo = "샤프 (가는 선)", brushType = BrushType.PENCIL,
+            defaultSizePx = 2.5f, minSizePx = 0.5f, maxSizePx = 12f, defaultOpacity = 0.9f, spacingRatio = 0.1f,
+            pressureSizeInfluence = 0.2f, pressureOpacityInfluence = 0.55f, tiltWidthInfluence = 0f,
+            textureGrain = 0.3f, defaultStabilization = 12,
+        ),
+        BrushPreset(
+            id = "brush_fine_liner", nameKo = "펜 (일정한 굵기)", brushType = BrushType.INK_PEN,
+            defaultSizePx = 4f, spacingRatio = 0.08f, pressureSizeInfluence = 0f, pressureOpacityInfluence = 0f,
+            tiltWidthInfluence = 0f, defaultStabilization = 40,
+        ),
+        BrushPreset(
+            id = "brush_maru_pen", nameKo = "마루펜 (만화 가는 선)", brushType = BrushType.INK_PEN,
+            defaultSizePx = 5f, spacingRatio = 0.08f, pressureSizeInfluence = 1f, pressureOpacityInfluence = 0f,
+            tiltWidthInfluence = 0f, defaultStabilization = 45, pressureGamma = 1.4f,
+        ),
+        BrushPreset(
+            id = "brush_flat", nameKo = "평붓 (기울기)", brushType = BrushType.ROUND_BRUSH,
+            defaultSizePx = 28f, defaultOpacity = 0.9f, spacingRatio = 0.1f, pressureSizeInfluence = 0.4f,
+            pressureOpacityInfluence = 0.3f, tiltWidthInfluence = 1f, tiltSupported = true, tiltSizeScale = 2.8f,
+            tiltAspectRatio = 0.25f, tiltOpacityReduction = 0.2f, defaultStabilization = 10,
+        ),
+        BrushPreset(
+            id = "brush_soft_air", nameKo = "부드러운 에어브러시 (큰)", brushType = BrushType.AIRBRUSH,
+            defaultSizePx = 90f, maxSizePx = 300f, defaultOpacity = 0.35f, spacingRatio = 0.08f,
+            pressureSizeInfluence = 0.2f, pressureOpacityInfluence = 0.8f, tiltWidthInfluence = 0f, defaultStabilization = 5,
+        ),
+        BrushPreset(
+            id = "brush_crayon", nameKo = "크레용", brushType = BrushType.TEXTURE,
+            defaultSizePx = 16f, defaultOpacity = 0.9f, spacingRatio = 0.14f, pressureSizeInfluence = 0.35f,
+            pressureOpacityInfluence = 0.45f, tiltWidthInfluence = 0.5f, tiltSupported = true, textureGrain = 0.9f,
+            defaultStabilization = 8,
+        ),
+        BrushPreset(
+            id = "brush_flat_marker", nameKo = "넓은 마커 (채색)", brushType = BrushType.MARKER,
+            defaultSizePx = 40f, maxSizePx = 300f, defaultOpacity = 1f, spacingRatio = 0.1f,
+            pressureSizeInfluence = 0.1f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10,
+        ),
+        BrushPreset(
+            id = "brush_watercolor_wash", nameKo = "수채 번짐 (넓게)", brushType = BrushType.WATERCOLOR_STYLE,
+            defaultSizePx = 60f, maxSizePx = 300f, defaultOpacity = 0.45f, spacingRatio = 0.16f,
+            pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.5f, tiltWidthInfluence = 0.4f, tiltSupported = true,
+            wetness = 0.8f, defaultStabilization = 8,
+        ),
     )
 
     val DEFAULT_PALETTES: List<ColorPalette> = listOf(
@@ -356,6 +418,27 @@ object DefaultBrushes {
     )
 
     fun byId(id: String): BrushPreset = ALL.firstOrNull { it.id == id } ?: ALL.first()
+
+    /**
+     * The brush a stroke was drawn with: its built-in base brush with the settings recorded in the
+     * stroke applied on top (older strokes record none and get the built-in values).
+     */
+    fun effectivePreset(style: StrokeStyle): BrushPreset {
+        val base = ALL.firstOrNull { it.id == (style.baseBrushId ?: style.brushId) }
+            ?: ALL.firstOrNull { it.brushType == style.brushType }
+            ?: ALL.first()
+        return base.copy(
+            spacingRatio = style.spacingRatio ?: base.spacingRatio,
+            pressureSizeInfluence = style.pressureSizeInfluence ?: base.pressureSizeInfluence,
+            pressureOpacityInfluence = style.pressureOpacityInfluence ?: base.pressureOpacityInfluence,
+            pressureGamma = style.pressureGamma ?: base.pressureGamma,
+            tiltWidthInfluence = style.tiltWidthInfluence ?: base.tiltWidthInfluence,
+        )
+    }
+
+    /** Pressure curve recorded in a stroke (gamma only; the built-in floor/ceiling are kept). */
+    fun pressureCurveFor(style: StrokeStyle): PressureCurve =
+        PressureCurve(gamma = style.pressureGamma ?: 1f)
 
     fun byType(type: BrushType): BrushPreset = ALL.firstOrNull { it.brushType == type } ?: ALL.first()
 
@@ -447,10 +530,12 @@ object StrokeRasterizer {
     fun renderStroke(
         target: Bitmap,
         stroke: StrokeRecord,
-        preset: BrushPreset = DefaultBrushes.byId(stroke.style.brushId),
+        preset: BrushPreset = DefaultBrushes.effectivePreset(stroke.style),
         prngSeed: Long = 0L,
-        pressureCurve: PressureCurve = PressureCurve.LINEAR,
+        pressureCurve: PressureCurve = DefaultBrushes.pressureCurveFor(stroke.style),
         alphaLock: Boolean = false,
+        /** Confines the paint to this polygon (a lasso selection); empty = whole bitmap. */
+        clipPolygon: List<Vec2> = stroke.clipPolygon,
     ) {
         val points = if (stroke.renderedPoints.isNotEmpty()) {
             stroke.renderedPoints
@@ -460,6 +545,15 @@ object StrokeRasterizer {
         if (points.isEmpty()) return
 
         val canvas = Canvas(target)
+        if (clipPolygon.size >= 3) {
+            canvas.clipPath(
+                android.graphics.Path().apply {
+                    moveTo(clipPolygon[0].x, clipPolygon[0].y)
+                    for (k in 1 until clipPolygon.size) lineTo(clipPolygon[k].x, clipPolygon[k].y)
+                    close()
+                },
+            )
+        }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             strokeCap = Paint.Cap.ROUND

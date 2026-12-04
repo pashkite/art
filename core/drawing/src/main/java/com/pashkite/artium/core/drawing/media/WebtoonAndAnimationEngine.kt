@@ -118,6 +118,55 @@ object WebtoonEngine {
         return out
     }
 
+    /**
+     * Transparent layer with the panel layout for drawing under: white gutters outside the panels,
+     * panel borders and screentones. Put it above the drawing layers.
+     */
+    fun renderFrameLayer(doc: WebtoonDocument): Bitmap {
+        val out = Bitmap.createBitmap(doc.widthPx, doc.heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        if (doc.panels.isEmpty()) return out
+        // Gutters: everything outside the panels is white; the panels are cut back out.
+        canvas.drawColor(Color.WHITE)
+        val clear = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
+        for (p in doc.panels) canvas.drawRect(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom, clear)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        for (panel in doc.panels) {
+            val rectF = RectF(panel.bounds.left, panel.bounds.top, panel.bounds.right, panel.bounds.bottom)
+            if (panel.screentone != null) {
+                canvas.save()
+                canvas.clipRect(rectF)
+                drawScreentone(canvas, rectF, panel.screentone, panel.screentoneDensityPx.coerceIn(6, 48))
+                canvas.restore()
+            }
+            borderPaint.color = panel.borderColorArgb.toInt()
+            borderPaint.strokeWidth = panel.borderWidthPx
+            canvas.drawRect(rectF, borderPaint)
+        }
+        return out
+    }
+
+    /** Transparent layer with only the speech bubbles. */
+    fun renderBubbleLayer(doc: WebtoonDocument): Bitmap {
+        val out = Bitmap.createBitmap(doc.widthPx, doc.heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        for (bubble in doc.bubbles) drawSpeechBubble(canvas, bubble)
+        return out
+    }
+
+    /** Cuts a tall picture into slices of at most [sliceHeightPx] (the last one may be shorter). */
+    fun sliceBitmaps(rendered: Bitmap, sliceHeightPx: Int): List<Bitmap> {
+        val safe = max(64, sliceHeightPx)
+        val out = ArrayList<Bitmap>()
+        var y = 0
+        while (y < rendered.height) {
+            val h = min(safe, rendered.height - y)
+            out += Bitmap.createBitmap(rendered, 0, y, rendered.width, h)
+            y += h
+        }
+        return out
+    }
+
     fun exportVerticalSlices(
         renderedWebtoon: Bitmap,
         outputDir: File,
@@ -337,6 +386,44 @@ class AnimationTimelineController(
         _state.value = _state.value.copy(fps = fps.coerceIn(1, 24))
     }
 
+    /** Replaces a frame's picture (scaled to the frame size if needed). */
+    fun setFrameBitmap(index: Int, bitmap: Bitmap) {
+        val s = _state.value
+        if (index !in s.frames.indices) return
+        val fitted = if (bitmap.width == s.widthPx && bitmap.height == s.heightPx) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        } else {
+            Bitmap.createScaledBitmap(bitmap, s.widthPx, s.heightPx, true)
+        }
+        val frames = s.frames.toMutableList()
+        frames[index] = frames[index].copy(bitmap = fitted)
+        _state.value = s.copy(frames = frames)
+    }
+
+    /** Replaces the whole timeline (used when an artwork with saved frames is opened). */
+    fun restore(widthPx: Int, heightPx: Int, frames: List<AnimationFrame>, fps: Int, onionSkin: Boolean) {
+        if (frames.isEmpty()) return
+        _state.value = AnimationTimelineState(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            frames = frames,
+            currentFrameIndex = 0,
+            fps = fps.coerceIn(1, 24),
+            onionSkinEnabled = onionSkin,
+        )
+    }
+
+    /** Changes the frame size, scaling every existing frame. */
+    fun resize(widthPx: Int, heightPx: Int) {
+        val s = _state.value
+        if (s.widthPx == widthPx && s.heightPx == heightPx) return
+        _state.value = s.copy(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            frames = s.frames.map { it.copy(bitmap = Bitmap.createScaledBitmap(it.bitmap, widthPx, heightPx, true)) },
+        )
+    }
+
     fun setOnionSkin(enabled: Boolean) {
         _state.value = _state.value.copy(onionSkinEnabled = enabled)
     }
@@ -538,4 +625,34 @@ object SimpleGif89aEncoder {
         out.write(v and 0xFF)
         out.write((v shr 8) and 0xFF)
     }
+}
+
+/** Animation timeline settings and frame list as saved inside an .artium file (frame pictures are separate PNG parts). */
+@Serializable
+data class SavedAnimationMeta(
+    val widthPx: Int,
+    val heightPx: Int,
+    val fps: Int,
+    val onionSkin: Boolean,
+    val frames: List<SavedAnimationFrame>,
+)
+
+@Serializable
+data class SavedAnimationFrame(val id: String, val label: String)
+
+/** Byte encodings of the webtoon layout and animation settings for the document's extra parts. */
+object DocumentExtrasCodec {
+    fun encodeWebtoon(doc: WebtoonDocument): ByteArray =
+        com.pashkite.artium.core.model.ArtiumJson.encodeToString(WebtoonDocument.serializer(), doc).toByteArray(Charsets.UTF_8)
+
+    fun decodeWebtoon(bytes: ByteArray): WebtoonDocument? = runCatching {
+        com.pashkite.artium.core.model.ArtiumJson.decodeFromString(WebtoonDocument.serializer(), bytes.toString(Charsets.UTF_8))
+    }.getOrNull()
+
+    fun encodeAnimation(meta: SavedAnimationMeta): ByteArray =
+        com.pashkite.artium.core.model.ArtiumJson.encodeToString(SavedAnimationMeta.serializer(), meta).toByteArray(Charsets.UTF_8)
+
+    fun decodeAnimation(bytes: ByteArray): SavedAnimationMeta? = runCatching {
+        com.pashkite.artium.core.model.ArtiumJson.decodeFromString(SavedAnimationMeta.serializer(), bytes.toString(Charsets.UTF_8))
+    }.getOrNull()
 }

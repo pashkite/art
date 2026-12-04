@@ -60,6 +60,8 @@ data class ArtiumDocumentData(
     val manifest: ArtiumArchiveManifest,
     val layers: List<DrawingLayer>,
     val commands: List<DocumentCommand>,
+    /** Extra named parts saved with the artwork (animation frames, webtoon layout); "extras/" entries. */
+    val extras: Map<String, ByteArray> = emptyMap(),
 )
 
 /**
@@ -74,6 +76,7 @@ object ArtiumDocumentCodec {
         layers: List<DrawingLayer>,
         commands: List<DocumentCommand>,
         previewBitmap: Bitmap? = null,
+        extras: Map<String, ByteArray> = emptyMap(),
     ) {
         targetFile.parentFile?.mkdirs()
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp.${System.nanoTime()}")
@@ -124,6 +127,10 @@ object ArtiumDocumentCodec {
 
                     if (previewBitmap != null) {
                         writeEntry("preview.png", encodePng(previewBitmap))
+                    }
+                    for ((name, bytes) in extras) {
+                        require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) { "Unsafe extra name: $name" }
+                        writeEntry("extras/$name", bytes)
                     }
 
                     val checksumBytes = ArtiumJson.encodeToString(ArtiumChecksums(checksums)).toByteArray(Charsets.UTF_8)
@@ -210,7 +217,8 @@ object ArtiumDocumentCodec {
                 isPrivate = meta.isPrivate,
             )
         }
-        return ArtiumDocumentData(manifest = manifest, layers = layers, commands = commands)
+        val extras = entries.filterKeys { it.startsWith("extras/") }.mapKeys { it.key.removePrefix("extras/") }
+        return ArtiumDocumentData(manifest = manifest, layers = layers, commands = commands, extras = extras)
     }
 
     private fun encodePng(bitmap: Bitmap): ByteArray {
