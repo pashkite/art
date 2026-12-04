@@ -24,11 +24,14 @@ class PsdLayer(
 class PsdDocument(val widthPx: Int, val heightPx: Int, val layers: List<PsdLayer>, val warnings: List<String>)
 
 /**
- * Reads the pixel layers of a Photoshop PSD (version 1, 8- or 16-bit RGB; raw, PackBits or ZIP channels).
+ * Reads the pixel layers of a Photoshop PSD or PSB (8- or 16-bit RGB, CMYK or grayscale; raw, PackBits or ZIP channels).
  * Group markers and empty layers are skipped; adjustment/text/smart-object layers come in as the
  * pixels Photoshop stored for them. Unsupported files fail with a message saying why.
  */
 object LayeredPsdReader {
+    private const val MODE_GRAYSCALE = 1
+    private const val MODE_RGB = 3
+    private const val MODE_CMYK = 4
 
     fun read(input: InputStream): PsdDocument {
         val d = DataInputStream(input.buffered())
@@ -36,7 +39,9 @@ object LayeredPsdReader {
         val sig = String(ByteArray(4).also { d.readFully(it) }, Charsets.ISO_8859_1)
         require(sig == "8BPS") { "PSD 파일이 아닙니다." }
         val version = d.readUnsignedShort()
-        require(version == 1) { "PSB(대용량 PSD, 버전 $version)는 지원하지 않습니다." }
+        require(version == 1 || version == 2) { "알 수 없는 PSD 버전($version)입니다." }
+        // PSB (large document format, version 2) widens some length fields to 8 bytes.
+        val psb = version == 2
         d.skipFully(6)
         d.readUnsignedShort() // merged channel count
         val height = d.readInt()
@@ -45,16 +50,19 @@ object LayeredPsdReader {
         val mode = d.readUnsignedShort()
         require(depth == 8 || depth == 16) { "8비트·16비트 PSD만 지원합니다 (이 파일: ${depth}비트)." }
         if (depth == 16) warnings0 += "16비트 PSD를 8비트로 변환해 불러왔습니다."
-        require(mode == 3) { "RGB 색상 모드 PSD만 지원합니다 (이 파일 모드: $mode)." }
+        require(mode == MODE_GRAYSCALE || mode == MODE_RGB || mode == MODE_CMYK) {
+            "RGB·CMYK·그레이스케일 PSD만 지원합니다 (이 파일 색상 모드 번호: $mode)."
+        }
+        if (mode == MODE_CMYK) warnings0 += "CMYK PSD를 RGB로 단순 변환했습니다. 인쇄용 색 관리(ICC)는 적용하지 않아 색이 조금 다를 수 있습니다."
         d.skipFully(d.readInt().toLong()) // color mode data
         d.skipFully(d.readInt().toLong()) // image resources
 
-        val sectionLen = d.readInt().toLong() and 0xFFFFFFFFL
+        val sectionLen = if (psb) d.readLong() else d.readInt().toLong() and 0xFFFFFFFFL
         val warnings = ArrayList<String>(warnings0)
         if (sectionLen == 0L) {
             return PsdDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
         }
-        val layerInfoLen = d.readInt().toLong() and 0xFFFFFFFFL
+        val layerInfoLen = if (psb) d.readLong() else d.readInt().toLong() and 0xFFFFFFFFL
         if (layerInfoLen == 0L) {
             return PsdDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
         }
@@ -74,7 +82,9 @@ object LayeredPsdReader {
             val bottom = d.readInt()
             val right = d.readInt()
             val nch = d.readUnsignedShort()
-            val chans = (0 until nch).map { d.readShort().toInt() to (d.readInt().toLong() and 0xFFFFFFFFL) }
+            val chans = (0 until nch).map {
+                d.readShort().toInt() to (if (psb) d.readLong() else d.readInt().toLong() and 0xFFFFFFFFL)
+            }
             val blendSig = String(ByteArray(4).also { b -> d.readFully(b) }, Charsets.ISO_8859_1)
             require(blendSig == "8BIM") { "레이어 정보가 손상되었습니다." }
             val blend = String(ByteArray(4).also { b -> d.readFully(b) }, Charsets.ISO_8859_1)
@@ -94,21 +104,30 @@ object LayeredPsdReader {
             val planes = HashMap<Int, ByteArray>()
             for ((id, len) in r.channels) {
                 val data = ByteArray(len.toInt()).also { d.readFully(it) }
-                if (w > 0 && h > 0) planes[id] = decodeChannel(data, w, h, depth)
+                if (w > 0 && h > 0) planes[id] = decodeChannel(data, w, h, depth, psb)
             }
             // Section dividers (groups) carry no pixels; skip them and empty layers.
             if (w <= 0 || h <= 0) continue
-            val rr = planes[0]
-            val gg = planes[1]
-            val bb = planes[2]
-            if (rr == null || gg == null || bb == null) {
-                warnings += "'${r.name}' 레이어는 RGB 채널이 없어 건너뛰었습니다."
+            val aa = planes[-1]
+            val needed = when (mode) {
+                MODE_GRAYSCALE -> listOf(0)
+                MODE_CMYK -> listOf(0, 1, 2, 3)
+                else -> listOf(0, 1, 2)
+            }
+            if (needed.any { planes[it] == null }) {
+                warnings += "'${r.name}' 레이어는 색 채널이 빠져 있어 건너뛰었습니다."
                 continue
             }
-            val aa = planes[-1]
+            fun u(id: Int, i: Int) = planes.getValue(id)[i].toInt() and 0xFF
             val argb = IntArray(w * h) { i ->
                 val a = aa?.get(i)?.toInt()?.and(0xFF) ?: 255
-                (a shl 24) or ((rr[i].toInt() and 0xFF) shl 16) or ((gg[i].toInt() and 0xFF) shl 8) or (bb[i].toInt() and 0xFF)
+                val (r8, g8, b8) = when (mode) {
+                    MODE_GRAYSCALE -> Triple(u(0, i), u(0, i), u(0, i))
+                    // PSD stores CMYK inverted (255 = no ink): RGB = inverted ink x inverted black.
+                    MODE_CMYK -> Triple(u(0, i) * u(3, i) / 255, u(1, i) * u(3, i) / 255, u(2, i) * u(3, i) / 255)
+                    else -> Triple(u(0, i), u(1, i), u(2, i))
+                }
+                (a shl 24) or (r8 shl 16) or (g8 shl 8) or b8
             }
             val mapped = blendFromKey(r.blend)
             if (mapped == null) warnings += "'${r.name}'의 혼합 모드(${r.blend.trim()})는 지원하지 않아 표준으로 불러왔습니다."
@@ -156,6 +175,11 @@ object LayeredPsdReader {
             d.readUnsignedByte()
             consumed++
         }
+        return runCatching { unicodeName(d) }.getOrNull() ?: pascal
+    }
+
+    /** Looks for the "luni" block among the additional layer information; null if absent. */
+    private fun unicodeName(d: DataInputStream): String? {
         while (d.available() >= 12) {
             val sig = String(ByteArray(4).also { d.readFully(it) }, Charsets.ISO_8859_1)
             if (sig != "8BIM" && sig != "8B64") break
@@ -167,18 +191,19 @@ object LayeredPsdReader {
             }
             d.skipFully(len.toLong())
         }
-        return pascal
+        return null
     }
 
     /** One channel as 8-bit samples; 16-bit channels keep their high byte. */
-    private fun decodeChannel(data: ByteArray, w: Int, h: Int, depth: Int): ByteArray {
+    private fun decodeChannel(data: ByteArray, w: Int, h: Int, depth: Int, psb: Boolean = false): ByteArray {
         val bytesPerSample = depth / 8
         val rowBytes = w * bytesPerSample
         val d = DataInputStream(data.inputStream())
         val raw: ByteArray = when (val compression = d.readUnsignedShort()) {
             0 -> ByteArray(rowBytes * h).also { d.readFully(it) }
             1 -> {
-                val counts = IntArray(h) { d.readUnsignedShort() }
+                // Row byte counts are 2 bytes in PSD and 4 bytes in PSB.
+                val counts = IntArray(h) { if (psb) d.readInt() else d.readUnsignedShort() }
                 val out = ByteArray(rowBytes * h)
                 for (y in 0 until h) {
                     val row = ByteArray(counts[y]).also { d.readFully(it) }

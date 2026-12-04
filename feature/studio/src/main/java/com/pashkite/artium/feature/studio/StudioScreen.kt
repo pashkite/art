@@ -706,7 +706,14 @@ private fun DrawingWorkspaceContent(
                 ToolOptionsBar(ui, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
             ui.textDraftAt?.let { TextEntryDialog(viewModel) }
-            ui.referenceImage?.let { img -> ReferenceWindow(img, onClose = viewModel::closeReferenceWindow) }
+            ui.referenceImage?.let { img ->
+                ReferenceWindow(
+                    image = img,
+                    geometry = ui.referenceWindowGeometry,
+                    onGeometryChanged = viewModel::updateReferenceWindowGeometry,
+                    onClose = viewModel::closeReferenceWindow,
+                )
+            }
 
             if (ui.showLayerPanel) {
                 Surface(
@@ -1796,9 +1803,14 @@ private fun symmetryLabelKo(m: com.pashkite.artium.core.drawing.assist.SymmetryM
  * flip it. It is only a view; nothing is added to the artwork.
  */
 @Composable
-private fun ReferenceWindow(image: android.graphics.Bitmap, onClose: () -> Unit) {
-    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(40f, 120f)) }
-    var widthDp by remember { mutableStateOf(260f) }
+private fun ReferenceWindow(
+    image: android.graphics.Bitmap,
+    geometry: Triple<Float, Float, Float>,
+    onGeometryChanged: (Float, Float, Float) -> Unit,
+    onClose: () -> Unit,
+) {
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(geometry.first, geometry.second)) }
+    var widthDp by remember { mutableStateOf(geometry.third) }
     var flipped by remember { mutableStateOf(false) }
     val aspect = image.height.toFloat() / image.width.coerceAtLeast(1)
     Surface(
@@ -1814,7 +1826,7 @@ private fun ReferenceWindow(image: android.graphics.Bitmap, onClose: () -> Unit)
                 modifier = Modifier
                     .fillMaxWidth()
                     .pointerInput(Unit) {
-                        detectDragGestures { change, drag ->
+                        detectDragGestures(onDragEnd = { onGeometryChanged(offset.x, offset.y, widthDp) }) { change, drag ->
                             change.consume()
                             offset += drag
                         }
@@ -1823,8 +1835,14 @@ private fun ReferenceWindow(image: android.graphics.Bitmap, onClose: () -> Unit)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("참고", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(start = 6.dp))
-                TextButton(onClick = { widthDp = (widthDp - 60f).coerceAtLeast(140f) }) { Text("−") }
-                TextButton(onClick = { widthDp = (widthDp + 60f).coerceAtMost(720f) }) { Text("+") }
+                TextButton(onClick = {
+                    widthDp = (widthDp - 60f).coerceAtLeast(140f)
+                    onGeometryChanged(offset.x, offset.y, widthDp)
+                }) { Text("−") }
+                TextButton(onClick = {
+                    widthDp = (widthDp + 60f).coerceAtMost(720f)
+                    onGeometryChanged(offset.x, offset.y, widthDp)
+                }) { Text("+") }
                 TextButton(onClick = { flipped = !flipped }) { Text("반전") }
                 TextButton(onClick = onClose) { Text("닫기") }
             }

@@ -127,6 +127,8 @@ data class StudioUiState(
     val rulerKind: com.pashkite.artium.core.drawing.assist.RulerKind = com.pashkite.artium.core.drawing.assist.RulerKind.STRAIGHT,
     /** Picture shown in the floating reference window (not part of the artwork); null = window closed. */
     val referenceImage: android.graphics.Bitmap? = null,
+    /** Reference window position (x, y in px) and width (dp); remembered across restarts. */
+    val referenceWindowGeometry: Triple<Float, Float, Float> = Triple(40f, 120f, 260f),
     /** Where a new text was tapped, while its text dialog is open. */
     val textDraftAt: Vec2? = null,
     val saveStatus: SaveStatus = SaveStatus.IDLE,
@@ -198,6 +200,7 @@ class StudioViewModel(
     init {
         loadCustomBrushes()
         loadRecentColors()
+        loadReferenceWindowGeometry()
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.value = _uiState.value.copy(
@@ -1369,6 +1372,25 @@ class StudioViewModel(
             val bmp = withContext(ioDispatcher) { runCatching { ImageImport.decodeScaled(appContext, uri, maxSide = 1600) } }
             bmp.onSuccess { _uiState.value = _uiState.value.copy(referenceImage = it) }
                 .onFailure { banner("참고 이미지를 열지 못했습니다: ${it.message}") }
+        }
+    }
+
+    private val referenceGeometryFile: File get() = File(appContext.filesDir, "reference_window.txt")
+
+    fun updateReferenceWindowGeometry(x: Float, y: Float, widthDp: Float) {
+        val g = Triple(x, y, widthDp)
+        _uiState.value = _uiState.value.copy(referenceWindowGeometry = g)
+        viewModelScope.launch(ioDispatcher) { runCatching { referenceGeometryFile.writeText("$x,$y,$widthDp") } }
+    }
+
+    private fun loadReferenceWindowGeometry() {
+        viewModelScope.launch {
+            val g = withContext(ioDispatcher) {
+                runCatching {
+                    referenceGeometryFile.takeIf { it.exists() }?.readText()?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }
+                }.getOrNull()
+            }
+            if (g != null && g.size == 3) _uiState.value = _uiState.value.copy(referenceWindowGeometry = Triple(g[0], g[1], g[2]))
         }
     }
 

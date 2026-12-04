@@ -208,4 +208,50 @@ class LayeredPsdWriterTest {
         assertThat(px[5]).isEqualTo(Color.argb(0xFF, 0xAB, 0xCD, 0xEF))
         assertThat(doc.warnings.any { it.contains("16비트") }).isTrue()
     }
+
+    /** Minimal one-layer file with raw (uncompressed) 8-bit channels; [psb] writes the large-document variant. */
+    private fun rawPsd(psb: Boolean, mode: Int, w: Int, h: Int, channels: List<Pair<Int, ByteArray>>): ByteArray {
+        val bos = java.io.ByteArrayOutputStream()
+        val d = java.io.DataOutputStream(bos)
+        d.writeBytes("8BPS"); d.writeShort(if (psb) 2 else 1); d.write(ByteArray(6)); d.writeShort(channels.size)
+        d.writeInt(h); d.writeInt(w); d.writeShort(8); d.writeShort(mode); d.writeInt(0); d.writeInt(0)
+        val li = java.io.ByteArrayOutputStream()
+        val l = java.io.DataOutputStream(li)
+        l.writeShort(1)
+        l.writeInt(0); l.writeInt(0); l.writeInt(h); l.writeInt(w)
+        l.writeShort(channels.size)
+        for ((id, data) in channels) {
+            l.writeShort(id)
+            if (psb) l.writeLong((data.size + 2).toLong()) else l.writeInt(data.size + 2)
+        }
+        l.writeBytes("8BIM"); l.writeBytes("norm"); l.writeByte(255); l.writeByte(0); l.writeByte(0); l.writeByte(0)
+        l.writeInt(12); l.writeInt(0); l.writeInt(0); l.writeByte(3); l.writeBytes("lay")
+        for ((_, data) in channels) { l.writeShort(0); l.write(data) }
+        l.flush()
+        if (li.size() % 2 != 0) li.write(0)
+        if (psb) { d.writeLong((li.size() + 12).toLong()); d.writeLong(li.size().toLong()) } else { d.writeInt(li.size() + 8); d.writeInt(li.size()) }
+        d.write(li.toByteArray()); d.writeInt(0)
+        d.flush()
+        return bos.toByteArray()
+    }
+
+    @Test
+    fun readerHandlesPsbCmykAndGrayscale() {
+        val reader = com.pashkite.artium.core.drawing.codec.LayeredPsdReader
+        // PSB, RGB: 2x1 pixels.
+        val psb = reader.read(rawPsd(true, 3, 2, 1, listOf(0 to byteArrayOf(10, 20), 1 to byteArrayOf(30, 40), 2 to byteArrayOf(50, 60))).inputStream())
+        assertThat(psb.layers.single().argb.toList()).containsExactly(Color.rgb(10, 30, 50), Color.rgb(20, 40, 60)).inOrder()
+        // CMYK stored inverted: (255,255,255,255) = paper white; cyan ink (C=0 stored) gives no red.
+        val cmyk = reader.read(
+            rawPsd(false, 4, 2, 1, listOf(0 to byteArrayOf(-1, 0), 1 to byteArrayOf(-1, -1), 2 to byteArrayOf(-1, -1), 3 to byteArrayOf(-1, -1))).inputStream(),
+        )
+        assertThat(cmyk.layers.single().argb.toList()).containsExactly(Color.WHITE, Color.rgb(0, 255, 255)).inOrder()
+        assertThat(cmyk.warnings.any { it.contains("CMYK") }).isTrue()
+        // Grayscale.
+        val gray = reader.read(rawPsd(false, 1, 1, 1, listOf(0 to byteArrayOf(100))).inputStream())
+        assertThat(gray.layers.single().argb.single()).isEqualTo(Color.rgb(100, 100, 100))
+        // Unsupported colour modes still fail with a reason.
+        val lab = runCatching { reader.read(rawPsd(false, 9, 1, 1, listOf(0 to byteArrayOf(1))).inputStream()) }.exceptionOrNull()
+        assertThat(lab!!.message).contains("색상 모드")
+    }
 }
