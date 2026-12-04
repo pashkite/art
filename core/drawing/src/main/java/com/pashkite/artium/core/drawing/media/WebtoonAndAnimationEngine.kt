@@ -126,13 +126,10 @@ object WebtoonEngine {
         val out = Bitmap.createBitmap(doc.widthPx, doc.heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         if (doc.panels.isEmpty()) return out
-        // Gutters: everything outside the panels is white.
-        val gutter = android.graphics.Path().apply {
-            fillType = android.graphics.Path.FillType.EVEN_ODD
-            addRect(0f, 0f, doc.widthPx.toFloat(), doc.heightPx.toFloat(), android.graphics.Path.Direction.CW)
-            for (p in doc.panels) addRect(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom, android.graphics.Path.Direction.CW)
-        }
-        canvas.drawPath(gutter, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        // Gutters: everything outside the panels is white; the panels are cut back out.
+        canvas.drawColor(Color.WHITE)
+        val clear = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
+        for (p in doc.panels) canvas.drawRect(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom, clear)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         for (panel in doc.panels) {
             val rectF = RectF(panel.bounds.left, panel.bounds.top, panel.bounds.right, panel.bounds.bottom)

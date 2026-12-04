@@ -139,12 +139,8 @@ data class StudioUiState(
     val lastExportedMp4: GalleryExportResult? = null,
     val showStylusDebugHud: Boolean = false,
     val stylusTelemetry: StylusDebugTelemetry = StylusDebugTelemetry(),
-    val webtoonDoc: WebtoonDocument = WebtoonDocument(
-        panels = listOf(
-            WebtoonPanel(bounds = RectFModel(24f, 24f, 776f, 520f)),
-            WebtoonPanel(bounds = RectFModel(24f, 560f, 776f, 1120f)),
-        ),
-    ),
+    /** Panel layout; starts empty and is sized to the open canvas when panels are added. */
+    val webtoonDoc: WebtoonDocument = WebtoonDocument(),
     val statusBannerKo: String? = null,
 )
 
