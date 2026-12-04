@@ -63,6 +63,8 @@ import javax.inject.Inject
 data class SettingsUiState(
     val hasAiKey: Boolean = false,
     val selectedRestoreStrategy: RestoreConflictStrategy = RestoreConflictStrategy.KEEP_BOTH,
+    val driveLink: DriveBackupLink = DriveBackupLink(uri = null),
+    val driveBusy: Boolean = false,
     val statusMessageKo: String? = null,
 )
 
@@ -72,6 +74,7 @@ class SettingsViewModel @Inject constructor(
     private val secretStore: SecretStore,
     private val projectRepository: ProjectRepository,
     private val backupRepository: BackupRepository,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
     val settings: StateFlow<UserSettings> = settingsRepository.settings
@@ -83,6 +86,62 @@ class SettingsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(hasAiKey = secretStore.hasSecret(SecretKey.AI_PROVIDER_API_KEY))
+        }
+        reloadDriveLink()
+    }
+
+    private fun reloadDriveLink() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val link = DriveBackupStore.forContext(appContext).load()
+            _uiState.value = _uiState.value.copy(driveLink = link)
+        }
+    }
+
+    /** The user picked (created) the backup file in Google Drive: keep access and back up right away. */
+    fun linkDriveFile(uri: Uri) {
+        DriveBackupRunner.takePermission(appContext, uri)
+        viewModelScope.launch(Dispatchers.IO) {
+            val store = DriveBackupStore.forContext(appContext)
+            store.save(store.load().copy(uri = uri.toString(), lastError = null))
+            backupToDriveInternal()
+        }
+    }
+
+    fun backupToDrive() {
+        viewModelScope.launch(Dispatchers.IO) { backupToDriveInternal() }
+    }
+
+    private suspend fun backupToDriveInternal() {
+        _uiState.value = _uiState.value.copy(driveBusy = true)
+        val msg = DriveBackupRunner.backupNow(appContext, backupRepository)
+        _uiState.value = _uiState.value.copy(
+            driveBusy = false,
+            statusMessageKo = msg,
+            driveLink = DriveBackupStore.forContext(appContext).load(),
+        )
+    }
+
+    fun setDriveAutoBackup(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val store = DriveBackupStore.forContext(appContext)
+            store.save(store.load().copy(autoBackup = enabled))
+            _uiState.value = _uiState.value.copy(driveLink = store.load())
+        }
+    }
+
+    fun unlinkDrive() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val store = DriveBackupStore.forContext(appContext)
+            store.load().uri?.let { u ->
+                runCatching {
+                    appContext.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(u),
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
+            store.save(DriveBackupLink(uri = null))
+            _uiState.value = _uiState.value.copy(driveLink = store.load(), statusMessageKo = "구글 드라이브 연결을 해제했습니다. 드라이브에 있는 백업 파일은 그대로 남습니다.")
         }
     }
 
@@ -182,6 +241,10 @@ fun SettingsScreen(
             }
         }
     }
+
+    val driveLinkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri: Uri? -> if (uri != null) viewModel.linkDriveFile(uri) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -297,6 +360,36 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { viewModel.saveAiApiKey(apiKeyInput); apiKeyInput = "" }) { Text("안전 저장") }
                         OutlinedButton(onClick = viewModel::deleteAiApiKey, enabled = ui.hasAiKey) { Text("키 삭제") }
+                    }
+                }
+            }
+        }
+
+        // Google Drive backup (through the Drive app's file provider)
+        item {
+            val link = ui.driveLink
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("구글 드라이브 백업", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "드라이브에 백업 파일 하나를 만들어 두고, 그 파일을 최신 백업으로 덮어씁니다. 다른 기기에서는 아래 'SAF 백업 복원'에서 그 파일을 고르면 됩니다. 구글 드라이브 앱이 설치·로그인되어 있어야 하며, 업로드는 드라이브 앱이 인터넷 연결 시 합니다. API 키는 백업에 들어가지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!link.isLinked) {
+                        Button(onClick = { driveLinkLauncher.launch("artium_backup.zip") }) { Text("드라이브에 백업 파일 만들기") }
+                        Text("파일 선택 창 왼쪽 메뉴에서 'Google Drive'를 고르고 저장하세요.", style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        val last = if (link.lastBackupAtMs > 0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.KOREA).format(java.util.Date(link.lastBackupAtMs)) else "아직 없음"
+                        Text("마지막 백업: $last", style = MaterialTheme.typography.bodySmall)
+                        link.lastError?.let { Text("마지막 오류: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = viewModel::backupToDrive, enabled = !ui.driveBusy) { Text(if (ui.driveBusy) "백업 중…" else "지금 백업") }
+                            OutlinedButton(onClick = viewModel::unlinkDrive) { Text("연결 해제") }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("자동 백업 (앱을 나갈 때, 6시간마다 최대 1번)", modifier = Modifier.weight(1f))
+                            Switch(checked = link.autoBackup, onCheckedChange = viewModel::setDriveAutoBackup)
+                        }
                     }
                 }
             }
