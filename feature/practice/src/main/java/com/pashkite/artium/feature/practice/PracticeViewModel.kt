@@ -308,6 +308,36 @@ class PracticeViewModel @Inject constructor(
         }
     }
 
+    /** Saves the current pose as a picture the drawing studio can open as a reference layer or window. */
+    fun sendMannequinToStudio() {
+        val ui = _uiState.value
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val bmp = MannequinRenderer.render(ui.skeleton, ui.camera.copy(showJointAxes = false), 1080, 1080, selectedJointId = null)
+                    try {
+                        val target = com.pashkite.artium.core.drawing.codec.SharedReferenceFiles.mannequinPng(appContext.filesDir)
+                        target.parentFile?.mkdirs()
+                        val tmp = File(target.parentFile, target.name + ".tmp")
+                        tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        if (!tmp.renameTo(target)) {
+                            tmp.copyTo(target, overwrite = true)
+                            tmp.delete()
+                        }
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+            _uiState.value = _uiState.value.copy(
+                statusMessageKo = result.fold(
+                    onSuccess = { "자세를 드로잉으로 보냈습니다. 드로잉 → 편집 패널 → '3D 마네킹 자세'에서 쓸 수 있습니다." },
+                    onFailure = { "보내기 실패: ${it.message}" },
+                ),
+            )
+        }
+    }
+
     private fun wrapDegrees(d: Float): Float {
         var v = d % 360f
         if (v > 180f) v -= 360f

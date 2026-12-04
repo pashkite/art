@@ -72,10 +72,13 @@ enum class StudioTool {
     GRADIENT,
     SHAPE,
     TEXT,
+
+    /** Drag to place a ruler (straight, parallel or ellipse; kind chosen in the options bar). */
+    RULER,
 }
 
 /** Tools whose one-finger drag defines geometry instead of painting a stroke. */
-private val GEOMETRY_TOOLS = setOf(StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE)
+private val GEOMETRY_TOOLS = setOf(StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER)
 
 /**
  * How the canvas is shown on screen (zoom, pan, rotation, left-right mirror). Kept outside
@@ -143,6 +146,7 @@ class CanvasEditing(
     val onShape: (Vec2, Vec2) -> Unit = { _, _ -> },
     val onTextTap: (Vec2) -> Unit = {},
     val onTransformDrag: (Float, Float) -> Unit = { _, _ -> },
+    val onRuler: (Vec2, Vec2) -> Unit = { _, _ -> },
 )
 
 /** Finger travel (px) or twist below which a two/three-finger touch still counts as a tap (undo/redo). */
@@ -243,7 +247,12 @@ fun StudioCanvasView(
             sizePx = state.brushSizePx,
             opacity = state.brushOpacity,
             stabilization = state.stabilization,
-        ).takeIf { LiveStrokePreview.supports(it) && !state.shapeAutoCorrectionEnabled }
+        ).takeIf {
+            // Strokes that will be re-shaped on commit (auto shapes, rulers, perspective) show their
+            // snapped path instead of the raw brush preview.
+            LiveStrokePreview.supports(it) && !state.shapeAutoCorrectionEnabled &&
+                state.guides.ruler == null && !state.guides.perspective.enabled
+        }
     } else {
         null
     }
@@ -368,7 +377,7 @@ fun StudioCanvasView(
                                 activePointerId = -1
                                 activeRawPoints.clear()
                             }
-                            StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE -> Unit
+                            StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER -> Unit
                             else -> {
                                 val style = previewStyleOrNull()
                                 if (style != null) {
@@ -447,6 +456,7 @@ fun StudioCanvasView(
                                 )
                                 StudioTool.GRADIENT -> if (dragged) editing.onGradient(first, last)
                                 StudioTool.SHAPE -> if (dragged) editing.onShape(first, last)
+                                StudioTool.RULER -> if (dragged) editing.onRuler(first, last)
                                 else -> Unit
                             }
                         } else if (activePointerId != -1 && activeRawPoints.isNotEmpty()) {
@@ -613,11 +623,16 @@ fun StudioCanvasView(
 
             // Tools without a brush preview (eraser, liquify, smudge-type brushes) show the path.
             if (activeRawPoints.size >= 2 && !preview.isActive && activeTool !in GEOMETRY_TOOLS) {
+                var shown = activeRawPoints.map { Vec2(it.x, it.y) }
+                if (activeTool == StudioTool.BRUSH || activeTool == StudioTool.ERASER) {
+                    shown = DrawingGuides.snapToRuler(shown, state.guides.ruler)
+                    shown = DrawingGuides.snapToPerspective(shown, state.guides.perspective)
+                }
                 val path = Path()
-                val first = vp.documentToScreen(activeRawPoints[0].x, activeRawPoints[0].y)
+                val first = vp.documentToScreen(shown[0].x, shown[0].y)
                 path.moveTo(first.x, first.y)
-                for (i in 1 until activeRawPoints.size) {
-                    val p = vp.documentToScreen(activeRawPoints[i].x, activeRawPoints[i].y)
+                for (i in 1 until shown.size) {
+                    val p = vp.documentToScreen(shown[i].x, shown[i].y)
                     path.lineTo(p.x, p.y)
                 }
                 val latest = activeRawPoints.last()
@@ -638,6 +653,33 @@ fun StudioCanvasView(
                     },
                     style = Stroke(width = previewWidth),
                 )
+            }
+
+            // Ruler.
+            state.guides.ruler?.let { r ->
+                val rulerColor = Color(0xCC0EA5E9)
+                when (r.kind) {
+                    com.pashkite.artium.core.drawing.assist.RulerKind.ELLIPSE -> {
+                        val pts = ShapeGeometry.outline(ShapeKind.ELLIPSE, r.a, r.b)
+                        val path = Path()
+                        pts.forEachIndexed { i, p ->
+                            val sp = vp.documentToScreen(p.x, p.y)
+                            if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                        }
+                        drawPath(path, rulerColor, style = Stroke(width = 3f))
+                    }
+                    else -> {
+                        val dx = r.b.x - r.a.x
+                        val dy = r.b.y - r.a.y
+                        val far = (docW + docH).toFloat()
+                        val len = hypot(dx, dy).coerceAtLeast(1f)
+                        docLine(r.a.x - dx / len * far, r.a.y - dy / len * far, r.a.x + dx / len * far, r.a.y + dy / len * far, rulerColor, if (r.kind == com.pashkite.artium.core.drawing.assist.RulerKind.STRAIGHT) 3f else 1.5f)
+                    }
+                }
+                for (h in listOf(r.a, r.b)) {
+                    val sp = vp.documentToScreen(h.x, h.y)
+                    drawCircle(rulerColor, 7f, Offset(sp.x, sp.y))
+                }
             }
 
             // Selection outline (marching-ants style: white dashes over black).
@@ -667,6 +709,11 @@ fun StudioCanvasView(
                             if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
                         }
                         drawPath(path, accent, style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
+                    }
+                    StudioTool.RULER -> {
+                        val sa = vp.documentToScreen(a.x, a.y)
+                        val sb = vp.documentToScreen(b.x, b.y)
+                        drawLine(Color(0xCC0EA5E9), Offset(sa.x, sa.y), Offset(sb.x, sb.y), strokeWidth = 3f)
                     }
                     StudioTool.GRADIENT -> {
                         val sa = vp.documentToScreen(a.x, a.y)
@@ -762,6 +809,7 @@ private fun commitActiveStroke(
             autoCorrected = true
         }
     }
+    rendered = DrawingGuides.snapToRuler(rendered, state.guides.ruler)
     if (state.guides.perspective.enabled) {
         rendered = DrawingGuides.snapToPerspective(rendered, state.guides.perspective)
     }

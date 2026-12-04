@@ -121,6 +121,9 @@ data class StudioUiState(
     val gradientToTransparent: Boolean = true,
     val shapeKind: ShapeKind = ShapeKind.LINE,
     val shapeFilled: Boolean = false,
+    val rulerKind: com.pashkite.artium.core.drawing.assist.RulerKind = com.pashkite.artium.core.drawing.assist.RulerKind.STRAIGHT,
+    /** Picture shown in the floating reference window (not part of the artwork); null = window closed. */
+    val referenceImage: android.graphics.Bitmap? = null,
     /** Where a new text was tapped, while its text dialog is open. */
     val textDraftAt: Vec2? = null,
     val saveStatus: SaveStatus = SaveStatus.IDLE,
@@ -1333,11 +1336,89 @@ class StudioViewModel(
         }
     }
 
+    // ---- reference window / 3D mannequin pose ----
+
+    fun openReferenceWindow(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val bmp = withContext(ioDispatcher) { runCatching { ImageImport.decodeScaled(appContext, uri, maxSide = 1600) } }
+            bmp.onSuccess { _uiState.value = _uiState.value.copy(referenceImage = it) }
+                .onFailure { banner("참고 이미지를 열지 못했습니다: ${it.message}") }
+        }
+    }
+
+    fun closeReferenceWindow() {
+        _uiState.value = _uiState.value.copy(referenceImage = null)
+    }
+
+    /**
+     * Uses the pose last sent from the 3D mannequin screen: as a floating reference window, or as a
+     * reference layer on the canvas (excluded from export and timelapse) to draw over.
+     */
+    fun useMannequinPose(asLayer: Boolean) {
+        val file = com.pashkite.artium.core.drawing.codec.SharedReferenceFiles.mannequinPng(appContext.filesDir)
+        viewModelScope.launch {
+            val bmp = withContext(ioDispatcher) {
+                if (file.exists()) runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() else null
+            }
+            if (bmp == null) {
+                banner("보낸 3D 자세가 없습니다. 연습 → 3D 인체에서 '드로잉으로 보내기'를 먼저 누르세요.")
+                return@launch
+            }
+            if (!asLayer) {
+                _uiState.value = _uiState.value.copy(referenceImage = bmp)
+                return@launch
+            }
+            val st = drawingController.state.value
+            val png = withContext(ioDispatcher) { LayerFilters.encodePngBase64(bmp) }
+            val id = ArtiumId.newUuid()
+            drawingController.execute(
+                DocumentCommand.PlaceImage(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = id,
+                    isPrivateOrReference = true,
+                    name = "3D 자세 참고",
+                    pngBase64 = png,
+                    matrix = LayerFilters.fitMatrix(bmp.width, bmp.height, st.widthPx, st.heightPx),
+                    insertIndex = drawingController.state.value.layers.size,
+                    asReferenceLayer = true,
+                ),
+            )
+            bmp.recycle()
+            // Draw on a fresh layer above the pose, with the pose faded underneath.
+            drawingController.execute(
+                DocumentCommand.UpdateLayerProps(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = System.currentTimeMillis(),
+                    layerId = id,
+                    isPrivateOrReference = true,
+                    props = LayerProps(name = "3D 자세 참고", opacity = 0.45f, isReferenceLayer = true),
+                ),
+            )
+            addLayer(LayerType.RASTER)
+            banner("3D 자세를 참고 레이어(45%)로 깔고, 위에 새 레이어를 만들었습니다.")
+        }
+    }
+
     // ---- guides ----
 
     fun updateGuides(transform: (GuideSettings) -> GuideSettings) {
         drawingController.updateGuides(transform(drawingController.state.value.guides))
     }
+
+    /** Ruler tool: places a ruler from [a] to [b] of the chosen kind. */
+    fun placeRuler(a: Vec2, b: Vec2) {
+        val kind = _uiState.value.rulerKind
+        updateGuides { it.copy(ruler = com.pashkite.artium.core.drawing.assist.RulerGuide(a, b, kind)) }
+        banner("자를 놓았습니다. 브러시로 그리면 선이 자에 맞춰집니다. 끄려면 자 도구에서 '자 끄기'.")
+    }
+
+    fun setRulerKind(kind: com.pashkite.artium.core.drawing.assist.RulerKind) {
+        _uiState.value = _uiState.value.copy(rulerKind = kind)
+        updateGuides { g -> g.copy(ruler = g.ruler?.copy(kind = kind)) }
+    }
+
+    fun clearRuler() = updateGuides { it.copy(ruler = null) }
 
     fun setSymmetry(mode: SymmetryMode) {
         val st = drawingController.state.value

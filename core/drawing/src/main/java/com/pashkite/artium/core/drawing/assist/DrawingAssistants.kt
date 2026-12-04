@@ -157,12 +157,33 @@ data class PerspectiveGuideConfig(
 )
 
 @Serializable
+enum class RulerKind {
+    /** Strokes are laid onto the ruler line itself. */
+    STRAIGHT,
+
+    /** Strokes become straight lines parallel to the ruler, wherever they start (speed lines, hatching). */
+    PARALLEL,
+
+    /** Strokes are laid onto the ellipse inscribed in the ruler's rectangle (a to b). */
+    ELLIPSE,
+}
+
+@Serializable
+data class RulerGuide(
+    val a: Vec2,
+    val b: Vec2,
+    val kind: RulerKind = RulerKind.STRAIGHT,
+)
+
+@Serializable
 data class GuideSettings(
     val symmetryMode: SymmetryMode = SymmetryMode.NONE,
     val symmetryCenter: Vec2 = Vec2(512f, 512f),
     val gridMode: GridMode = GridMode.NONE,
     val gridSpacingPx: Float = 64f,
     val perspective: PerspectiveGuideConfig = PerspectiveGuideConfig(),
+    /** Active ruler, or null. */
+    val ruler: RulerGuide? = null,
 )
 
 /**
@@ -213,6 +234,42 @@ object DrawingGuides {
                 strokeId = "${stroke.strokeId}_sym_$idx",
                 renderedPoints = pts,
             )
+        }
+    }
+
+    /**
+     * Lays a stroke onto a ruler: each point is moved to the nearest point of the ruler line
+     * (straight), of the line through the stroke's start parallel to the ruler (parallel), or of the
+     * ruler ellipse (ellipse). The stroke keeps its own extent along the ruler.
+     */
+    fun snapToRuler(points: List<Vec2>, ruler: RulerGuide?): List<Vec2> {
+        if (ruler == null || points.isEmpty()) return points
+        return when (ruler.kind) {
+            RulerKind.STRAIGHT, RulerKind.PARALLEL -> {
+                val dx = ruler.b.x - ruler.a.x
+                val dy = ruler.b.y - ruler.a.y
+                val len = hypot(dx, dy)
+                if (len < 1f) return points
+                val ux = dx / len
+                val uy = dy / len
+                val origin = if (ruler.kind == RulerKind.STRAIGHT) ruler.a else points.first()
+                points.map { p ->
+                    val t = (p.x - origin.x) * ux + (p.y - origin.y) * uy
+                    Vec2(origin.x + ux * t, origin.y + uy * t)
+                }
+            }
+            RulerKind.ELLIPSE -> {
+                val cx = (ruler.a.x + ruler.b.x) / 2f
+                val cy = (ruler.a.y + ruler.b.y) / 2f
+                val rx = abs(ruler.b.x - ruler.a.x) / 2f
+                val ry = abs(ruler.b.y - ruler.a.y) / 2f
+                if (rx < 1f || ry < 1f) return points
+                points.map { p ->
+                    // Point on the ellipse in the direction of p (exact on circles, close on ellipses).
+                    val a = kotlin.math.atan2((p.y - cy) / ry, (p.x - cx) / rx)
+                    Vec2(cx + rx * cos(a), cy + ry * sin(a))
+                }
+            }
         }
     }
 

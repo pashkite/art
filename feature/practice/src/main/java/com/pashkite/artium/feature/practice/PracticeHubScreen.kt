@@ -299,6 +299,7 @@ private fun Mannequin3DTabContent(ui: PracticeUiState, viewModel: PracticeViewMo
             Text("저장 · 내보내기", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { viewModel.saveMannequinPose() }) { Text("자세 저장") }
+                OutlinedButton(onClick = { viewModel.sendMannequinToStudio() }) { Text("드로잉으로 보내기") }
                 Button(onClick = { viewModel.exportMannequinPng() }, enabled = !ui.mannequinExporting) {
                     Text(if (ui.mannequinExporting) "PNG 저장 중…" else "PNG로 갤러리 저장")
                 }

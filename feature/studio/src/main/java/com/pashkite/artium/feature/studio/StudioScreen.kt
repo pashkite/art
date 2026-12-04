@@ -1,5 +1,10 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Gradient
@@ -337,6 +342,7 @@ private fun DrawingWorkspaceContent(
                     onShape = viewModel::drawShape,
                     onTextTap = viewModel::beginTextAt,
                     onTransformDrag = viewModel::dragTransform,
+                    onRuler = viewModel::placeRuler,
                 ),
                 modifier = Modifier.fillMaxSize(),
             )
@@ -440,6 +446,7 @@ private fun DrawingWorkspaceContent(
                         ToolButton(ui, viewModel, StudioTool.GRADIENT, Icons.Filled.Gradient, "그라데이션")
                         ToolButton(ui, viewModel, StudioTool.SHAPE, Icons.Filled.Category, "도형")
                         ToolButton(ui, viewModel, StudioTool.TEXT, Icons.Filled.TextFields, "텍스트")
+                        ToolButton(ui, viewModel, StudioTool.RULER, Icons.Filled.Straighten, "자")
                         IconButton(onClick = viewModel::toggleEditPanel) {
                             Icon(
                                 Icons.Filled.AutoAwesome,
@@ -693,10 +700,11 @@ private fun DrawingWorkspaceContent(
             ui.transform?.let { t ->
                 TransformBar(t, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
-            if (ui.activeTool == StudioTool.GRADIENT || ui.activeTool == StudioTool.SHAPE) {
+            if (ui.activeTool == StudioTool.GRADIENT || ui.activeTool == StudioTool.SHAPE || ui.activeTool == StudioTool.RULER) {
                 ToolOptionsBar(ui, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
             ui.textDraftAt?.let { TextEntryDialog(viewModel) }
+            ui.referenceImage?.let { img -> ReferenceWindow(img, onClose = viewModel::closeReferenceWindow) }
 
             if (ui.showLayerPanel) {
                 Surface(
@@ -1468,6 +1476,17 @@ private fun ToolOptionsBar(ui: StudioUiState, viewModel: StudioViewModel, modifi
                 FilterChip(selected = ui.gradientToTransparent, onClick = { viewModel.setGradientOptions(ui.gradientRadial, true) }, label = { Text("→ 투명") })
                 FilterChip(selected = !ui.gradientToTransparent, onClick = { viewModel.setGradientOptions(ui.gradientRadial, false) }, label = { Text("→ 최근 색") })
                 Text("끌어서 방향 지정", style = MaterialTheme.typography.labelSmall)
+            } else if (ui.activeTool == StudioTool.RULER) {
+                val kinds = listOf(
+                    com.pashkite.artium.core.drawing.assist.RulerKind.STRAIGHT to "직선 자",
+                    com.pashkite.artium.core.drawing.assist.RulerKind.PARALLEL to "평행선 자",
+                    com.pashkite.artium.core.drawing.assist.RulerKind.ELLIPSE to "타원 자",
+                )
+                kinds.forEach { (k, label) ->
+                    FilterChip(selected = ui.rulerKind == k, onClick = { viewModel.setRulerKind(k) }, label = { Text(label) })
+                }
+                TextButton(onClick = viewModel::clearRuler) { Text("자 끄기") }
+                Text("끌어서 자 놓기", style = MaterialTheme.typography.labelSmall)
             } else {
                 ShapeKind.entries.forEach { k ->
                     FilterChip(selected = ui.shapeKind == k, onClick = { viewModel.setShapeOptions(k, ui.shapeFilled) }, label = { Text(k.labelKo) })
@@ -1610,6 +1629,15 @@ private fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: com
                 OutlinedButton(onClick = { pickReference.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("참고 레이어로") }
             }
             Text("참고 레이어는 내보내기·타임랩스에 들어가지 않습니다.", style = MaterialTheme.typography.labelSmall)
+            val pickWindow = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri != null) viewModel.openReferenceWindow(uri)
+            }
+            Text("참고 창 (캔버스 위에 띄우는 그림)", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { pickWindow.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("사진 띄우기") }
+                OutlinedButton(onClick = { viewModel.useMannequinPose(asLayer = false) }) { Text("3D 자세 띄우기") }
+            }
+            OutlinedButton(onClick = { viewModel.useMannequinPose(asLayer = true) }) { Text("3D 자세를 참고 레이어로 깔기") }
 
             Text("가이드", style = MaterialTheme.typography.titleMedium)
             Text("격자", style = MaterialTheme.typography.labelLarge)
@@ -1662,4 +1690,53 @@ private fun symmetryLabelKo(m: com.pashkite.artium.core.drawing.assist.SymmetryM
     com.pashkite.artium.core.drawing.assist.SymmetryMode.QUADRANT -> "4분할"
     com.pashkite.artium.core.drawing.assist.SymmetryMode.RADIAL_6 -> "방사 6"
     com.pashkite.artium.core.drawing.assist.SymmetryMode.RADIAL_8 -> "방사 8"
+}
+
+/**
+ * Floating reference picture over the canvas: drag the title bar to move, buttons to resize or
+ * flip it. It is only a view; nothing is added to the artwork.
+ */
+@Composable
+private fun ReferenceWindow(image: android.graphics.Bitmap, onClose: () -> Unit) {
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(40f, 120f)) }
+    var widthDp by remember { mutableStateOf(260f) }
+    var flipped by remember { mutableStateOf(false) }
+    val aspect = image.height.toFloat() / image.width.coerceAtLeast(1)
+    Surface(
+        modifier = Modifier
+            .offset { androidx.compose.ui.unit.IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
+            .width(widthDp.dp),
+        shape = RoundedCornerShape(10.dp),
+        tonalElevation = 8.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            offset += drag
+                        }
+                    }
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("참고", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                TextButton(onClick = { widthDp = (widthDp - 60f).coerceAtLeast(140f) }) { Text("−") }
+                TextButton(onClick = { widthDp = (widthDp + 60f).coerceAtMost(720f) }) { Text("+") }
+                TextButton(onClick = { flipped = !flipped }) { Text("반전") }
+                TextButton(onClick = onClose) { Text("닫기") }
+            }
+            androidx.compose.foundation.Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = "참고 그림",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height((widthDp * aspect).dp)
+                    .graphicsLayer { scaleX = if (flipped) -1f else 1f },
+            )
+        }
+    }
 }
