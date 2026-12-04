@@ -167,8 +167,9 @@ class MannequinKinematicsAndRenderTest {
         assertThat(fromLeft.lum(leftSide, cy)).isGreaterThan(fromLeft.lum(rightSide, cy))
         assertThat(fromRight.lum(rightSide, cy)).isGreaterThan(fromRight.lum(leftSide, cy))
 
-        // The floor shadow darkens floor pixels; turning it off removes it.
-        val top = cam.copy(pitchDeg = 60f, lightAzimuthDeg = 0f, lightElevationDeg = 45f)
+        // The floor shadow darkens floor pixels; turning it off removes it. Light from the figure's
+        // side so the shadow falls beside it (light from the front would hide it behind the body).
+        val top = cam.copy(pitchDeg = 60f, lightAzimuthDeg = 90f, lightElevationDeg = 45f)
         val withShadow = MannequinRenderer.render(base, top, 200, 200, supersample = 1)
         val noShadow = MannequinRenderer.render(base, top.copy(showFloorShadow = false), 200, 200, supersample = 1)
         var darker = 0
