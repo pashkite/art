@@ -25,6 +25,9 @@ enum class LayerFilterType {
     MOSAIC,
     GRAYSCALE,
     INVERT,
+
+    /** Makes pixels transparent (with a selection: erase the selected area). */
+    CLEAR,
 }
 
 /** Text of a text layer (the drawing module renders it). */

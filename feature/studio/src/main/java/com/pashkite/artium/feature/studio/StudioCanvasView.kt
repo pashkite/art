@@ -21,6 +21,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.setFrom
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -61,7 +63,19 @@ enum class StudioTool {
     SMART_FILL,
     EYEDROPPER,
     LIQUIFY,
+
+    /** Freehand lasso selection. */
+    LASSO,
+
+    /** Move / scale / rotate the active layer or its selection. */
+    MOVE,
+    GRADIENT,
+    SHAPE,
+    TEXT,
 }
+
+/** Tools whose one-finger drag defines geometry instead of painting a stroke. */
+private val GEOMETRY_TOOLS = setOf(StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE)
 
 /**
  * How the canvas is shown on screen (zoom, pan, rotation, left-right mirror). Kept outside
@@ -119,6 +133,18 @@ class CanvasViewState {
 @Composable
 fun rememberCanvasViewState(): CanvasViewState = remember { CanvasViewState() }
 
+/** Selection / transform state shown on the canvas and the callbacks of the geometry tools. */
+class CanvasEditing(
+    val selection: List<Vec2> = emptyList(),
+    val transform: TransformSession? = null,
+    val shapeKind: ShapeKind = ShapeKind.LINE,
+    val onSelection: (List<Vec2>) -> Unit = {},
+    val onGradient: (Vec2, Vec2) -> Unit = { _, _ -> },
+    val onShape: (Vec2, Vec2) -> Unit = { _, _ -> },
+    val onTextTap: (Vec2) -> Unit = {},
+    val onTransformDrag: (Float, Float) -> Unit = { _, _ -> },
+)
+
 /** Finger travel (px) or twist below which a two/three-finger touch still counts as a tap (undo/redo). */
 private const val TAP_SLOP_PX = 24f
 private const val TAP_TWIST_RAD = 0.08f
@@ -145,6 +171,7 @@ fun StudioCanvasView(
     onStrokeCommitted: (StrokeRecord) -> Unit = {},
     onCanvasEdited: () -> Unit = {},
     viewState: CanvasViewState = rememberCanvasViewState(),
+    editing: CanvasEditing = CanvasEditing(),
     modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsState()
@@ -336,6 +363,12 @@ fun StudioCanvasView(
                                 activePointerId = -1
                                 activeRawPoints.clear()
                             }
+                            StudioTool.TEXT -> {
+                                editing.onTextTap(docPt)
+                                activePointerId = -1
+                                activeRawPoints.clear()
+                            }
+                            StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE -> Unit
                             else -> {
                                 val style = previewStyleOrNull()
                                 if (style != null) {
@@ -367,6 +400,10 @@ fun StudioCanvasView(
                             val idx = event.findPointerIndex(activePointerId)
                             if (idx >= 0) {
                                 val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, viewport)
+                                if (activeTool == StudioTool.MOVE && editing.transform != null && activeRawPoints.isNotEmpty() && pts.isNotEmpty()) {
+                                    val prev = activeRawPoints.last()
+                                    editing.onTransformDrag(pts.last().x - prev.x, pts.last().y - prev.y)
+                                }
                                 activeRawPoints.addAll(pts)
                                 pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
                                 if (preview.isActive) {
@@ -379,7 +416,7 @@ fun StudioCanvasView(
                     }
                     MotionEvent.ACTION_POINTER_UP -> {
                         val liftedId = event.getPointerId(event.actionIndex)
-                        if (liftedId == activePointerId && activeRawPoints.isNotEmpty()) {
+                        if (liftedId == activePointerId && activeRawPoints.isNotEmpty() && activeTool !in GEOMETRY_TOOLS) {
                             // The pen left the screen before the resting hand did: finish the stroke now.
                             commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted)
                             onCanvasEdited()
@@ -400,6 +437,18 @@ fun StudioCanvasView(
                             edited = controller.undo()
                         } else if (maxPointersInGesture >= 3 && wasTap && tapDuration < 320L && threeFingerRedoEnabled) {
                             edited = controller.redo()
+                        } else if (activePointerId != -1 && activeRawPoints.isNotEmpty() && activeTool in GEOMETRY_TOOLS) {
+                            val first = Vec2(activeRawPoints.first().x, activeRawPoints.first().y)
+                            val last = Vec2(activeRawPoints.last().x, activeRawPoints.last().y)
+                            val dragged = hypot(last.x - first.x, last.y - first.y) * viewport.scale > 6f
+                            when (activeTool) {
+                                StudioTool.LASSO -> editing.onSelection(
+                                    if (dragged && activeRawPoints.size >= 3) activeRawPoints.map { Vec2(it.x, it.y) } else emptyList(),
+                                )
+                                StudioTool.GRADIENT -> if (dragged) editing.onGradient(first, last)
+                                StudioTool.SHAPE -> if (dragged) editing.onShape(first, last)
+                                else -> Unit
+                            }
                         } else if (activePointerId != -1 && activeRawPoints.isNotEmpty()) {
                             commitActiveStroke(
                                 controller = controller,
@@ -444,14 +493,32 @@ fun StudioCanvasView(
                 rotate(vp.rotationDegrees, pivot = Offset.Zero)
                 scale(if (vp.mirrored) -vp.scale else vp.scale, vp.scale, pivot = Offset.Zero)
             }) {
+                val session = editing.transform
+                val base = session?.baseComposite ?: compositeBitmap
                 drawImage(
-                    image = compositeBitmap.asImageBitmap(),
+                    image = base.asImageBitmap(),
                     srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(compositeBitmap.width, compositeBitmap.height),
+                    srcSize = IntSize(base.width, base.height),
                     dstOffset = IntOffset.Zero,
                     dstSize = IntSize(docW, docH),
                     filterQuality = quality,
                 )
+                if (session != null) {
+                    // The pixels being moved, drawn through the transform exactly as it will be applied.
+                    val m = androidx.compose.ui.graphics.Matrix()
+                    m.setFrom(android.graphics.Matrix().apply { setValues(session.matrixValues()) })
+                    withTransform({ transform(m) }) {
+                        drawImage(
+                            image = session.floating.asImageBitmap(),
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(session.floating.width, session.floating.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(docW, docH),
+                            alpha = session.floatingAlpha.coerceIn(0f, 1f),
+                            filterQuality = FilterQuality.Low,
+                        )
+                    }
+                }
                 // Stroke in progress, drawn with the real brush (read version so the frame refreshes).
                 if (previewVersion >= 0L && preview.isActive) {
                     drawImage(
@@ -484,6 +551,55 @@ fun StudioCanvasView(
                     gy += step
                 }
             }
+            fun docLine(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float = 1f) {
+                val p0 = vp.documentToScreen(x0, y0)
+                val p1 = vp.documentToScreen(x1, y1)
+                drawLine(color, Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = width)
+            }
+            val guideColor = Color(0x554F46E5)
+            if (guides.gridMode == GridMode.RULE_OF_THIRDS) {
+                for (k in 1..2) {
+                    docLine(docW * k / 3f, 0f, docW * k / 3f, docH.toFloat(), guideColor, 1.5f)
+                    docLine(0f, docH * k / 3f, docW.toFloat(), docH * k / 3f, guideColor, 1.5f)
+                }
+            }
+            if (guides.gridMode == GridMode.ISOMETRIC) {
+                // Lines at +-30 degrees and verticals, spaced by the grid spacing.
+                val step = guides.gridSpacingPx.coerceAtLeast(16f)
+                val slope = 0.57735f // tan 30
+                val span = docW + docH / slope
+                var c = -span
+                while (c < span) {
+                    docLine(c, 0f, c + docH / slope, docH.toFloat(), guideColor)
+                    docLine(c, docH.toFloat(), c + docH / slope, 0f, guideColor)
+                    c += step / slope
+                }
+                var vx = 0f
+                while (vx < docW) {
+                    docLine(vx, 0f, vx, docH.toFloat(), guideColor)
+                    vx += step / slope
+                }
+            }
+            if (guides.symmetryMode == SymmetryMode.RADIAL_6 || guides.symmetryMode == SymmetryMode.RADIAL_8) {
+                val n = if (guides.symmetryMode == SymmetryMode.RADIAL_6) 6 else 8
+                val c = guides.symmetryCenter
+                val r = (docW + docH).toFloat()
+                for (k in 0 until n) {
+                    val a = 2.0 * Math.PI * k / n
+                    docLine(c.x, c.y, c.x + r * kotlin.math.cos(a).toFloat(), c.y + r * kotlin.math.sin(a).toFloat(), Color(0x884F46E5), 1.5f)
+                }
+            }
+            if (guides.perspective.enabled && guides.perspective.vanishingPoints.isNotEmpty()) {
+                val hy = guides.perspective.horizonY
+                docLine(-docW.toFloat(), hy, docW * 2f, hy, Color(0x99E11D48), 1.5f)
+                for (vpt in guides.perspective.vanishingPoints) {
+                    // A fan of rays toward each vanishing point.
+                    for (k in 0..8) {
+                        val y = docH * k / 8f
+                        docLine(vpt.x, vpt.y, if (vpt.x < docW / 2f) docW.toFloat() else 0f, y, Color(0x33E11D48))
+                    }
+                }
+            }
             if (guides.symmetryMode == SymmetryMode.VERTICAL || guides.symmetryMode == SymmetryMode.QUADRANT) {
                 val p0 = vp.documentToScreen(guides.symmetryCenter.x, 0f)
                 val p1 = vp.documentToScreen(guides.symmetryCenter.x, docH.toFloat())
@@ -496,7 +612,7 @@ fun StudioCanvasView(
             }
 
             // Tools without a brush preview (eraser, liquify, smudge-type brushes) show the path.
-            if (activeRawPoints.size >= 2 && !preview.isActive) {
+            if (activeRawPoints.size >= 2 && !preview.isActive && activeTool !in GEOMETRY_TOOLS) {
                 val path = Path()
                 val first = vp.documentToScreen(activeRawPoints[0].x, activeRawPoints[0].y)
                 path.moveTo(first.x, first.y)
@@ -522,6 +638,61 @@ fun StudioCanvasView(
                     },
                     style = Stroke(width = previewWidth),
                 )
+            }
+
+            // Selection outline (marching-ants style: white dashes over black).
+            val session = editing.transform
+            val outline = if (session != null && session.selection.size >= 3) session.selection.map { session.mapPoint(it) } else editing.selection
+            if (outline.size >= 3) {
+                val path = Path()
+                outline.forEachIndexed { i, p ->
+                    val sp = vp.documentToScreen(p.x, p.y)
+                    if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                }
+                path.close()
+                drawPath(path, Color.Black, style = Stroke(width = 1.5f))
+                drawPath(path, Color.White, style = Stroke(width = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
+            }
+
+            // Geometry tools: show what the drag will make.
+            if (activeRawPoints.size >= 2 && activeTool in GEOMETRY_TOOLS && activeTool != StudioTool.MOVE) {
+                val a = activeRawPoints.first()
+                val b = activeRawPoints.last()
+                val accent = Color(0xFF4F46E5)
+                when (activeTool) {
+                    StudioTool.LASSO -> {
+                        val path = Path()
+                        activeRawPoints.forEachIndexed { i, p ->
+                            val sp = vp.documentToScreen(p.x, p.y)
+                            if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                        }
+                        drawPath(path, accent, style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
+                    }
+                    StudioTool.GRADIENT -> {
+                        val sa = vp.documentToScreen(a.x, a.y)
+                        val sb = vp.documentToScreen(b.x, b.y)
+                        drawLine(accent, Offset(sa.x, sa.y), Offset(sb.x, sb.y), strokeWidth = 2f)
+                        drawCircle(Color(state.selectedColorArgb), 9f, Offset(sa.x, sa.y))
+                        drawCircle(accent, 9f, Offset(sa.x, sa.y), style = Stroke(2f))
+                        drawCircle(accent, 9f, Offset(sb.x, sb.y), style = Stroke(2f))
+                    }
+                    StudioTool.SHAPE -> {
+                        val pts = ShapeGeometry.outline(editing.shapeKind, Vec2(a.x, a.y), Vec2(b.x, b.y))
+                        if (pts.size >= 2) {
+                            val path = Path()
+                            pts.forEachIndexed { i, p ->
+                                val sp = vp.documentToScreen(p.x, p.y)
+                                if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                            }
+                            drawPath(
+                                path,
+                                Color(state.selectedColorArgb).copy(alpha = 0.8f),
+                                style = Stroke(width = (state.brushSizePx * vp.scale).coerceAtLeast(1.5f)),
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
             }
 
             // S-Pen hover cursor ring

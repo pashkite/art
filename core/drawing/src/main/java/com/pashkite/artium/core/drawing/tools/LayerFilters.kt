@@ -50,6 +50,7 @@ object LayerFilters {
                 (c and 0xFF000000.toInt()) or (l shl 16) or (l shl 8) or l
             }
             LayerFilterType.INVERT -> IntArray(src.size) { i -> src[i] xor 0x00FFFFFF }
+            LayerFilterType.CLEAR -> IntArray(src.size)
         }
         if (selectionPolygon.size >= 3) {
             val mask = SelectionMask.lasso(w, h, selectionPolygon)
