@@ -6,20 +6,24 @@ import com.pashkite.artium.core.model.RawStylusPoint
 import com.pashkite.artium.core.model.StylusToolType
 import com.pashkite.artium.core.model.Vec2
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * 2D document viewport transform supporting pan, zoom, and rotation around pivot.
- * Keeps all drawing storage strictly in document coordinates.
+ * 2D document viewport: document -> screen is mirror (optional, flips document X), rotate, uniform
+ * scale, then offset. All drawing is stored in document coordinates; this only changes the view.
  */
 data class ViewportTransform(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val scale: Float = 1f,
     val rotationRadians: Float = 0f,
+    /** View flipped left-right (a common check for drawing mistakes); the artwork is not changed. */
+    val mirrored: Boolean = false,
 ) {
     init {
         require(scale > 0f && scale.isFinite()) { "Viewport scale must be positive finite, got $scale" }
@@ -28,39 +32,99 @@ data class ViewportTransform(
     fun screenToDocument(screenX: Float, screenY: Float): Vec2 {
         val dx = (screenX - offsetX) / scale
         val dy = (screenY - offsetY) / scale
-        if (rotationRadians == 0f) return Vec2(dx, dy)
-        val c = cos(-rotationRadians)
-        val s = sin(-rotationRadians)
-        return Vec2(dx * c - dy * s, dx * s + dy * c)
+        var x = dx
+        var y = dy
+        if (rotationRadians != 0f) {
+            val c = cos(-rotationRadians)
+            val s = sin(-rotationRadians)
+            x = dx * c - dy * s
+            y = dx * s + dy * c
+        }
+        return Vec2(if (mirrored) -x else x, y)
     }
 
     fun documentToScreen(docX: Float, docY: Float): Vec2 {
+        val mx = if (mirrored) -docX else docX
         val rx: Float
         val ry: Float
         if (rotationRadians == 0f) {
-            rx = docX
+            rx = mx
             ry = docY
         } else {
             val c = cos(rotationRadians)
             val s = sin(rotationRadians)
-            rx = docX * c - docY * s
-            ry = docX * s + docY * c
+            rx = mx * c - docY * s
+            ry = mx * s + docY * c
         }
         return Vec2(rx * scale + offsetX, ry * scale + offsetY)
     }
 
-    fun zoomAt(factor: Float, pivotScreenX: Float, pivotScreenY: Float, minScale: Float = 0.1f, maxScale: Float = 32f): ViewportTransform {
+    /** Rotation in degrees for drawing APIs. */
+    val rotationDegrees: Float get() = Math.toDegrees(rotationRadians.toDouble()).toFloat()
+
+    fun zoomAt(factor: Float, pivotScreenX: Float, pivotScreenY: Float, minScale: Float = MIN_SCALE, maxScale: Float = MAX_SCALE): ViewportTransform {
         val newScale = (scale * factor).coerceIn(minScale, maxScale)
         val docPivot = screenToDocument(pivotScreenX, pivotScreenY)
-        val after = copy(scale = newScale).documentToScreen(docPivot.x, docPivot.y)
-        return copy(
-            scale = newScale,
-            offsetX = offsetX + (pivotScreenX - after.x),
-            offsetY = offsetY + (pivotScreenY - after.y),
-        )
+        return copy(scale = newScale).keeping(docPivot, pivotScreenX, pivotScreenY)
     }
 
     fun panBy(dx: Float, dy: Float): ViewportTransform = copy(offsetX = offsetX + dx, offsetY = offsetY + dy)
+
+    /**
+     * Two-finger pinch/twist: the document point that was under the fingers' midpoint follows the
+     * midpoint, the view scales by the change in finger distance and turns by the change in angle.
+     */
+    fun applyTwoFingerGesture(
+        prevA: Vec2,
+        prevB: Vec2,
+        curA: Vec2,
+        curB: Vec2,
+        allowRotation: Boolean = true,
+        minScale: Float = MIN_SCALE,
+        maxScale: Float = MAX_SCALE,
+    ): ViewportTransform {
+        val prevMidX = (prevA.x + prevB.x) * 0.5f
+        val prevMidY = (prevA.y + prevB.y) * 0.5f
+        val curMidX = (curA.x + curB.x) * 0.5f
+        val curMidY = (curA.y + curB.y) * 0.5f
+        val prevDist = hypot(prevB.x - prevA.x, prevB.y - prevA.y)
+        val curDist = hypot(curB.x - curA.x, curB.y - curA.y)
+        val factor = if (prevDist > 1f && curDist > 1f) curDist / prevDist else 1f
+        var dAngle = 0f
+        if (allowRotation && prevDist > 1f && curDist > 1f) {
+            dAngle = normalizeAngle(
+                atan2(curB.y - curA.y, curB.x - curA.x) - atan2(prevB.y - prevA.y, prevB.x - prevA.x),
+            )
+        }
+        val docPivot = screenToDocument(prevMidX, prevMidY)
+        return copy(
+            scale = (scale * factor).coerceIn(minScale, maxScale),
+            rotationRadians = normalizeAngle(rotationRadians + dAngle),
+        ).keeping(docPivot, curMidX, curMidY)
+    }
+
+    /** Turns the view so that it is upright again if it is within [thresholdRadians] of upright. */
+    fun snapRotation(pivotScreenX: Float, pivotScreenY: Float, thresholdRadians: Float = SNAP_RADIANS): ViewportTransform {
+        if (rotationRadians == 0f || abs(rotationRadians) > thresholdRadians) return this
+        return withRotation(0f, pivotScreenX, pivotScreenY)
+    }
+
+    fun withRotation(radians: Float, pivotScreenX: Float, pivotScreenY: Float): ViewportTransform {
+        val docPivot = screenToDocument(pivotScreenX, pivotScreenY)
+        return copy(rotationRadians = normalizeAngle(radians)).keeping(docPivot, pivotScreenX, pivotScreenY)
+    }
+
+    /** Flips the view left-right about a screen point, which stays where it is. */
+    fun toggleMirror(pivotScreenX: Float, pivotScreenY: Float): ViewportTransform {
+        val docPivot = screenToDocument(pivotScreenX, pivotScreenY)
+        return copy(mirrored = !mirrored).keeping(docPivot, pivotScreenX, pivotScreenY)
+    }
+
+    /** Same view, moved so that document point [doc] appears at screen ([sx], [sy]). */
+    private fun keeping(doc: Vec2, sx: Float, sy: Float): ViewportTransform {
+        val now = documentToScreen(doc.x, doc.y)
+        return copy(offsetX = offsetX + (sx - now.x), offsetY = offsetY + (sy - now.y))
+    }
 
     fun fitBounds(
         docWidth: Float,
@@ -72,10 +136,23 @@ data class ViewportTransform(
         if (docWidth <= 0f || docHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return ViewportTransform()
         val availW = (viewWidth - paddingPx * 2f).coerceAtLeast(1f)
         val availH = (viewHeight - paddingPx * 2f).coerceAtLeast(1f)
-        val fitScale = minOf(availW / docWidth, availH / docHeight).coerceIn(0.1f, 32f)
-        val ox = (viewWidth - docWidth * fitScale) * 0.5f
-        val oy = (viewHeight - docHeight * fitScale) * 0.5f
-        return ViewportTransform(offsetX = ox, offsetY = oy, scale = fitScale, rotationRadians = 0f)
+        val fitScale = minOf(availW / docWidth, availH / docHeight).coerceIn(MIN_SCALE, MAX_SCALE)
+        // Upright, centred; the mirror setting is kept.
+        val centred = ViewportTransform(scale = fitScale, mirrored = mirrored)
+        return centred.keeping(Vec2(docWidth * 0.5f, docHeight * 0.5f), viewWidth * 0.5f, viewHeight * 0.5f)
+    }
+
+    companion object {
+        const val MIN_SCALE = 0.05f
+        const val MAX_SCALE = 32f
+        val SNAP_RADIANS: Float = (5.0 * PI / 180.0).toFloat()
+
+        fun normalizeAngle(a: Float): Float {
+            var r = a % (2f * PI.toFloat())
+            if (r > PI) r -= 2f * PI.toFloat()
+            if (r < -PI) r += 2f * PI.toFloat()
+            return r
+        }
     }
 }
 
@@ -180,9 +257,11 @@ object StylusMotionExtractor {
         return rawTilt.coerceIn(0f, HALF_PI)
     }
 
-    internal fun sanitizeOrientation(rawOrientation: Float, viewportRotationRadians: Float = 0f): Float {
+    internal fun sanitizeOrientation(rawOrientation: Float, viewportRotationRadians: Float = 0f, mirrored: Boolean = false): Float {
         if (!rawOrientation.isFinite()) return 0f
-        val adjusted = rawOrientation - viewportRotationRadians
+        val unrotated = rawOrientation - viewportRotationRadians
+        // A left-right mirrored view flips the pen's lean direction in document space.
+        val adjusted = if (mirrored) -unrotated else unrotated
         return if (adjusted.isFinite()) adjusted else 0f
     }
 
@@ -225,6 +304,7 @@ object StylusMotionExtractor {
             val histOrientation = sanitizeOrientation(
                 event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex, h),
                 viewport.rotationRadians,
+                viewport.mirrored,
             )
             out += RawStylusPoint(
                 x = doc.x,
@@ -246,6 +326,7 @@ object StylusMotionExtractor {
         val currOrientation = sanitizeOrientation(
             event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex),
             viewport.rotationRadians,
+            viewport.mirrored,
         )
         out += RawStylusPoint(
             x = currentDoc.x,

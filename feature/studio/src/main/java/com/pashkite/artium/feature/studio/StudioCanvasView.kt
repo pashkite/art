@@ -6,8 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,9 +19,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
@@ -28,11 +33,13 @@ import com.pashkite.artium.core.drawing.assist.GridMode
 import com.pashkite.artium.core.drawing.assist.ShapeAutoCorrector
 import com.pashkite.artium.core.drawing.assist.SymmetryMode
 import com.pashkite.artium.core.drawing.brush.ColorMixer
+import com.pashkite.artium.core.drawing.brush.LiveStrokePreview
 import com.pashkite.artium.core.drawing.engine.DrawingEngineController
 import com.pashkite.artium.core.drawing.input.HoverCursorState
 import com.pashkite.artium.core.drawing.input.InputFilterPolicy
 import com.pashkite.artium.core.drawing.input.StrokeStabilizer
 import com.pashkite.artium.core.drawing.input.StylusMotionExtractor
+import com.pashkite.artium.core.drawing.input.ViewportTransform
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.BrushType
 import com.pashkite.artium.core.model.DocumentCommand
@@ -44,6 +51,8 @@ import com.pashkite.artium.core.model.RawStylusPoint
 import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StylusToolType
 import com.pashkite.artium.core.model.Vec2
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 enum class StudioTool {
@@ -55,11 +64,71 @@ enum class StudioTool {
 }
 
 /**
- * Reusable Compose drawing canvas widget shared across Studio (UI06),
- * Learning Exercises (UI04), Croquis (UI08), and Copy Study (UI10).
- * Captures raw MotionEvent stylus telemetry (pressure/tilt/orientation/hover),
- * enforces palm rejection & S-Pen-only mode, supports 2/3-finger Undo/Redo,
- * and preserves `rawPoints` separately from stabilized/auto-corrected `renderedPoints`.
+ * How the canvas is shown on screen (zoom, pan, rotation, left-right mirror). Kept outside
+ * [com.pashkite.artium.core.drawing.engine.CanvasState] so a pinch gesture redraws only the canvas
+ * instead of recomposing the whole studio every frame. Hoisted so toolbar buttons can reset it.
+ */
+@Stable
+class CanvasViewState {
+    var viewport by mutableStateOf(ViewportTransform())
+    var viewWidth by mutableStateOf(0f)
+        internal set
+    var viewHeight by mutableStateOf(0f)
+        internal set
+    internal var fittedKey: Any? = null
+    private var docWidth = 0f
+    private var docHeight = 0f
+
+    internal fun setDocument(widthPx: Int, heightPx: Int) {
+        docWidth = widthPx.toFloat()
+        docHeight = heightPx.toFloat()
+    }
+
+    /** Whole canvas visible, upright and centred (mirror setting kept). */
+    fun fitToScreen() {
+        if (viewWidth <= 0f || docWidth <= 0f) return
+        viewport = viewport.fitBounds(docWidth, docHeight, viewWidth, viewHeight)
+    }
+
+    fun resetRotation() {
+        viewport = viewport.withRotation(0f, viewWidth * 0.5f, viewHeight * 0.5f)
+    }
+
+    fun rotateBy(degrees: Float) {
+        viewport = viewport.withRotation(
+            viewport.rotationRadians + Math.toRadians(degrees.toDouble()).toFloat(),
+            viewWidth * 0.5f,
+            viewHeight * 0.5f,
+        )
+    }
+
+    fun zoomBy(factor: Float) {
+        viewport = viewport.zoomAt(factor, viewWidth * 0.5f, viewHeight * 0.5f)
+    }
+
+    /** 100% = one document pixel per screen pixel. */
+    fun zoomToActualPixels() {
+        zoomBy(1f / viewport.scale)
+    }
+
+    fun toggleMirror() {
+        viewport = viewport.toggleMirror(viewWidth * 0.5f, viewHeight * 0.5f)
+    }
+}
+
+@Composable
+fun rememberCanvasViewState(): CanvasViewState = remember { CanvasViewState() }
+
+/** Finger travel (px) or twist below which a two/three-finger touch still counts as a tap (undo/redo). */
+private const val TAP_SLOP_PX = 24f
+private const val TAP_TWIST_RAD = 0.08f
+
+/**
+ * Reusable Compose drawing canvas widget (UI06).
+ * Captures raw MotionEvent stylus telemetry (pressure/tilt/orientation/hover), enforces palm
+ * rejection & S-Pen-only mode, two-finger pinch zoom / pan / rotate, 2/3-finger tap Undo/Redo, and
+ * shows the stroke in progress with the real brush. `rawPoints` stay separate from the
+ * stabilized/auto-corrected `renderedPoints`.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -74,6 +143,8 @@ fun StudioCanvasView(
     onStylusTelemetry: (com.pashkite.artium.core.drawing.input.StylusDebugTelemetry) -> Unit = {},
     onColorPicked: (Long) -> Unit = {},
     onStrokeCommitted: (StrokeRecord) -> Unit = {},
+    onCanvasEdited: () -> Unit = {},
+    viewState: CanvasViewState = rememberCanvasViewState(),
     modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsState()
@@ -88,8 +159,27 @@ fun StudioCanvasView(
     // pen redraws the canvas but no longer pushes a new CanvasState that recomposes the whole studio.
     var hoverCursor by remember { mutableStateOf(HoverCursorState()) }
 
+    // Two-finger navigation: last positions of the two tracked pointers and whether the fingers moved
+    // enough that the touch is a pinch rather than an undo tap.
+    val gestureIds = remember { IntArray(2) { -1 } }
+    val gestureLast = remember { FloatArray(4) }
+    val gestureStart = remember { FloatArray(4) }
+    var gestureMoved by remember { mutableStateOf(false) }
+
+    val preview = remember(state.widthPx, state.heightPx) { LiveStrokePreview(state.widthPx, state.heightPx) }
+    var previewVersion by remember { mutableLongStateOf(0L) }
+
     val compositeBitmap = remember(state.revision) {
         controller.renderComposite(excludePrivateAndRef = false)
+    }
+
+    viewState.setDocument(state.widthPx, state.heightPx)
+    LaunchedEffect(state.projectId, state.widthPx, state.heightPx, viewState.viewWidth, viewState.viewHeight) {
+        val key = listOf(state.projectId, state.widthPx, state.heightPx)
+        if (viewState.viewWidth > 0f && viewState.fittedKey != key) {
+            viewState.fitToScreen()
+            viewState.fittedKey = key
+        }
     }
 
     fun emitTelemetryIfEnabled(event: MotionEvent, lastPt: RawStylusPoint) {
@@ -120,28 +210,73 @@ fun StudioCanvasView(
         )
     }
 
+    fun previewStyleOrNull() = if (activeTool == StudioTool.BRUSH) {
+        state.selectedBrush.toStrokeStyle(
+            colorArgb = state.selectedColorArgb,
+            sizePx = state.brushSizePx,
+            opacity = state.brushOpacity,
+            stabilization = state.stabilization,
+        ).takeIf { LiveStrokePreview.supports(it) && !state.shapeAutoCorrectionEnabled }
+    } else {
+        null
+    }
+
+    fun cancelActiveStroke() {
+        activePointerId = -1
+        activeRawPoints.clear()
+        preview.clear()
+        previewVersion = preview.version
+    }
+
+    fun startNavigation(event: MotionEvent) {
+        cancelActiveStroke()
+        for (k in 0..1) {
+            gestureIds[k] = event.getPointerId(k)
+            gestureLast[k * 2] = event.getX(k)
+            gestureLast[k * 2 + 1] = event.getY(k)
+        }
+        gestureLast.copyInto(gestureStart)
+    }
+
+    fun continueNavigation(event: MotionEvent) {
+        val ia = event.findPointerIndex(gestureIds[0])
+        val ib = event.findPointerIndex(gestureIds[1])
+        if (ia < 0 || ib < 0) return
+        val ax = event.getX(ia); val ay = event.getY(ia)
+        val bx = event.getX(ib); val by = event.getY(ib)
+        viewState.viewport = viewState.viewport.applyTwoFingerGesture(
+            prevA = Vec2(gestureLast[0], gestureLast[1]),
+            prevB = Vec2(gestureLast[2], gestureLast[3]),
+            curA = Vec2(ax, ay),
+            curB = Vec2(bx, by),
+        )
+        gestureLast[0] = ax; gestureLast[1] = ay; gestureLast[2] = bx; gestureLast[3] = by
+        if (!gestureMoved) {
+            val travel = maxOf(
+                hypot(ax - gestureStart[0], ay - gestureStart[1]),
+                hypot(bx - gestureStart[2], by - gestureStart[3]),
+            )
+            val startAngle = kotlin.math.atan2(gestureStart[3] - gestureStart[1], gestureStart[2] - gestureStart[0])
+            val angle = kotlin.math.atan2(by - ay, bx - ax)
+            val twist = abs(ViewportTransform.normalizeAngle(angle - startAngle))
+            if (travel > TAP_SLOP_PX || twist > TAP_TWIST_RAD) gestureMoved = true
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFFEAECEF))
             .onSizeChanged { size ->
-                if (size.width > 0 && size.height > 0 && state.viewport.scale == 1f && state.viewport.offsetX == 0f) {
-                    controller.updateViewport(
-                        state.viewport.fitBounds(
-                            docWidth = state.widthPx.toFloat(),
-                            docHeight = state.heightPx.toFloat(),
-                            viewWidth = size.width.toFloat(),
-                            viewHeight = size.height.toFloat(),
-                        ),
-                    )
-                }
+                viewState.viewWidth = size.width.toFloat()
+                viewState.viewHeight = size.height.toFloat()
             }
             .pointerInteropFilter { event ->
-                val action = event.actionMasked
-                when (action) {
+                val viewport = viewState.viewport
+                when (event.actionMasked) {
                     MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                         val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
-                        val doc = state.viewport.screenToDocument(event.x, event.y)
+                        val doc = viewport.screenToDocument(event.x, event.y)
                         isStylusActive = tool == StylusToolType.STYLUS || tool == StylusToolType.ERASER
                         hoverCursor = HoverCursorState(
                             visible = true,
@@ -158,6 +293,7 @@ fun StudioCanvasView(
                     }
                     MotionEvent.ACTION_DOWN -> {
                         maxPointersInGesture = 1
+                        gestureMoved = false
                         gestureStartTimeMs = event.eventTime
                         val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
                         if (tool == StylusToolType.STYLUS || tool == StylusToolType.ERASER) {
@@ -168,7 +304,7 @@ fun StudioCanvasView(
                         }
                         activePointerId = event.getPointerId(0)
                         activeRawPoints.clear()
-                        val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, 0, state.viewport)
+                        val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, 0, viewport)
                         activeRawPoints.addAll(pts)
                         pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
 
@@ -196,39 +332,74 @@ fun StudioCanvasView(
                                         referenceMode = FillReferenceMode.VISIBLE_LAYERS,
                                     ),
                                 )
+                                onCanvasEdited()
                                 activePointerId = -1
                                 activeRawPoints.clear()
                             }
-                            else -> Unit
+                            else -> {
+                                val style = previewStyleOrNull()
+                                if (style != null) {
+                                    preview.begin(style, state.stabilization)
+                                    preview.add(pts)
+                                    previewVersion = preview.version
+                                }
+                            }
                         }
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
-                        maxPointersInGesture = maxOf(maxPointersInGesture, event.pointerCount)
-                        // Cancel active stroke if multi-finger gesture begins
-                        if (event.pointerCount >= 2) {
-                            activePointerId = -1
-                            activeRawPoints.clear()
+                        val activeIdx = if (activePointerId != -1) event.findPointerIndex(activePointerId) else -1
+                        val activeToolType = if (activeIdx >= 0) InputFilterPolicy.fromMotionToolType(event.getToolType(activeIdx)) else null
+                        if (activeToolType == StylusToolType.STYLUS || activeToolType == StylusToolType.ERASER) {
+                            // A hand resting on the screen while the S Pen draws must not stop the stroke.
+                            return@pointerInteropFilter true
                         }
+                        maxPointersInGesture = maxOf(maxPointersInGesture, event.pointerCount)
+                        // A second finger turns the touch into navigation (or an undo/redo tap): the
+                        // finger stroke that had just started is discarded, as before.
+                        if (event.pointerCount == 2) startNavigation(event) else if (event.pointerCount > 2) cancelActiveStroke()
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (activePointerId != -1) {
+                        if (event.pointerCount >= 2 && gestureIds[0] != -1) {
+                            continueNavigation(event)
+                        } else if (activePointerId != -1) {
                             val idx = event.findPointerIndex(activePointerId)
                             if (idx >= 0) {
-                                val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, state.viewport)
+                                val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, viewport)
                                 activeRawPoints.addAll(pts)
                                 pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
+                                if (preview.isActive) {
+                                    preview.add(pts)
+                                    previewVersion = preview.version
+                                }
                             }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        val liftedId = event.getPointerId(event.actionIndex)
+                        if (liftedId == activePointerId && activeRawPoints.isNotEmpty()) {
+                            // The pen left the screen before the resting hand did: finish the stroke now.
+                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted)
+                            onCanvasEdited()
+                            cancelActiveStroke()
+                        }
+                        // Lifting one of the navigation fingers ends navigation; the rest of the touch is ignored.
+                        if (liftedId == gestureIds[0] || liftedId == gestureIds[1]) {
+                            gestureIds[0] = -1
+                            gestureIds[1] = -1
                         }
                         true
                     }
                     MotionEvent.ACTION_UP -> {
                         val tapDuration = event.eventTime - gestureStartTimeMs
-                        if (maxPointersInGesture == 2 && tapDuration < 280L && twoFingerUndoEnabled) {
-                            controller.undo()
-                        } else if (maxPointersInGesture >= 3 && tapDuration < 320L && threeFingerRedoEnabled) {
-                            controller.redo()
+                        val wasTap = !gestureMoved
+                        var edited = false
+                        if (maxPointersInGesture == 2 && wasTap && tapDuration < 280L && twoFingerUndoEnabled) {
+                            edited = controller.undo()
+                        } else if (maxPointersInGesture >= 3 && wasTap && tapDuration < 320L && threeFingerRedoEnabled) {
+                            edited = controller.redo()
                         } else if (activePointerId != -1 && activeRawPoints.isNotEmpty()) {
                             commitActiveStroke(
                                 controller = controller,
@@ -236,17 +407,24 @@ fun StudioCanvasView(
                                 rawPoints = activeRawPoints.toList(),
                                 onStrokeCommitted = onStrokeCommitted,
                             )
+                            edited = true
                         }
-                        activePointerId = -1
-                        activeRawPoints.clear()
+                        if (maxPointersInGesture >= 2 && gestureMoved) {
+                            viewState.viewport = viewState.viewport.snapRotation(viewState.viewWidth * 0.5f, viewState.viewHeight * 0.5f)
+                        }
+                        if (edited) onCanvasEdited()
+                        cancelActiveStroke()
+                        gestureIds[0] = -1
+                        gestureIds[1] = -1
                         maxPointersInGesture = 0
                         isStylusActive = false
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         // Cleanly discard cancelled strokes (e.g., palm rejection / OS interrupt)
-                        activePointerId = -1
-                        activeRawPoints.clear()
+                        cancelActiveStroke()
+                        gestureIds[0] = -1
+                        gestureIds[1] = -1
                         maxPointersInGesture = 0
                         isStylusActive = false
                         true
@@ -256,50 +434,69 @@ fun StudioCanvasView(
             },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val vp = state.viewport
-            val topLeft = vp.documentToScreen(0f, 0f)
-            val drawW = (state.widthPx * vp.scale).roundToInt().coerceAtLeast(1)
-            val drawH = (state.heightPx * vp.scale).roundToInt().coerceAtLeast(1)
-
-            // Draw composited canvas bitmap
-            drawImage(
-                image = compositeBitmap.asImageBitmap(),
-                dstOffset = IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
-                dstSize = IntSize(drawW, drawH),
-            )
+            val vp = viewState.viewport
+            val docW = state.widthPx
+            val docH = state.heightPx
+            // Pixel-exact when zoomed in far enough to see individual pixels.
+            val quality = if (vp.scale >= 2f) FilterQuality.None else FilterQuality.Low
+            withTransform({
+                translate(vp.offsetX, vp.offsetY)
+                rotate(vp.rotationDegrees, pivot = Offset.Zero)
+                scale(if (vp.mirrored) -vp.scale else vp.scale, vp.scale, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image = compositeBitmap.asImageBitmap(),
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(compositeBitmap.width, compositeBitmap.height),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(docW, docH),
+                    filterQuality = quality,
+                )
+                // Stroke in progress, drawn with the real brush (read version so the frame refreshes).
+                if (previewVersion >= 0L && preview.isActive) {
+                    drawImage(
+                        image = preview.bitmap.asImageBitmap(),
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(preview.widthPx, preview.heightPx),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(docW, docH),
+                        filterQuality = quality,
+                    )
+                }
+            }
 
             // Draw grid / symmetry / perspective guide overlays (never persisted to canvas)
             val guides = state.guides
             if (guides.gridMode == GridMode.SQUARE) {
                 val step = guides.gridSpacingPx.coerceAtLeast(16f)
                 var gx = step
-                while (gx < state.widthPx) {
+                while (gx < docW) {
                     val p0 = vp.documentToScreen(gx, 0f)
-                    val p1 = vp.documentToScreen(gx, state.heightPx.toFloat())
+                    val p1 = vp.documentToScreen(gx, docH.toFloat())
                     drawLine(Color(0x334F46E5), Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = 1f)
                     gx += step
                 }
                 var gy = step
-                while (gy < state.heightPx) {
+                while (gy < docH) {
                     val p0 = vp.documentToScreen(0f, gy)
-                    val p1 = vp.documentToScreen(state.widthPx.toFloat(), gy)
+                    val p1 = vp.documentToScreen(docW.toFloat(), gy)
                     drawLine(Color(0x334F46E5), Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = 1f)
                     gy += step
                 }
             }
             if (guides.symmetryMode == SymmetryMode.VERTICAL || guides.symmetryMode == SymmetryMode.QUADRANT) {
                 val p0 = vp.documentToScreen(guides.symmetryCenter.x, 0f)
-                val p1 = vp.documentToScreen(guides.symmetryCenter.x, state.heightPx.toFloat())
+                val p1 = vp.documentToScreen(guides.symmetryCenter.x, docH.toFloat())
                 drawLine(Color(0x994F46E5), Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = 2f)
             }
             if (guides.symmetryMode == SymmetryMode.HORIZONTAL || guides.symmetryMode == SymmetryMode.QUADRANT) {
                 val p0 = vp.documentToScreen(0f, guides.symmetryCenter.y)
-                val p1 = vp.documentToScreen(state.widthPx.toFloat(), guides.symmetryCenter.y)
+                val p1 = vp.documentToScreen(docW.toFloat(), guides.symmetryCenter.y)
                 drawLine(Color(0x994F46E5), Offset(p0.x, p0.y), Offset(p1.x, p1.y), strokeWidth = 2f)
             }
 
-            // Live stroke preview while stylus is down (reflects active tilt footprint)
-            if (activeRawPoints.size >= 2) {
+            // Tools without a brush preview (eraser, liquify, smudge-type brushes) show the path.
+            if (activeRawPoints.size >= 2 && !preview.isActive) {
                 val path = Path()
                 val first = vp.documentToScreen(activeRawPoints[0].x, activeRawPoints[0].y)
                 path.moveTo(first.x, first.y)

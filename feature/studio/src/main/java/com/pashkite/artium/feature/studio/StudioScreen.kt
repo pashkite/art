@@ -1,5 +1,12 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.RotateLeft
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Flip
+import kotlin.math.roundToInt
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -216,6 +223,7 @@ private fun DrawingWorkspaceContent(
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
+    val canvasView = rememberCanvasViewState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (!ui.focusMode) {
@@ -297,8 +305,11 @@ private fun DrawingWorkspaceContent(
                 debugTelemetryEnabled = BuildConfig.DEBUG && ui.showStylusDebugHud,
                 onStylusTelemetry = viewModel::updateStylusTelemetry,
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
+                onCanvasEdited = viewModel::notifyCanvasEdited,
+                viewState = canvasView,
                 modifier = Modifier.fillMaxSize(),
             )
+            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp))
 
             // Debug-only S-Pen Tilt & Orientation Diagnostic HUD (BuildConfig.DEBUG)
             if (BuildConfig.DEBUG && ui.showStylusDebugHud) {
@@ -1129,5 +1140,42 @@ private fun NewCanvasSection(
             },
             modifier = Modifier.testTag("create_canvas_button"),
         ) { Text("이 크기로 새 작품 만들기") }
+    }
+}
+
+/**
+ * Zoom / rotate / mirror controls over the canvas. Two-finger pinch and twist do the same; this bar
+ * shows the current state and offers exact resets.
+ */
+@Composable
+private fun CanvasNavigationBar(view: CanvasViewState, modifier: Modifier = Modifier) {
+    val vp = view.viewport
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        tonalElevation = 3.dp,
+        shadowElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+            IconButton(onClick = { view.zoomBy(1f / 1.25f) }) { Icon(Icons.Filled.ZoomOut, contentDescription = "축소") }
+            TextButton(onClick = view::zoomToActualPixels) {
+                Text("${(vp.scale * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            }
+            IconButton(onClick = { view.zoomBy(1.25f) }) { Icon(Icons.Filled.ZoomIn, contentDescription = "확대") }
+            IconButton(onClick = view::fitToScreen) { Icon(Icons.Filled.FitScreen, contentDescription = "화면에 맞추기") }
+            IconButton(onClick = { view.rotateBy(-15f) }) { Icon(Icons.Filled.RotateLeft, contentDescription = "왼쪽으로 15도 회전") }
+            TextButton(onClick = view::resetRotation) {
+                Text("${vp.rotationDegrees.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
+            }
+            IconButton(onClick = { view.rotateBy(15f) }) { Icon(Icons.Filled.RotateRight, contentDescription = "오른쪽으로 15도 회전") }
+            IconButton(onClick = view::toggleMirror) {
+                Icon(
+                    Icons.Filled.Flip,
+                    contentDescription = if (vp.mirrored) "좌우 반전 보기 끄기" else "좌우 반전 보기",
+                    tint = if (vp.mirrored) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 }
