@@ -8,11 +8,11 @@ import com.pashkite.artium.core.drawing.brush.DefaultBrushes
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
 import com.pashkite.artium.core.drawing.codec.ArtiumArchiveManifest
 import com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec
-import com.pashkite.artium.core.drawing.input.HoverCursorState
 import com.pashkite.artium.core.drawing.input.PressureCurve
 import com.pashkite.artium.core.drawing.input.ViewportTransform
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
+import com.pashkite.artium.core.drawing.layer.VectorLayerCache
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportResult
 import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
@@ -58,7 +58,6 @@ data class CanvasState(
     val shapeAutoCorrectionEnabled: Boolean = false,
     val guides: GuideSettings = GuideSettings(),
     val viewport: ViewportTransform = ViewportTransform(),
-    val hoverCursor: HoverCursorState = HoverCursorState(),
     val pressureCurve: PressureCurve = PressureCurve.LINEAR,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -359,6 +358,7 @@ class DrawingEngineController(
     private var nextSequenceId: Long = 1L
     private val commandHistory = mutableListOf<DocumentCommand>()
     private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes)
+    private val vectorCache = VectorLayerCache()
 
     private val initialLayerId = ArtiumId.newUuid()
     private val initialLayers = mutableListOf(
@@ -562,10 +562,6 @@ class DrawingEngineController(
         _state.value = _state.value.copy(viewport = viewport)
     }
 
-    fun updateHoverCursor(cursor: HoverCursorState) {
-        _state.value = _state.value.copy(hoverCursor = cursor)
-    }
-
     /** Strokes that are part of the artwork now: undone strokes are excluded, redone ones included. */
     fun getAllRecordedStrokes(): List<StrokeRecord> =
         DocumentCommandHistory.effectiveCommands(commandHistory)
@@ -600,6 +596,7 @@ class DrawingEngineController(
         newHeightPx: Int = 1080,
     ) {
         history.clear()
+        vectorCache.clear()
         commandHistory.clear()
         nextSequenceId = 1L
 
@@ -641,6 +638,7 @@ class DrawingEngineController(
 
     fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
         history.clear()
+        vectorCache.clear()
         commandHistory.clear()
 
         commandHistory.addAll(data.commands)
@@ -683,12 +681,14 @@ class DrawingEngineController(
         transparentBackground: Boolean = false,
     ): Bitmap {
         val s = _state.value
+        vectorCache.retainOnly(s.layers.mapTo(HashSet()) { it.id })
         return LayerCompositor.composite(
             widthPx = s.widthPx,
             heightPx = s.heightPx,
             layers = s.layers,
             backgroundColorArgb = if (transparentBackground) Color.TRANSPARENT else Color.WHITE,
             excludePrivateAndRef = excludePrivateAndRef,
+            vectorCache = vectorCache,
         )
     }
 
@@ -739,6 +739,7 @@ class DrawingEngineController(
             layers = layersSnapshot,
             backgroundColorArgb = Color.WHITE,
             excludePrivateAndRef = true,
+            vectorCache = vectorCache,
         )
         try {
             val manifest = ArtiumArchiveManifest(

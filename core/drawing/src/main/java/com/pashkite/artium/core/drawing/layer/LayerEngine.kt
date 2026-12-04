@@ -111,6 +111,7 @@ object LayerCompositor {
         layers: List<DrawingLayer>,
         backgroundColorArgb: Int = Color.WHITE,
         excludePrivateAndRef: Boolean = false,
+        vectorCache: VectorLayerCache? = null,
     ): Bitmap {
         val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         if (backgroundColorArgb != Color.TRANSPARENT) {
@@ -150,7 +151,15 @@ object LayerCompositor {
             if (layer.type == LayerType.GROUP) continue
             if (!isEffectivelyVisible(layer)) continue
 
-            val layerBmp = renderLayerToBitmap(widthPx, heightPx, layer) ?: continue
+            // Read-only inputs: a raster layer's own bitmap is drawn directly (no per-frame copy) and a
+            // vector layer is re-rasterized only when its stroke list changed (when a cache is given).
+            val layerBmp = when {
+                (layer.type == LayerType.RASTER || layer.type == LayerType.REFERENCE) && layer.rasterBitmap != null ->
+                    layer.rasterBitmap
+                layer.type == LayerType.VECTOR && vectorCache != null ->
+                    vectorCache.get(widthPx, heightPx, layer)
+                else -> renderLayerToBitmap(widthPx, heightPx, layer)
+            } ?: continue
 
             // Apply layer mask if enabled
             val maskedBmp = if (layer.props.hasLayerMask && layer.maskBitmap != null) {
@@ -239,5 +248,66 @@ object LayerCompositor {
         BlendModeType.SCREEN -> BlendMode.SCREEN
         BlendModeType.OVERLAY -> BlendMode.OVERLAY
         BlendModeType.ADD -> BlendMode.PLUS
+    }
+}
+
+/**
+ * Keeps the rasterized image of each vector layer until that layer's stroke list changes.
+ *
+ * Without it every canvas refresh redrew every vector stroke of every vector layer, so pen-up
+ * latency grew with the number of strokes in the line art. Stroke lists are immutable and replaced
+ * on every edit, so list identity tells whether a cached image is still current. Cached bitmaps are
+ * only read after they are stored.
+ */
+class VectorLayerCache {
+    private class Entry(val strokes: List<StrokeRecord>, val width: Int, val height: Int, val bitmap: Bitmap)
+
+    private val entries = HashMap<String, Entry>()
+
+    /** Number of times a vector layer was rasterized from scratch (for tests and diagnostics). */
+    var renderCount: Int = 0
+        private set
+
+    /** Number of times only newly appended strokes were drawn onto a copy of the cached image. */
+    var appendCount: Int = 0
+        private set
+
+    @Synchronized
+    fun get(widthPx: Int, heightPx: Int, layer: DrawingLayer): Bitmap {
+        val hit = entries[layer.id]
+        if (hit != null && hit.strokes === layer.vectorStrokes && hit.width == widthPx && hit.height == heightPx) {
+            return hit.bitmap
+        }
+        val strokes = layer.vectorStrokes
+        val appendOnly = hit != null && hit.width == widthPx && hit.height == heightPx &&
+            hit.strokes.size < strokes.size && hit.strokes.indices.all { hit.strokes[it] === strokes[it] }
+        val bmp: Bitmap
+        if (appendOnly) {
+            // Drawing a new line: copy the cached image and draw only the strokes added since.
+            bmp = hit!!.bitmap.copy(Bitmap.Config.ARGB_8888, true)
+            for (i in hit.strokes.size until strokes.size) {
+                StrokeRasterizer.renderStroke(target = bmp, stroke = strokes[i])
+            }
+            appendCount++
+        } else {
+            bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+            for (stroke in strokes) {
+                StrokeRasterizer.renderStroke(target = bmp, stroke = stroke)
+            }
+            renderCount++
+        }
+        entries[layer.id] = Entry(strokes, widthPx, heightPx, bmp)
+        return bmp
+    }
+
+    /** Drops images of layers that are no longer in the document. */
+    @Synchronized
+    fun retainOnly(layerIds: Set<String>) {
+        entries.keys.retainAll(layerIds)
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
     }
 }

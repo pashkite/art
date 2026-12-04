@@ -84,6 +84,9 @@ fun StudioCanvasView(
     var maxPointersInGesture by remember { mutableStateOf(0) }
     var gestureStartTimeMs by remember { mutableStateOf(0L) }
     var isStylusActive by remember { mutableStateOf(false) }
+    // S Pen hover arrives at display rate. It is kept here and read only while drawing, so a hovering
+    // pen redraws the canvas but no longer pushes a new CanvasState that recomposes the whole studio.
+    var hoverCursor by remember { mutableStateOf(HoverCursorState()) }
 
     val compositeBitmap = remember(state.revision) {
         controller.renderComposite(excludePrivateAndRef = false)
@@ -140,19 +143,17 @@ fun StudioCanvasView(
                         val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
                         val doc = state.viewport.screenToDocument(event.x, event.y)
                         isStylusActive = tool == StylusToolType.STYLUS || tool == StylusToolType.ERASER
-                        controller.updateHoverCursor(
-                            HoverCursorState(
-                                visible = true,
-                                documentPosition = doc,
-                                toolType = tool,
-                                distancePx = event.getAxisValue(MotionEvent.AXIS_DISTANCE),
-                            ),
+                        hoverCursor = HoverCursorState(
+                            visible = true,
+                            documentPosition = doc,
+                            toolType = tool,
+                            distancePx = event.getAxisValue(MotionEvent.AXIS_DISTANCE),
                         )
                         true
                     }
                     MotionEvent.ACTION_HOVER_EXIT -> {
                         isStylusActive = false
-                        controller.updateHoverCursor(state.hoverCursor.copy(visible = false))
+                        hoverCursor = hoverCursor.copy(visible = false)
                         true
                     }
                     MotionEvent.ACTION_DOWN -> {
@@ -327,8 +328,9 @@ fun StudioCanvasView(
             }
 
             // S-Pen hover cursor ring
-            if (state.hoverCursor.visible) {
-                val hp = vp.documentToScreen(state.hoverCursor.documentPosition.x, state.hoverCursor.documentPosition.y)
+            val hover = hoverCursor
+            if (hover.visible) {
+                val hp = vp.documentToScreen(hover.documentPosition.x, hover.documentPosition.y)
                 drawCircle(
                     color = Color(0xAA4F46E5),
                     radius = (state.brushSizePx * 0.5f * vp.scale).coerceIn(4f, 80f),
