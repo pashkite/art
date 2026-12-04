@@ -97,6 +97,8 @@ data class StudioUiState(
     val activeTool: StudioTool = StudioTool.BRUSH,
     val brushes: List<BrushPreset> = DefaultBrushes.ALL,
     val palettes: List<ColorPalette> = DefaultBrushes.DEFAULT_PALETTES,
+    /** Colours picked recently, newest first (this session). */
+    val recentColors: List<Long> = emptyList(),
     val showLayerPanel: Boolean = false,
     val showBrushPanel: Boolean = false,
     val showColorPanel: Boolean = false,
@@ -916,6 +918,17 @@ class StudioViewModel(
             ),
         )
         notifyCanvasEdited()
+    }
+
+    /** Sets the brush colour while a colour is being picked (no history entry). */
+    fun previewBrushColor(argb: Long) {
+        drawingController.setBrushColor(argb)
+    }
+
+    /** Sets the brush colour and remembers it in the recent colours. */
+    fun commitBrushColor(argb: Long) {
+        drawingController.setBrushColor(argb)
+        _uiState.value = _uiState.value.copy(recentColors = pushRecentColor(_uiState.value.recentColors, argb))
     }
 
     private fun layerIndex(layerId: String) = drawingController.state.value.layers.indexOfFirst { it.id == layerId }

@@ -1,5 +1,7 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ContentCopy
@@ -314,6 +316,7 @@ private fun DrawingWorkspaceContent(
                 onStylusTelemetry = viewModel::updateStylusTelemetry,
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
                 onCanvasEdited = viewModel::notifyCanvasEdited,
+                onColorPicked = viewModel::commitBrushColor,
                 viewState = canvasView,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -586,13 +589,21 @@ private fun DrawingWorkspaceContent(
                     modifier = Modifier
                         .align(panelAlignment)
                         .padding(12.dp)
-                        .width(260.dp),
+                        .width(300.dp)
+                        .fillMaxHeight(0.9f),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("색상 팔레트", style = MaterialTheme.typography.titleMedium)
+                        Text("색 선택", style = MaterialTheme.typography.titleMedium)
+                        ColorPicker(
+                            colorArgb = canvasState.selectedColorArgb,
+                            recentColors = ui.recentColors,
+                            onColorChanging = viewModel::previewBrushColor,
+                            onColorCommitted = viewModel::commitBrushColor,
+                        )
+                        Text("팔레트", style = MaterialTheme.typography.titleSmall)
                         ui.palettes.forEach { palette ->
                             Text(palette.nameKo, style = MaterialTheme.typography.labelLarge)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -607,7 +618,7 @@ private fun DrawingWorkspaceContent(
                                                 color = if (canvasState.selectedColorArgb == argb) MaterialTheme.colorScheme.primary else Color.Gray,
                                                 shape = CircleShape,
                                             )
-                                            .clickable { viewModel.drawingController.setBrushColor(argb) },
+                                            .clickable { viewModel.commitBrushColor(argb) },
                                     )
                                 }
                             }
