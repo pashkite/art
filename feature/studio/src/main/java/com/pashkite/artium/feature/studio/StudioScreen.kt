@@ -568,7 +568,25 @@ private fun DrawingWorkspaceContent(
                                 )
                             }
                         }
-                        items(ui.brushes) { preset ->
+                        item { BrushSettingsSection(canvasState.selectedBrush, viewModel) }
+                        if (ui.customBrushes.isNotEmpty()) {
+                            item { Text("내 브러시", style = MaterialTheme.typography.titleSmall) }
+                            items(ui.customBrushes, key = { it.id }) { preset ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(
+                                        selected = canvasState.selectedBrush.id == preset.id,
+                                        onClick = { viewModel.drawingController.selectBrush(preset) },
+                                        label = { Text(preset.nameKo) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { viewModel.deleteCustomBrush(preset.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "내 브러시 삭제")
+                                    }
+                                }
+                            }
+                        }
+                        item { Text("기본 브러시 (${ui.brushes.size}종)", style = MaterialTheme.typography.titleSmall) }
+                        items(ui.brushes, key = { it.id }) { preset ->
                             FilterChip(
                                 selected = canvasState.selectedBrush.id == preset.id,
                                 onClick = { viewModel.drawingController.selectBrush(preset) },
@@ -1306,4 +1324,71 @@ private fun blendLabelKo(mode: BlendModeType): String = when (mode) {
     BlendModeType.SCREEN -> "스크린"
     BlendModeType.OVERLAY -> "오버레이"
     BlendModeType.ADD -> "더하기"
+}
+
+/** Advanced settings of the selected brush, recorded into each stroke so strokes re-render the same. */
+@Composable
+private fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.BrushPreset, viewModel: StudioViewModel) {
+    var expanded by remember { mutableStateOf(false) }
+    var saveName by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "브러시 세부 설정 접기" else "브러시 세부 설정 (${brush.nameKo})")
+        }
+        if (expanded) {
+            Text("간격: ${(brush.spacingRatio * 100).roundToInt()}% (작을수록 매끈)", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.spacingRatio,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(spacingRatio = v) } },
+                valueRange = 0.08f..0.5f,
+            )
+            Text("필압 → 굵기: ${(brush.pressureSizeInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.pressureSizeInfluence,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureSizeInfluence = v) } },
+                valueRange = 0f..1f,
+            )
+            Text("필압 → 농도: ${(brush.pressureOpacityInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.pressureOpacityInfluence,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureOpacityInfluence = v) } },
+                valueRange = 0f..1f,
+            )
+            val curveKo = when {
+                brush.pressureGamma < 0.85f -> "부드럽게 (약한 힘에도 진하게)"
+                brush.pressureGamma > 1.15f -> "단단하게 (세게 눌러야 진하게)"
+                else -> "보통"
+            }
+            Text("필압 곡선: $curveKo", style = MaterialTheme.typography.labelSmall)
+            Slider(
+                value = brush.pressureGamma,
+                onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureGamma = v) } },
+                valueRange = 0.4f..2.5f,
+            )
+            if (brush.tiltSupported) {
+                Text("기울기 → 굵기: ${(brush.tiltWidthInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Slider(
+                    value = brush.tiltWidthInfluence,
+                    onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(tiltWidthInfluence = v) } },
+                    valueRange = 0f..1f,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = saveName,
+                    onValueChange = { saveName = it.take(30) },
+                    singleLine = true,
+                    label = { Text("새 브러시 이름") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = {
+                    viewModel.saveSelectedBrushAsCustom(saveName)
+                    saveName = ""
+                }) { Text("내 브러시로 저장") }
+                TextButton(onClick = viewModel::resetSelectedBrush) { Text("원래대로") }
+            }
+        }
+    }
 }

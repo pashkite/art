@@ -96,6 +96,8 @@ data class StudioUiState(
     val threeFingerRedoEnabled: Boolean = true,
     val activeTool: StudioTool = StudioTool.BRUSH,
     val brushes: List<BrushPreset> = DefaultBrushes.ALL,
+    /** Brushes the user saved from adjusted settings (stored in app files). */
+    val customBrushes: List<BrushPreset> = emptyList(),
     val palettes: List<ColorPalette> = DefaultBrushes.DEFAULT_PALETTES,
     /** Colours picked recently, newest first (this session). */
     val recentColors: List<Long> = emptyList(),
@@ -175,6 +177,7 @@ class StudioViewModel(
     private var recordingSegmentStart: Int? = null
 
     init {
+        loadCustomBrushes()
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.value = _uiState.value.copy(
@@ -929,6 +932,66 @@ class StudioViewModel(
     fun commitBrushColor(argb: Long) {
         drawingController.setBrushColor(argb)
         _uiState.value = _uiState.value.copy(recentColors = pushRecentColor(_uiState.value.recentColors, argb))
+    }
+
+    private val customBrushFile: File get() = File(appContext.filesDir, "custom_brushes.json")
+
+    private fun loadCustomBrushes() {
+        viewModelScope.launch {
+            val list = withContext(ioDispatcher) {
+                runCatching { if (customBrushFile.exists()) DefaultBrushes.decodePresets(customBrushFile.readText()) else emptyList() }
+                    .getOrDefault(emptyList())
+            }
+            _uiState.value = _uiState.value.copy(customBrushes = list)
+        }
+    }
+
+    private fun persistCustomBrushes(list: List<BrushPreset>) {
+        _uiState.value = _uiState.value.copy(customBrushes = list)
+        viewModelScope.launch(ioDispatcher) {
+            runCatching {
+                val tmp = File(customBrushFile.parentFile, "custom_brushes.json.tmp")
+                tmp.writeText(DefaultBrushes.encodePresets(list))
+                if (!tmp.renameTo(customBrushFile)) {
+                    tmp.copyTo(customBrushFile, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    /** Adjusts the selected brush (spacing, pressure response, tilt); size/opacity stay as they are. */
+    fun adjustSelectedBrush(transform: (BrushPreset) -> BrushPreset) {
+        val current = drawingController.state.value.selectedBrush
+        drawingController.updateSelectedBrush(transform(current))
+    }
+
+    /** Puts the selected brush back to its built-in (or saved custom) settings. */
+    fun resetSelectedBrush() {
+        val current = drawingController.state.value.selectedBrush
+        val original = (_uiState.value.customBrushes + DefaultBrushes.ALL).firstOrNull { it.id == current.id } ?: return
+        drawingController.updateSelectedBrush(original)
+    }
+
+    fun saveSelectedBrushAsCustom(nameKo: String) {
+        val s = drawingController.state.value
+        val name = nameKo.trim().ifBlank { "내 브러시 ${_uiState.value.customBrushes.size + 1}" }.take(30)
+        val preset = s.selectedBrush.copy(
+            id = "custom_" + ArtiumId.newUuid(),
+            nameKo = name,
+            defaultSizePx = s.brushSizePx,
+            defaultOpacity = s.brushOpacity,
+            defaultStabilization = s.stabilization,
+            isCustom = true,
+            baseBrushId = s.selectedBrush.baseBrushId ?: s.selectedBrush.id,
+        )
+        persistCustomBrushes(_uiState.value.customBrushes + preset)
+        drawingController.selectBrush(preset)
+        banner("'$name' 브러시를 저장했습니다.")
+    }
+
+    fun deleteCustomBrush(id: String) {
+        persistCustomBrushes(_uiState.value.customBrushes.filterNot { it.id == id })
     }
 
     private fun layerIndex(layerId: String) = drawingController.state.value.layers.indexOfFirst { it.id == layerId }

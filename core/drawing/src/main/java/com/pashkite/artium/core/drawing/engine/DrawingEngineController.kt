@@ -626,6 +626,11 @@ class DrawingEngineController(
         )
     }
 
+    /** Changes the selected brush's settings, keeping the current size, opacity and stabilization. */
+    fun updateSelectedBrush(preset: BrushPreset) {
+        _state.value = _state.value.copy(selectedBrush = preset)
+    }
+
     fun setBrushColor(colorArgb: Long) {
         _state.value = _state.value.copy(selectedColorArgb = colorArgb)
     }

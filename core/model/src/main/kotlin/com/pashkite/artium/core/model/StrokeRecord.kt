@@ -52,6 +52,16 @@ data class StrokeStyle(
     val stabilization: Int = 0,
     val pressureSensitivity: Float = 1f,
     val isEraser: Boolean = false,
+    /**
+     * Brush settings in effect for this stroke, so a stroke re-renders the same after the user
+     * changes the brush or deletes a custom brush. Null = the built-in brush's value (older strokes).
+     */
+    val baseBrushId: String? = null,
+    val spacingRatio: Float? = null,
+    val pressureSizeInfluence: Float? = null,
+    val pressureOpacityInfluence: Float? = null,
+    val pressureGamma: Float? = null,
+    val tiltWidthInfluence: Float? = null,
 ) {
     init {
         require(stabilization in 0..100) { "stabilization must be in 0..100, got $stabilization" }
