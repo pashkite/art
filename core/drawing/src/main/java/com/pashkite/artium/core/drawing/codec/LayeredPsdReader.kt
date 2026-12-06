@@ -6,7 +6,7 @@ import java.io.EOFException
 import java.io.InputStream
 
 /** One pixel layer read from a PSD. [argb] is [width] x [height], placed at ([left], [top]). */
-class PsdLayer(
+class PsdReadLayer(
     val name: String,
     val left: Int,
     val top: Int,
@@ -21,7 +21,7 @@ class PsdLayer(
     val unsupportedBlendKey: String?,
 )
 
-class PsdDocument(val widthPx: Int, val heightPx: Int, val layers: List<PsdLayer>, val warnings: List<String>)
+class PsdReadDocument(val widthPx: Int, val heightPx: Int, val layers: List<PsdReadLayer>, val warnings: List<String>)
 
 /**
  * Reads the pixel layers of a Photoshop PSD or PSB (8- or 16-bit RGB, CMYK or grayscale; raw, PackBits or ZIP channels).
@@ -33,7 +33,7 @@ object LayeredPsdReader {
     private const val MODE_RGB = 3
     private const val MODE_CMYK = 4
 
-    fun read(input: InputStream): PsdDocument {
+    fun read(input: InputStream): PsdReadDocument {
         val d = DataInputStream(input.buffered())
         val warnings0 = ArrayList<String>()
         val sig = String(ByteArray(4).also { d.readFully(it) }, Charsets.ISO_8859_1)
@@ -60,11 +60,11 @@ object LayeredPsdReader {
         val sectionLen = if (psb) d.readLong() else d.readInt().toLong() and 0xFFFFFFFFL
         val warnings = ArrayList<String>(warnings0)
         if (sectionLen == 0L) {
-            return PsdDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
+            return PsdReadDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
         }
         val layerInfoLen = if (psb) d.readLong() else d.readInt().toLong() and 0xFFFFFFFFL
         if (layerInfoLen == 0L) {
-            return PsdDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
+            return PsdReadDocument(width, height, emptyList(), listOf("레이어 정보가 없는 PSD입니다 (합성 이미지만 있음)."))
         }
         val count = kotlin.math.abs(d.readShort().toInt())
 
@@ -97,7 +97,7 @@ object LayeredPsdReader {
             recs += Rec(top, left, bottom, right, chans, blend, opacity, clipping, flags, layerName(extra))
         }
 
-        val layers = ArrayList<PsdLayer>(count)
+        val layers = ArrayList<PsdReadLayer>(count)
         for (r in recs) {
             val w = r.right - r.left
             val h = r.bottom - r.top
@@ -131,7 +131,7 @@ object LayeredPsdReader {
             }
             val mapped = blendFromKey(r.blend)
             if (mapped == null) warnings += "'${r.name}'의 혼합 모드(${r.blend.trim()})는 지원하지 않아 표준으로 불러왔습니다."
-            layers += PsdLayer(
+            layers += PsdReadLayer(
                 name = r.name.ifBlank { "레이어" },
                 left = r.left,
                 top = r.top,
@@ -145,7 +145,7 @@ object LayeredPsdReader {
                 unsupportedBlendKey = if (mapped == null) r.blend else null,
             )
         }
-        return PsdDocument(width, height, layers, warnings)
+        return PsdReadDocument(width, height, layers, warnings)
     }
 
     private fun DataInputStream.skipFully(n: Long) {
