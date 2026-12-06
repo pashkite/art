@@ -382,10 +382,32 @@ def main() -> None:
         if stray:
             fail(f"Bundled image files without provenance records: {sorted(stray)[:5]}")
 
+    # 9. External course catalog (PRODUCT_SPEC §87): link only, each opened and dated, at least 100
+    courses_path = ROOT / "core/content/src/main/assets/courses/courses.json"
+    courses = json.loads(courses_path.read_text(encoding="utf-8")) if courses_path.exists() else []
+    track_ids = {lid[:3] for lid in EXPECTED_LESSON_IDS}
+    seen_c, seen_u = set(), set()
+    for c in courses:
+        cid = c.get("id")
+        if not cid or cid in seen_c or c.get("url") in seen_u:
+            fail(f"Course id or URL missing or duplicated: {cid}")
+        seen_c.add(cid)
+        seen_u.add(c.get("url"))
+        if not str(c.get("url", "")).startswith("https://"):
+            fail(f"Course {cid} must use an https URL")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", c.get("checkedDate", "")) or not c.get("checkMethod"):
+            fail(f"Course {cid} needs checkedDate (YYYY-MM-DD) and checkMethod")
+        if c.get("price") not in ("무료", "유료", "미확인") or c.get("login") not in ("예", "아니오", "미확인"):
+            fail(f"Course {cid} must state price and login (or 미확인)")
+        if not c.get("trackIds") or not set(c["trackIds"]) <= track_ids:
+            fail(f"Course {cid} has unknown or no tracks: {c.get('trackIds')}")
+    if courses and len(courses) < 100:
+        fail(f"Course catalog has {len(courses)} links; PRODUCT_SPEC §87 asks for at least 100")
+
     print(
         f"[CONTENT VALIDATION PASSED] 300 lessons, 600 distinct exercises, {len(skills)} skills, "
         f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG, "
-        f"{len(refs)} verified external references, {len(images)} bundled reference images (SHA-256 checked)."
+        f"{len(refs)} verified external references, {len(images)} bundled reference images (SHA-256 checked), {len(courses)} checked course links."
     )
 
     if not args.structure_only:

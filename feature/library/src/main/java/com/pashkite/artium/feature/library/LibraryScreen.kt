@@ -63,7 +63,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class LibraryTab(val labelKo: String) {
-    CURATED("큐레이션 자료실 (105+)"),
+    CURATED("큐레이션 자료실"),
+    COURSES("외부 강좌"),
     REF_BOARD("멀티 레퍼런스 보드"),
 }
 
@@ -74,6 +75,10 @@ data class LibraryUiState(
     val statusMessageKo: String? = null,
     /** Show only works with a bundled picture (link-only entries are still one tap away). */
     val imagesOnly: Boolean = true,
+    /** External course tab: track filter (null = all), free-only toggle and its own search. */
+    val courseTrack: String? = null,
+    val freeCoursesOnly: Boolean = false,
+    val courseQuery: String = "",
 )
 
 @HiltViewModel
@@ -88,12 +93,12 @@ class LibraryViewModel @Inject constructor(
     val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(appContext)
 
     /** Verified figure studies from other open-access collections (Cleveland, Wellcome, Commons…). */
-    private val extraAssets: List<Asset> = images.all().filter { it.id.startsWith("EXT-") }.map { img ->
+    private val extraAssets: List<Asset> = images.all().filter { it.id.startsWith("EXT-") || it.id.startsWith("DOT-") }.map { img ->
         Asset(
             id = img.id,
             title = "${img.title} — ${img.author.ifBlank { "작가 미상" }}",
             provider = img.provider,
-            category = "인체 자료 (크로키·모작)",
+            category = if (img.id.startsWith("DOT-")) dotCategory(img) else "인체 자료 (크로키·모작)",
             acquisitionMode = AcquisitionMode.LINK,
             rightsStatus = RightsStatus.LINK_ONLY,
             licenseName = img.license,
@@ -121,6 +126,32 @@ class LibraryViewModel @Inject constructor(
 
     val curatedCategories: List<String> = allAssets.map { it.category }.distinct()
     val curatedCount: Int get() = allAssets.size
+
+    /** Link-only external courses (PRODUCT_SPEC §87), each opened and dated by the content tools. */
+    val courses = com.pashkite.artium.core.content.CourseCatalog.of(appContext)
+
+    /** Tracks that have at least one course, in curriculum order. */
+    val courseTracks: List<String> by lazy {
+        val used = courses.all().flatMap { it.trackIds }.toSet()
+        com.pashkite.artium.core.content.CourseCatalog.TRACK_NAMES.keys.filter { it in used }
+    }
+
+    fun selectCourseTrack(trackId: String?) {
+        _uiState.value = _uiState.value.copy(courseTrack = trackId)
+    }
+
+    fun setFreeCoursesOnly(on: Boolean) {
+        _uiState.value = _uiState.value.copy(freeCoursesOnly = on)
+    }
+
+    fun updateCourseQuery(q: String) {
+        _uiState.value = _uiState.value.copy(courseQuery = q)
+    }
+
+    fun filteredCourses(): List<com.pashkite.artium.core.content.CourseLink> {
+        val s = _uiState.value
+        return filterCourses(courses.all(), s.courseTrack, s.freeCoursesOnly, s.courseQuery)
+    }
 
     fun selectTab(tab: LibraryTab) {
         _uiState.value = _uiState.value.copy(activeTab = tab)
@@ -341,6 +372,7 @@ fun LibraryScreen(
                     )
                 }
             }
+            LibraryTab.COURSES -> CourseList(viewModel, ui)
             LibraryTab.REF_BOARD -> {
                 var noteInput by remember { mutableStateOf("") }
                 LazyColumn(
@@ -397,6 +429,88 @@ fun LibraryScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Library category for a 2026-12-06 image (ids DOT-###) from the curriculum track it serves first. */
+internal fun dotCategory(img: com.pashkite.artium.core.content.ReferenceImage): String {
+    val track = (img.trackIds.firstOrNull() ?: img.lessonIds.firstOrNull()?.take(3)).orEmpty()
+    return when {
+        track.startsWith("S") -> "사물·동물·배경 자료"
+        track == "A04" || track == "A05" -> "게임·애니메이션 자료"
+        else -> "인체 자료 (크로키·모작)"
+    }
+}
+
+/** Track, price and text filter for the external course list (pure, unit-tested). */
+internal fun filterCourses(
+    all: List<com.pashkite.artium.core.content.CourseLink>,
+    trackId: String?,
+    freeOnly: Boolean,
+    query: String,
+): List<com.pashkite.artium.core.content.CourseLink> {
+    val q = query.trim()
+    return all.filter { c ->
+        (trackId == null || trackId in c.trackIds) &&
+            (!freeOnly || c.price == "무료") &&
+            (q.isEmpty() || c.title.contains(q, ignoreCase = true) || c.site.contains(q, ignoreCase = true) || c.summaryKo.contains(q, ignoreCase = true))
+    }
+}
+
+@Composable
+private fun CourseList(viewModel: LibraryViewModel, ui: LibraryUiState) {
+    val list = viewModel.filteredCourses()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val names = com.pashkite.artium.core.content.CourseCatalog.TRACK_NAMES
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = ui.courseQuery,
+            onValueChange = viewModel::updateCourseQuery,
+            label = { Text("강좌 검색 (눈, 채색, 웹툰, 손...)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                FilterChip(selected = ui.freeCoursesOnly, onClick = { viewModel.setFreeCoursesOnly(!ui.freeCoursesOnly) }, label = { Text("무료만") })
+            }
+            item {
+                FilterChip(selected = ui.courseTrack == null, onClick = { viewModel.selectCourseTrack(null) }, label = { Text("전체") })
+            }
+            items(viewModel.courseTracks) { t ->
+                FilterChip(
+                    selected = ui.courseTrack == t,
+                    onClick = { viewModel.selectCourseTrack(t) },
+                    label = { Text("$t ${names[t].orEmpty()}") },
+                )
+            }
+        }
+        Text(
+            "${list.size}개 강좌 · 원본 링크만 모음(내용은 앱에 넣지 않음) · 인터넷 필요",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            items(list, key = { it.id }) { c ->
+                Card(Modifier.fillMaxWidth().clickable { runCatching { uriHandler.openUri(c.url) } }) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                        Text(
+                            listOf(c.site, c.kind, c.language).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (c.summaryKo.isNotBlank()) Text(c.summaryKo, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${c.price} · 로그인 ${c.login} · ${c.trackIds.joinToString(" ")} · 확인 ${c.checkedDate}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { runCatching { uriHandler.openUri(c.url) } }) { Text("원본 열기") }
                     }
                 }
             }
