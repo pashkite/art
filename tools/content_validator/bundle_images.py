@@ -192,11 +192,17 @@ def items():
 
 # Verified but not useful as a picture (visual review 2026-12-02): text-only plate pages.
 EXCLUDED_IDS = {"EXT-025", "EXT-026"}
+# Dots' images checked by eye on contact sheets (2026-12-06): people too small to study at 960 px
+# (stadium and street long shots) and sprite strips too small to read.
+EXCLUDED_IDS |= {f"DOT-{n:03d}" for n in (51, 52, 53, 54, 55, 56, 57, 58, 112, 113, 129, 130, 131, 132, 166, 167, 179, 205)}
+# Whole figure too small for a timed croquis pose, still fine to look at and copy.
+DOT_NOT_CROQUIS = {"DOT-024", "DOT-032", "DOT-114", "DOT-138", "DOT-143"}
 
 
 def uses_for(it):
     if it.get("dotsUse"):  # Dots' use column, checked by eye on contact sheets (2026-12-06)
-        return ["library", "copy"] + (["croquis"] if it["dotsUse"] == "크로키" else [])
+        croquis = it["dotsUse"] == "크로키" and it["id"] not in DOT_NOT_CROQUIS
+        return ["library", "copy"] + (["croquis"] if croquis else [])
     uses = ["library", "copy"]
     if it["lessonIds"]:
         uses.append("lesson")
@@ -224,6 +230,9 @@ def main():
                 path = os.path.join(ASSETS, manifest.pop(iid)["file"])
                 if os.path.exists(path):
                     os.remove(path)
+            elif iid.startswith("DOT-"):  # uses came from Dots' use column; only the croquis review applies
+                if iid in DOT_NOT_CROQUIS:
+                    manifest[iid]["uses"] = [u for u in manifest[iid]["uses"] if u != "croquis"]
             else:
                 manifest[iid]["uses"] = uses_for(manifest[iid])
         with open(MANIFEST, "w", encoding="utf-8") as f:
