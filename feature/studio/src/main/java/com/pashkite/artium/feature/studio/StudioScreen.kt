@@ -786,6 +786,23 @@ private fun DrawingWorkspaceContent(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
+                        // Playback speed for the saved video (owner request 2026-12-06).
+                        val drawingMs = remember(canvasState.commandCount, ui.timelapseState) { viewModel.timelapseDrawingMs() }
+                        Text(
+                            "재생 속도 · 그린 시간 약 ${formatMinutesKo(drawingMs)} → 영상 약 " +
+                                "${com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.durationSeconds(drawingMs, ui.timelapseSpeed)}초 (+끝 화면 1.5초)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                            com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.OPTIONS.forEach { speed ->
+                                FilterChip(
+                                    selected = ui.timelapseSpeed == speed,
+                                    onClick = { viewModel.selectTimelapseSpeed(speed) },
+                                    label = { Text(com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.label(speed)) },
+                                    enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
+                                )
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (ui.timelapseState != TimelapseRecordingState.RECORDING && ui.timelapseState != TimelapseRecordingState.PAUSED) {
                                 Button(
@@ -1425,4 +1442,12 @@ private fun NewCanvasSection(
             modifier = Modifier.testTag("create_canvas_button"),
         ) { Text("만들기") }
     }
+}
+
+/** "12분 30초" style text for a drawing time. */
+internal fun formatMinutesKo(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val m = totalSec / 60
+    val sec = totalSec % 60
+    return if (m == 0L) "${sec}초" else if (sec == 0L) "${m}분" else "${m}분 ${sec}초"
 }

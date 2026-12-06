@@ -143,6 +143,8 @@ data class StudioUiState(
     val exportTransparentBg: Boolean = false,
     val lastExportedPng: GalleryExportResult? = null,
     val timelapseResolution: TimelapseResolution = TimelapseResolution.FHD_1080P,
+    /** Playback speed chosen for the saved timelapse; null = automatic 15 s. */
+    val timelapseSpeed: Int? = null,
     val timelapseState: TimelapseRecordingState = TimelapseRecordingState.IDLE,
     val timelapseProgress: Float = 0f,
     val timelapseStartCommandIndex: Int = 0,
@@ -941,9 +943,12 @@ class StudioViewModel(
             statusBannerKo = "H.264 MP4 타임랩스 영상을 생성하고 있습니다...",
         )
 
+        val drawingMs = com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.activeDrawingMs(
+            replayable.filter { recordedIds == null || it.sequenceId in recordedIds }.map { it.timestampMs },
+        )
         timelapseExportJob = viewModelScope.launch {
             val s = drawingController.state.value
-            val config = buildTimelapseConfig()
+            val config = buildTimelapseConfig(drawingMs)
             val tempMp4 = File(timelapseTempDir, "artium_tl_${System.currentTimeMillis()}.mp4")
 
             // T07: the temporary MP4 is removed on success, failure and cancellation alike.
@@ -2117,10 +2122,25 @@ class StudioViewModel(
         _uiState.value = _uiState.value.copy(timelapseResolution = res)
     }
 
-    fun buildTimelapseConfig(): TimelapseExportConfig = TimelapseExportConfig(
+    fun selectTimelapseSpeed(speed: Int?) {
+        _uiState.value = _uiState.value.copy(timelapseSpeed = speed)
+    }
+
+    /** Drawing time of the edits a timelapse saved now would replay (breaks capped), for the speed choice. */
+    fun timelapseDrawingMs(): Long {
+        val replayable = TimelapsePlayer.filterReplayableCommands(drawingController.getCommandHistory())
+        val inSession = _uiState.value.timelapseState == TimelapseRecordingState.RECORDING ||
+            _uiState.value.timelapseState == TimelapseRecordingState.PAUSED
+        val recordedIds = if (inSession) recordedSequenceIdsSnapshot() else null
+        return com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.activeDrawingMs(
+            replayable.filter { recordedIds == null || it.sequenceId in recordedIds }.map { it.timestampMs },
+        )
+    }
+
+    fun buildTimelapseConfig(drawingMs: Long = timelapseDrawingMs()): TimelapseExportConfig = TimelapseExportConfig(
         resolution = _uiState.value.timelapseResolution,
         fps = 30,
-        targetDurationSeconds = 15,
+        targetDurationSeconds = com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.durationSeconds(drawingMs, _uiState.value.timelapseSpeed),
         finalHoldSeconds = 1.5f,
         includeWatermark = false,
     )

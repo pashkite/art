@@ -727,3 +727,34 @@ object TimelapseMp4Exporter {
         return out
     }
 }
+
+/**
+ * Playback speed chosen when saving a timelapse (owner request 2026-12-06): "N배속" means the video
+ * lasts the drawing time divided by N. Drawing time is the time between edits with long breaks cut
+ * to [IDLE_CAP_MS], so a coffee break does not stretch the video.
+ */
+object TimelapseSpeed {
+    const val IDLE_CAP_MS = 10_000L
+    const val AUTO_SECONDS = 15
+
+    /** Speeds offered in the save panel; null = automatic (15 s, as before). */
+    val OPTIONS: List<Int?> = listOf(null, 10, 30, 60, 120, 300)
+
+    fun label(speed: Int?): String = if (speed == null) "자동 (${AUTO_SECONDS}초)" else "${speed}배속"
+
+    /** Drawing time of edits stamped at [timestampsMs] (any order), with breaks capped. */
+    fun activeDrawingMs(timestampsMs: List<Long>, idleCapMs: Long = IDLE_CAP_MS): Long {
+        if (timestampsMs.size < 2) return 0L
+        val sorted = timestampsMs.sorted()
+        var total = 0L
+        for (i in 1 until sorted.size) total += minOf(sorted[i] - sorted[i - 1], idleCapMs)
+        return total
+    }
+
+    /** Video length in whole seconds for [speed], kept inside the exporter's 5..300 s range. */
+    fun durationSeconds(activeMs: Long, speed: Int?): Int {
+        if (speed == null) return AUTO_SECONDS
+        val seconds = kotlin.math.ceil(activeMs / 1000.0 / speed.coerceAtLeast(1)).toInt()
+        return seconds.coerceIn(5, 300)
+    }
+}
