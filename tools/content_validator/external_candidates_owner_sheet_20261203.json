@@ -1,0 +1,162 @@
+[
+ {
+  "id": "SUB-001",
+  "title": "Manga real face (realistic vs manga face)",
+  "author": "Denis Rizzoli",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Manga_real_face.svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "lessonIds": [
+   "A01-03",
+   "H03-03"
+  ],
+  "whyKo": "사실적 옆얼굴과 만화풍 옆얼굴을 나란히 비교 — 코·입·턱이 어떻게 단순해지고 눈이 커지는지 본다",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/65/Manga_real_face.svg/960px-Manga_real_face.svg.png"
+ },
+ {
+  "id": "SUB-002",
+  "title": "Gekiga (manga vs gekiga touch)",
+  "author": "Adan",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gekiga.JPG",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "lessonIds": [
+   "A01-09",
+   "H03-12"
+  ],
+  "whyKo": "같은 인물을 만화풍(왼쪽)과 극화풍(오른쪽) 선으로 — 선 굵기·해칭 차이를 비교",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Gekiga.JPG/500px-Gekiga.JPG"
+ },
+ {
+  "id": "SUB-003",
+  "title": "Character Design Model Sheet A (woman, 4 views)",
+  "author": "Guilherme Silveira Dias",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fig._Character_Design_Model_Sheet_A_(cc)_2017_01.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "lessonIds": [
+   "A04-08",
+   "A01-14",
+   "A01-01"
+  ],
+  "whyKo": "옆·앞·뒤·3/4 턴어라운드와 검은 실루엣 세 개 — 실루엣만으로 캐릭터가 구별되는지 확인하는 법",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a2/Fig._Character_Design_Model_Sheet_A_%28cc%29_2017_01.jpg/500px-Fig._Character_Design_Model_Sheet_A_%28cc%29_2017_01.jpg"
+ },
+ {
+  "id": "SUB-004",
+  "title": "Character Design Model Sheet B (goblin alchemist, 4 views)",
+  "author": "Guilherme Silveira Dias",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fig._Character_Design_Model_Sheet_B_(cc)_2017_02.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "lessonIds": [
+   "A04-03",
+   "A04-08",
+   "A04-02"
+  ],
+  "whyKo": "역할(연금술사)이 실루엣·소품으로 드러나는 캐릭터 턴어라운드",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Fig._Character_Design_Model_Sheet_B_%28cc%29_2017_02.jpg/500px-Fig._Character_Design_Model_Sheet_B_%28cc%29_2017_02.jpg"
+ },
+ {
+  "id": "SUB-005",
+  "title": "Kiki the Cyber Squirrel – plastic model kit design sheet",
+  "author": "Tyson Tan",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Kiki_the_Cyber_Squirrel_mascot_of_Krita_plastic_model_kit_design_sheet.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "lessonIds": [
+   "A04-15",
+   "A04-08",
+   "A01-14"
+  ],
+  "whyKo": "Krita 마스코트 키키의 설정 시트 — 여러 각도·부품 분해·색 지정이 한 장에 정리된 예",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/Kiki_the_Cyber_Squirrel_mascot_of_Krita_plastic_model_kit_design_sheet.png/960px-Kiki_the_Cyber_Squirrel_mascot_of_Krita_plastic_model_kit_design_sheet.png"
+ },
+ {
+  "id": "SUB-006",
+  "title": "Libbie character sheet (upper part)",
+  "author": "Tyson Tan",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Libbie_Tyson_Tan_character_sheet.png",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "lessonIds": [
+   "A01-14",
+   "A04-08"
+  ],
+  "crop": [
+   0.0,
+   0.0,
+   1.0,
+   0.16
+  ],
+  "whyKo": "LibreOffice 마스코트 리비 설정화 — 캐릭터 소개글, 3/4·정면·측면 뷰, 디자인 의도를 한 장에 정리한 예",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Libbie_Tyson_Tan_character_sheet.png/960px-Libbie_Tyson_Tan_character_sheet.png"
+ },
+ {
+  "id": "SUB-007",
+  "title": "Kemonomimi neko (cat-eared chibi)",
+  "author": "stilg4r",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Kemonomimi_neko.svg",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "lessonIds": [
+   "A01-02",
+   "A01-10"
+  ],
+  "whyKo": "고양이귀 SD 캐릭터 — 2~3등신 데포르메 비례와 단순한 셀 채색 면 나누기",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ac/Kemonomimi_neko.svg/960px-Kemonomimi_neko.svg.png"
+ },
+ {
+  "id": "SUB-008",
+  "title": "Human body proportions",
+  "author": "Ingeborg Bernhard (Schnorch)",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Human_body_proportions.JPG",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "lessonIds": [
+   "H01-06"
+  ],
+  "whyKo": "머리 길이 단위로 잰 인체 비례 — 서브컬처 7~8등신 기준을 잡기 전 기본 비례",
+  "renderUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/72/Human_body_proportions.JPG/960px-Human_body_proportions.JPG",
+  "adultNudity": true
+ },
+ {
+  "id": "ANA-001",
+  "title": "Torso of a reclining écorché figure. Chalk drawing by C. Landseer, ca. 1815",
+  "author": "Charles Landseer",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/uepzw7md",
+  "imageUrl": "https://iiif.wellcomecollection.org/image/b15763304_L0077021.JP2/info.json",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "lessonIds": [
+   "H02-09",
+   "H02-02"
+  ],
+  "adultNudity": false,
+  "whyKo": "누운 몸통 근육 해부 — 복근·외복사근이 흉곽과 골반 사이를 어떻게 잇는지"
+ },
+ {
+  "id": "ANA-002",
+  "title": "Muscles and tendons of the back: écorché figure (A. Durelli, ca. 1837)",
+  "author": "Antonio Durelli",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/jvjj8hxj",
+  "imageUrl": "https://iiif.wellcomecollection.org/image/b15631783_L0077019.JP2/info.json",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "lessonIds": [
+   "H02-08"
+  ],
+  "adultNudity": false,
+  "whyKo": "등 근육과 힘줄 — 승모근·광배근의 방향을 보고 등 덩어리를 나눈다"
+ }
+]

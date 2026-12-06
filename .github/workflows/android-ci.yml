@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - '**'
+    # Private repositories have a monthly Actions budget (ADR-0005): documents alone do not need a build.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
     branches:
       - main
@@ -43,6 +47,8 @@ jobs:
           restore-keys: robolectric-${{ runner.os }}-
 
       - name: Validate 300-Lesson / 600-Exercise Curriculum Bundle (structure)
+        env:
+          ARTIUM_REPO_PRIVATE: ${{ github.event.repository.private }}
         run: python3 tools/content_validator/validate_curriculum.py --structure-only
 
       - name: Content validator unit tests
@@ -85,6 +91,10 @@ jobs:
           cp "$APK_PATH" "$NAMED_APK"
           sha256sum "$NAMED_APK" | tee "${NAMED_APK}.sha256"
           ls -lh "$NAMED_APK"
+          # ADR-0004: every test APK must carry the fixed debug key so it installs over the previous one.
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "$NAMED_APK" | tee apk-cert.txt
+          grep -qi "SHA-256 digest: 382f540026249268d7da454b43fd70a3a2e9de4bde88a7b8492609e73b4122d6" apk-cert.txt
 
       - name: Upload Debug APK & SHA-256
         uses: actions/upload-artifact@v4

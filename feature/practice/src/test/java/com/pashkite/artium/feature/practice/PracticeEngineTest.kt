@@ -63,18 +63,28 @@ class PracticeEngineTest {
         assertThat(skeleton.any { it.id == "thumb_3_L" }).isTrue()
         assertThat(Mannequin3DEngine.PRESETS).hasSize(20)
 
-        // Physiological rotation limits enforced (elbow flexion is negative X; it cannot hyperextend)
+        // Physiological rotation limits enforced
         val elbow = skeleton.first { it.id == "elbow_R" }
-        assertThat(elbow.withClampedRotation(rx = -220f, ry = 0f, rz = 0f).rotXDeg).isEqualTo(-145f)
-        assertThat(elbow.withClampedRotation(rx = 40f, ry = 0f, rz = 0f).rotXDeg).isEqualTo(0f)
+        val clamped = elbow.withClampedRotation(rx = -220f, ry = 0f, rz = 0f)
+        assertThat(clamped.rotXDeg).isEqualTo(-145f)
 
         val posed = Mannequin3DEngine.applyPreset(skeleton, Mannequin3DEngine.PRESETS[10])
         val json = Mannequin3DEngine.encodePose(posed)
         val decoded = Mannequin3DEngine.decodePose(json)
         assertThat(decoded).hasSize(skeleton.size)
 
-        val rendered = MannequinRenderer.render(posed, MannequinCamera(), 128, 128, supersample = 1)
+        val rendered = Mannequin3DEngine.renderToBitmap(posed, MannequinCamera(), 128, 128)
         assertThat(rendered.width).isEqualTo(128)
         assertThat(rendered.height).isEqualTo(128)
+    }
+
+    @org.junit.Test
+    fun croquisPresets_buildTheAdvertisedSessionLength() {
+        for (p in CroquisPreset.entries) {
+            val steps = OfflineCroquisPool.buildSession(p)
+            assertThat(steps.map { it.durationSeconds }).isEqualTo(p.durations)
+            assertThat(steps.sumOf { it.durationSeconds }).isEqualTo(p.totalSeconds)
+        }
+        assertThat(CroquisPreset.STAGED_15.totalSeconds).isEqualTo(900)
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -49,6 +50,9 @@ import com.pashkite.artium.core.model.repository.BackupRepository
 import com.pashkite.artium.core.model.repository.ProjectRepository
 import com.pashkite.artium.core.model.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.InputStream
+import java.io.OutputStream
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,9 +60,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.InputStream
-import java.io.OutputStream
-import javax.inject.Inject
 
 data class SettingsUiState(
     val hasAiKey: Boolean = false,
@@ -286,6 +287,21 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    Text("휴대폰 화면 스튜디오 배치", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.pashkite.artium.core.model.MobileStudioLayout.entries.forEach { ml ->
+                            FilterChip(
+                                selected = s.mobileStudioLayout == ml,
+                                onClick = { viewModel.updateSettings { it.copy(mobileStudioLayout = ml) } },
+                                label = { Text(if (ml == com.pashkite.artium.core.model.MobileStudioLayout.FULL) "전체 도구" else "간단히") },
+                            )
+                        }
+                    }
+                    Text(
+                        "전체 도구: 아래 도구 막대·크기/불투명도 막대·색/브러시/레이어 버튼. 간단히: 떠 있는 도구 막대만. 태블릿은 항상 전체 패널.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("S펜 전용 드로잉 (손가락 터치 차단)")
                         Switch(
@@ -308,6 +324,18 @@ fun SettingsScreen(
                         Text("세 손가락 탭 다시 실행 (Redo)")
                         Switch(checked = s.threeFingerRedoEnabled, onCheckedChange = { c -> viewModel.updateSettings { it.copy(threeFingerRedoEnabled = c) } })
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("새 자유 그림·웹툰 타임랩스 자동 녹화")
+                        Switch(
+                            checked = s.timelapseFreeDrawingDefaultOn,
+                            onCheckedChange = { c -> viewModel.updateSettings { it.copy(timelapseFreeDrawingDefaultOn = c) } },
+                        )
+                    }
+                    Text(
+                        "켜 두면 새 작품을 만들 때부터 녹화합니다. 이미 만든 작품에는 영향이 없고, 작품마다 타임랩스 패널에서 일시정지·재개할 수 있습니다. 일시정지한 동안의 편집은 작품을 다시 열어도 영상에 들어가지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -331,6 +359,28 @@ fun SettingsScreen(
                         value = s.dailyStudyMinutes.toFloat(),
                         onValueChange = { m -> viewModel.updateSettings { it.copy(dailyStudyMinutes = m.toInt()) } },
                         valueRange = 5f..120f,
+                    )
+                }
+            }
+        }
+
+        // Adult anatomy references (on by default, can be turned off; ADR-0003)
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("인체 해부학 참고 자료", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("성인 누드 해부학 자료 보기", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = s.showAdultNudeReferences,
+                            onCheckedChange = { c -> viewModel.updateSettings { it.copy(showAdultNudeReferences = c) } },
+                            modifier = Modifier.testTag("setting_adult_nude_references"),
+                        )
+                    }
+                    Text(
+                        "인체 비례와 구조를 정확히 익히도록 고전 조각·아카데미 인체 습작 같은 성인 누드 참고 자료를 단원과 자료실에 함께 보여 줍니다. " +
+                            "기본은 켜짐이며, 끄면 옷 입은 자료만 보입니다. 미성년자가 나오거나 성적 표현이 목적인 자료는 설정과 관계없이 수집하지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -399,7 +449,7 @@ fun SettingsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SAF ZIP 백업·복원 및 저장공간 (UI19)", style = MaterialTheme.typography.titleMedium)
+                    Text("백업·복원 및 저장공간", style = MaterialTheme.typography.titleMedium)
                     Text("백업에는 API 키 등 비밀값이 제외되며, 복원 시 SHA-256 검증 및 실패 시 원자적 롤백을 수행합니다.", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         RestoreConflictStrategy.entries.forEach { st ->

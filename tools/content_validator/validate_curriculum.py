@@ -26,6 +26,7 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import defaultdict, deque
@@ -320,9 +321,71 @@ def main() -> None:
     if visited != 300:
         fail(f"Prerequisite DAG contains a cycle! Visited only {visited}/300 lessons")
 
+    # 7. Verified external references (optional file; every record must be complete and licensable)
+    refs_path = ROOT / "core/content/src/main/assets/curriculum/references.json"
+    refs = json.loads(refs_path.read_text(encoding="utf-8")) if refs_path.exists() else []
+    allowed = re.compile(r"^(CC0|Public domain|PD|CC BY(-SA)? \d|CC-BY(-SA)?-\d)", re.I)
+    seen = set()
+    for r in refs:
+        rid = r.get("id")
+        if not rid or rid in seen:
+            fail(f"Reference id missing or duplicated: {rid}")
+        seen.add(rid)
+        for key in ("title", "author", "provider", "license", "sourceUrl", "imageUrl", "whyKo", "verifiedDate"):
+            if not str(r.get(key, "")).strip():
+                fail(f"Reference {rid} has no {key}")
+        if not allowed.search(r["license"]):
+            fail(f"Reference {rid} has a licence the app cannot rely on: {r['license']}")
+        if not (r["sourceUrl"].startswith("https://") and r["imageUrl"].startswith("https://")):
+            fail(f"Reference {rid} must use https URLs")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["verifiedDate"]):
+            fail(f"Reference {rid} verifiedDate must be YYYY-MM-DD")
+        for lid in r.get("lessonIds", []) or [None]:
+            if lid not in EXPECTED_LESSON_IDS:
+                fail(f"Reference {rid} points at unknown lesson {lid}")
+
+    # 8. Bundled reference images: every file present, hash matches, provenance complete, licence usable
+    import hashlib
+    img_manifest_path = ROOT / "core/content/src/main/assets/references/images.json"
+    images = json.loads(img_manifest_path.read_text(encoding="utf-8")) if img_manifest_path.exists() else []
+    img_allowed = re.compile(r"^(CC0|Public domain|PD|Public Domain Mark|CC BY(-SA)? \d|CC-BY(-SA)?-\d)", re.I)
+    img_ids = set()
+    for im in images:
+        iid = im.get("id")
+        if not iid or iid in img_ids:
+            fail(f"Image id missing or duplicated: {iid}")
+        img_ids.add(iid)
+        for key in ("file", "sha256", "title", "provider", "sourceUrl", "license", "modificationNote", "attribution"):
+            if not str(im.get(key, "")).strip():
+                fail(f"Image {iid} has no {key}")
+        if im.get("personalUseOnly"):
+            # ADR-0005: the owner's own study material without a public licence. Allowed only while the
+            # repository is private (CI passes ARTIUM_REPO_PRIVATE), and the source must still be recorded.
+            if os.environ.get("ARTIUM_REPO_PRIVATE", "").lower() != "true":
+                fail(f"Image {iid} is personal-use-only but the repository is not private (ADR-0005)")
+            if not im.get("author", "").strip():
+                fail(f"Image {iid} is personal-use-only and must name its author")
+        elif not img_allowed.search(im["license"]):
+            fail(f"Image {iid} has a licence the app cannot rely on: {im['license']}")
+        if re.search(r"\bBY\b", im["license"], re.I) and not im.get("author", "").strip() and "작가" not in im["attribution"]:
+            fail(f"Image {iid} is CC BY(-SA) but has no author/attribution")
+        f = ROOT / "core/content/src/main/assets" / im["file"]
+        if not f.exists():
+            fail(f"Image {iid} file missing: {im['file']}")
+        if hashlib.sha256(f.read_bytes()).hexdigest() != im["sha256"]:
+            fail(f"Image {iid} SHA-256 mismatch for {im['file']}")
+        if not set(im.get("uses", [])) <= {"lesson", "croquis", "copy", "library"}:
+            fail(f"Image {iid} has unknown uses {im.get('uses')}")
+    img_dir = ROOT / "core/content/src/main/assets/references/img"
+    if img_dir.exists():
+        stray = {p.name for p in img_dir.iterdir()} - {Path(im["file"]).name for im in images}
+        if stray:
+            fail(f"Bundled image files without provenance records: {sorted(stray)[:5]}")
+
     print(
         f"[CONTENT VALIDATION PASSED] 300 lessons, 600 distinct exercises, {len(skills)} skills, "
-        f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG."
+        f"{len(demos)} demos, {len(diagrams)} diagrams, {len(manifest)} SHA-256 manifest entries, acyclic DAG, "
+        f"{len(refs)} verified external references, {len(images)} bundled reference images (SHA-256 checked)."
     )
 
     if not args.structure_only:
