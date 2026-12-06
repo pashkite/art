@@ -33,6 +33,8 @@ data class ReferenceImage(
     val modificationNote: String = "",
     val adultNudity: Boolean = false,
     val lessonIds: List<String> = emptyList(),
+    /** Curriculum tracks the image serves when it is not tied to one lesson (e.g. "H05"). */
+    val trackIds: List<String> = emptyList(),
     /** Where the image may appear: "lesson", "croquis", "copy", "library". */
     val uses: List<String> = emptyList(),
     val whyKo: String = "",
@@ -79,6 +81,10 @@ class ReferenceImageLibrary @Inject constructor(
 
     fun forLesson(lessonId: String, showAdultNude: Boolean): List<ReferenceImage> =
         all().filter { lessonId in it.lessonIds && (showAdultNude || !it.adultNudity) }
+
+    /** Images for a whole curriculum track: tied to one of its lessons, or to the track itself. */
+    fun forTrack(trackId: String, showAdultNude: Boolean): List<ReferenceImage> =
+        all().filter { (trackId in it.trackIds || it.lessonIds.any { l -> l.startsWith(trackId) }) && (showAdultNude || !it.adultNudity) }
 
     /** Decodes the image (downsampled to about [maxSide] px), cached in memory. Null if missing. */
     fun bitmap(image: ReferenceImage, maxSide: Int = 960): Bitmap? {

@@ -6,6 +6,8 @@ Sources (both already licence-checked against the original institutions):
   * tools/content_validator/external_candidates_grok_20261202.json  (verified images only)
   * tools/content_validator/external_candidates_owner_sheet_20261203.json  (owner's study sheet; open licences only,
     each licence re-read from the Commons / Wellcome API on 2026-12-03; ids SUB-### / ANA-###)
+  * tools/content_validator/external_candidates_dots_20261206.json  (accepted images only, ids DOT-###; licence
+    re-read from each holder's API or page on 2026-12-06 by import_dots_20261206.py's re-check)
 
 Output (offline, no network needed in the app):
   * core/content/src/main/assets/references/img/<id>.jpg  — long side <= 1024 px, JPEG q82
@@ -36,6 +38,7 @@ ASSETS = os.path.join(ROOT, "core", "content", "src", "main", "assets")
 REFS = os.path.join(ASSETS, "curriculum", "references.json")
 GROK = os.path.join(os.path.dirname(__file__), "external_candidates_grok_20261202.json")
 OWNER_SHEET = os.path.join(os.path.dirname(__file__), "external_candidates_owner_sheet_20261203.json")
+DOTS = os.path.join(os.path.dirname(__file__), "external_candidates_dots_20261206.json")
 OUT_DIR = os.path.join(ASSETS, "references", "img")
 MANIFEST = os.path.join(ASSETS, "references", "images.json")
 UA = "ArtiumContentTools/1.0 (+https://github.com/pashkite/art)"
@@ -174,14 +177,32 @@ def items():
             "licenseUrl": o["licenseUrl"], "adultNudity": bool(o.get("adultNudity")), "lessonIds": o["lessonIds"],
             "attribution": "", "whyKo": o["whyKo"], "crop": o.get("crop"), "renderUrl": o.get("renderUrl", ""),
         })
+    if os.path.exists(DOTS):
+        for d in json.load(open(DOTS, encoding="utf-8"))["images"]:
+            if not d["accepted"]:
+                continue
+            out.append({
+                "id": d["id"], "title": d["title"], "author": d["author"], "date": d["date"], "provider": d["provider"],
+                "sourceUrl": d["sourceUrl"], "imageUrl": "", "license": d["license"], "licenseUrl": d["licenseUrl"],
+                "adultNudity": d["adultNudity"], "lessonIds": [], "trackIds": d["trackIds"], "attribution": "",
+                "whyKo": d["whyKo"], "renderUrl": d["renderUrl"], "dotsUse": d["use"],
+            })
     return out
 
 
 # Verified but not useful as a picture (visual review 2026-12-02): text-only plate pages.
 EXCLUDED_IDS = {"EXT-025", "EXT-026"}
+# Dots' images checked by eye on contact sheets (2026-12-06): people too small to study at 960 px
+# (stadium and street long shots) and sprite strips too small to read.
+EXCLUDED_IDS |= {f"DOT-{n:03d}" for n in (51, 52, 53, 54, 55, 56, 57, 58, 112, 113, 129, 130, 131, 132, 166, 167, 179, 205)}
+# Whole figure too small for a timed croquis pose, still fine to look at and copy.
+DOT_NOT_CROQUIS = {"DOT-024", "DOT-032", "DOT-114", "DOT-138", "DOT-143"}
 
 
 def uses_for(it):
+    if it.get("dotsUse"):  # Dots' use column, checked by eye on contact sheets (2026-12-06)
+        croquis = it["dotsUse"] == "크로키" and it["id"] not in DOT_NOT_CROQUIS
+        return ["library", "copy"] + (["croquis"] if croquis else [])
     uses = ["library", "copy"]
     if it["lessonIds"]:
         uses.append("lesson")
@@ -209,6 +230,9 @@ def main():
                 path = os.path.join(ASSETS, manifest.pop(iid)["file"])
                 if os.path.exists(path):
                     os.remove(path)
+            elif iid.startswith("DOT-"):  # uses came from Dots' use column; only the croquis review applies
+                if iid in DOT_NOT_CROQUIS:
+                    manifest[iid]["uses"] = [u for u in manifest[iid]["uses"] if u != "croquis"]
             else:
                 manifest[iid]["uses"] = uses_for(manifest[iid])
         with open(MANIFEST, "w", encoding="utf-8") as f:
@@ -239,7 +263,8 @@ def main():
                 "sourceUrl": it["sourceUrl"], "license": lic, "licenseUrl": licence_url(lic, it["licenseUrl"]),
                 "attribution": it["attribution"] or f"{it['title']} / {it['author'] or '작가 미상'} / {it['provider']} / {lic}",
                 "modificationNote": ("윗부분만 잘라냄, " if it.get("crop") else "") + f"원본 {orig[0]}×{orig[1]}px를 긴 변 {LONG_SIDE}px 이하로 축소, JPEG(품질 {QUALITY}) 저장, 투명 영역은 흰 배경으로",
-                "adultNudity": it["adultNudity"], "lessonIds": it["lessonIds"], "uses": uses_for(it),
+                "adultNudity": it["adultNudity"], "lessonIds": it["lessonIds"], "trackIds": it.get("trackIds", []),
+                "uses": uses_for(it),
                 "whyKo": it["whyKo"], "bundledDate": date.today().isoformat(),
             }
             print("OK ", it["id"], size, len(jpg) // 1024, "KB", flush=True)

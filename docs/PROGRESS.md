@@ -208,3 +208,11 @@
 - [x] 작품 저장 시 기록, 열 때 반영. 영구 삭제 시 함께 삭제
 - [x] 설정: 새 자유 그림·웹툰 타임랩스 자동 녹화 스위치 → 새 작품 생성 시 반영
 - [x] 테스트: `TimelapseGapLogTest` 3개, `StudioViewModelTest` 2개(다시 열어도 일시정지 구간 제외, 기본값 끔) — CI PASS (run 47071851836, 9653caf)
+
+## 2026-12-06 닷츠 자료 반영 (명세 §87, §65, G11·G16)
+- [x] 닷츠 후보 670개를 원본에서 재확인(`import_dots_20261206.py`, 기록 `external_candidates_dots_20261206.json`)
+- [x] 외부 강좌 398개 → `courses/courses.json`, 자료실 "외부 강좌" 탭(과정·무료만·검색 필터, 원본 열기)
+- [x] 공개 라이선스 이미지 213장(`DOT-###`) 번들, 과정(`trackIds`) 연결, 크로키 85장. 눈으로 검토해 18장 제외
+- [x] 검증기: 강좌 링크 검사(https·확인일·확인 방법·무료/유료·로그인·과정 코드·100개 이상) — 로컬 PASS
+- [x] 테스트: `CourseCatalogTest` 3개, `CourseFilterTest` 1개 (CI 대기)
+- [ ] F01~F07·H01 강좌, 미확인 칸, Proko·John Muir Laws·NGA 재확인 (G16)
