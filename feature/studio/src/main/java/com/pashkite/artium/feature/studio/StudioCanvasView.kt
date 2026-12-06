@@ -427,7 +427,7 @@ fun StudioCanvasView(
                         val liftedId = event.getPointerId(event.actionIndex)
                         if (liftedId == activePointerId && activeRawPoints.isNotEmpty() && activeTool !in GEOMETRY_TOOLS) {
                             // The pen left the screen before the resting hand did: finish the stroke now.
-                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection)
+                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection, preview.strokeIdIfActive())
                             onCanvasEdited()
                             cancelActiveStroke()
                         }
@@ -466,6 +466,7 @@ fun StudioCanvasView(
                                 rawPoints = activeRawPoints.toList(),
                                 onStrokeCommitted = onStrokeCommitted,
                                 selection = editing.selection,
+                                strokeId = preview.strokeIdIfActive(),
                             )
                             edited = true
                         }
@@ -532,12 +533,16 @@ fun StudioCanvasView(
                 }
                 // Stroke in progress, drawn with the real brush (read version so the frame refreshes).
                 if (previewVersion >= 0L && preview.isActive) {
+                    // Shown through the active layer's opacity and blend mode, as the committed stroke will be.
+                    val layerProps = state.layers.firstOrNull { it.id == state.activeLayerId }?.props
                     drawImage(
                         image = preview.bitmap.asImageBitmap(),
                         srcOffset = IntOffset.Zero,
                         srcSize = IntSize(preview.widthPx, preview.heightPx),
                         dstOffset = IntOffset.Zero,
                         dstSize = IntSize(docW, docH),
+                        alpha = (layerProps?.opacity ?: 1f).coerceIn(0f, 1f),
+                        blendMode = previewBlendMode(layerProps?.blendMode),
                         filterQuality = quality,
                     )
                 }
@@ -764,6 +769,8 @@ private fun commitActiveStroke(
     rawPoints: List<RawStylusPoint>,
     onStrokeCommitted: (StrokeRecord) -> Unit,
     selection: List<Vec2> = emptyList(),
+    /** The live preview's id, so the committed stroke gets exactly the grain shown while drawing. */
+    strokeId: String? = null,
 ) {
     val state = controller.state.value
     val activeLayer = state.layers.firstOrNull { it.id == state.activeLayerId } ?: return
@@ -824,7 +831,7 @@ private fun commitActiveStroke(
     ).copy(isEraser = activeTool == StudioTool.ERASER || state.selectedBrush.brushType.name.startsWith("ERASER"))
 
     val baseStroke = StrokeRecord(
-        strokeId = ArtiumId.newUuid(),
+        strokeId = strokeId ?: ArtiumId.newUuid(),
         layerId = state.activeLayerId,
         rawPoints = rawPoints, // raw stylus telemetry preserved untouched
         renderedPoints = rendered,
@@ -848,4 +855,15 @@ private fun commitActiveStroke(
         ),
     )
     onStrokeCommitted(baseStroke)
+}
+
+private fun LiveStrokePreview.strokeIdIfActive(): String? = strokeId.takeIf { isActive && it.isNotEmpty() }
+
+
+private fun previewBlendMode(mode: com.pashkite.artium.core.model.BlendModeType?): androidx.compose.ui.graphics.BlendMode = when (mode) {
+    com.pashkite.artium.core.model.BlendModeType.MULTIPLY -> androidx.compose.ui.graphics.BlendMode.Multiply
+    com.pashkite.artium.core.model.BlendModeType.SCREEN -> androidx.compose.ui.graphics.BlendMode.Screen
+    com.pashkite.artium.core.model.BlendModeType.OVERLAY -> androidx.compose.ui.graphics.BlendMode.Overlay
+    com.pashkite.artium.core.model.BlendModeType.ADD -> androidx.compose.ui.graphics.BlendMode.Plus
+    else -> androidx.compose.ui.graphics.BlendMode.SrcOver
 }

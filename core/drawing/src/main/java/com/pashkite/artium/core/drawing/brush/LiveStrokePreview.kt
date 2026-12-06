@@ -13,10 +13,12 @@ import com.pashkite.artium.core.model.Vec2
  * the brush texture only appeared on pen-up).
  *
  * Points are smoothed with the causal part of [com.pashkite.artium.core.drawing.input.StrokeStabilizer]
- * (its moving average), and only the newly added segment is rasterized on each update, so the cost
- * per input event does not grow with stroke length. The committed stroke additionally pulls its end
- * point to the pen and subdivides curves at high stabilization, so the final line can differ from the
- * preview by a fraction of a pixel there.
+ * (its moving average), and only the newly added segments are rasterized on each update. The preview
+ * renders the stroke-so-far under [strokeId] — the id the committed stroke must reuse — so stamp
+ * positions and the pencil's grain are the ones the committed stroke gets; stamping by distance makes
+ * the ink independent of how densely the stabilizer later subdivides the line. The committed stroke
+ * still pulls its end point to the pen and rounds curves at high stabilization, so its outline can
+ * differ from the preview by a fraction of a pixel there.
  *
  * Brushes that pick up colour from the canvas (smudge, oil) cannot be previewed faithfully on a
  * separate transparent layer; [supports] reports them so the caller can show an outline instead.
@@ -33,13 +35,23 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
     private var renderedUpTo = 0
     private var clip: List<Vec2> = emptyList()
 
+    /** Id of the stroke being previewed; pass it to the committed [StrokeRecord] (same grain). */
+    var strokeId: String = ""
+        private set
+
     /** Incremented whenever [bitmap] changes, so a view can redraw. */
     var version: Long = 0L
         private set
 
     val isActive: Boolean get() = style != null
 
-    fun begin(style: StrokeStyle, stabilization: Int, clipPolygon: List<Vec2> = emptyList()) {
+    fun begin(
+        style: StrokeStyle,
+        stabilization: Int,
+        clipPolygon: List<Vec2> = emptyList(),
+        strokeId: String = java.util.UUID.randomUUID().toString(),
+    ) {
+        this.strokeId = strokeId
         clip = clipPolygon
         bitmap.eraseColor(Color.TRANSPARENT)
         raw.clear()
@@ -65,21 +77,23 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
             raw += p
             smoothed += Vec2(smoothX, smoothY)
         }
-        // Re-draw from the last drawn point so consecutive chunks join without a gap.
+        // Stamp only the segments added since the last update; the rasterizer walks the stroke from
+        // its start so the pieces join exactly as in a one-shot render.
         val from = (renderedUpTo - 1).coerceAtLeast(0)
         val to = smoothed.size
-        if (to - from < 1) return
+        if (to - from < 2) return // a single point is stamped once the second one arrives (as in the committed stroke)
         StrokeRasterizer.renderStroke(
             target = bitmap,
             stroke = StrokeRecord(
-                strokeId = PREVIEW_ID,
+                strokeId = strokeId,
                 layerId = "",
-                rawPoints = raw.subList(from, to).toList(),
-                renderedPoints = smoothed.subList(from, to).toList(),
+                rawPoints = raw,
+                renderedPoints = smoothed,
                 style = st,
                 createdAtMs = 0L,
             ),
             clipPolygon = clip,
+            segmentFrom = from,
         )
         renderedUpTo = to
         version++
@@ -96,8 +110,6 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
     }
 
     companion object {
-        private const val PREVIEW_ID = "live-preview"
-
         fun supports(style: StrokeStyle): Boolean =
             !style.isEraser &&
                 style.brushType != com.pashkite.artium.core.model.BrushType.SMUDGE &&
