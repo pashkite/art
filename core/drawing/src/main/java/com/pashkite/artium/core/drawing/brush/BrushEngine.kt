@@ -527,6 +527,20 @@ object ColorMixer {
  * produces identical pixel output across runs.
  */
 object StrokeRasterizer {
+    /** Width at pressure [p] (already mapped by the pressure curve). Shared by the final raster and the live preview. */
+    fun pressureWidth(preset: BrushPreset, sizePx: Float, p: Float): Float =
+        sizePx * (1f - preset.pressureSizeInfluence + preset.pressureSizeInfluence * p)
+
+    /** Opacity at pressure [p]. Shared by the final raster and the live preview. */
+    fun pressureAlpha(preset: BrushPreset, opacity: Float, p: Float): Float =
+        opacity * (1f - preset.pressureOpacityInfluence + preset.pressureOpacityInfluence * p)
+
+    /** Raw-point index whose pressure/tilt belongs to rendered point [index] of [renderedCount]. */
+    fun rawIndexFor(index: Int, renderedCount: Int, rawCount: Int): Int {
+        if (rawCount <= 0) return 0
+        return ((index.toFloat() / max(1, renderedCount - 1)) * (rawCount - 1)).roundToInt().coerceIn(0, rawCount - 1)
+    }
+
     fun renderStroke(
         target: Bitmap,
         stroke: StrokeRecord,
@@ -536,6 +550,11 @@ object StrokeRasterizer {
         alphaLock: Boolean = false,
         /** Confines the paint to this polygon (a lasso selection); empty = whole bitmap. */
         clipPolygon: List<Vec2> = stroke.clipPolygon,
+        /** Maps document coordinates to target pixels (live drawing into a screen-sized layer). */
+        transform: android.graphics.Matrix? = null,
+        /** Render only segments [segmentFrom, segmentTo) — used to stamp a stroke while the pen moves. */
+        segmentFrom: Int = 0,
+        segmentTo: Int = Int.MAX_VALUE,
     ) {
         val points = if (stroke.renderedPoints.isNotEmpty()) {
             stroke.renderedPoints
@@ -545,6 +564,7 @@ object StrokeRasterizer {
         if (points.isEmpty()) return
 
         val canvas = Canvas(target)
+        if (transform != null) canvas.setMatrix(transform)
         if (clipPolygon.size >= 3) {
             canvas.clipPath(
                 android.graphics.Path().apply {
@@ -571,15 +591,15 @@ object StrokeRasterizer {
         }
 
         val baseColor = stroke.style.colorArgb.toInt()
-        val rng = Random(prngSeed xor stroke.strokeId.hashCode().toLong())
+        // One generator per segment, so stamping a stroke piece by piece while the pen moves gives
+        // exactly the same grain as rendering it at once (replay/timelapse determinism).
+        val seedBase = prngSeed xor stroke.strokeId.hashCode().toLong()
+        var rng = Random(seedBase)
         var carryColor = baseColor
 
         fun samplePressureAt(index: Int): Float {
             if (stroke.rawPoints.isEmpty()) return 1f
-            val rawIdx = ((index.toFloat() / max(1, points.lastIndex)) * stroke.rawPoints.lastIndex)
-                .roundToInt()
-                .coerceIn(0, stroke.rawPoints.lastIndex)
-            return pressureCurve.map(stroke.rawPoints[rawIdx].pressure)
+            return pressureCurve.map(stroke.rawPoints[rawIndexFor(index, points.size, stroke.rawPoints.size)].pressure)
         }
 
         fun sampleTiltAt(index: Int): Float {
@@ -694,24 +714,26 @@ object StrokeRasterizer {
         }
 
         if (points.size == 1) {
+            if (segmentFrom > 0) return
             val p = samplePressureAt(0)
             val width = if (stroke.vectorWidths.isNotEmpty()) stroke.vectorWidths[0] else {
-                stroke.style.sizePx * (1f - preset.pressureSizeInfluence + preset.pressureSizeInfluence * p)
+                pressureWidth(preset, stroke.style.sizePx, p)
             }
             stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), stroke.style.opacity, sampleTiltAt(0), sampleOrientationAt(0))
             return
         }
 
-        for (i in 0 until points.lastIndex) {
+        for (i in segmentFrom.coerceAtLeast(0) until minOf(points.lastIndex, segmentTo)) {
+            rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
             val a = points[i]
             val b = points[i + 1]
             val dist = hypot(b.x - a.x, b.y - a.y)
             val pA = samplePressureAt(i)
             val pB = samplePressureAt(i + 1)
             val wA = stroke.vectorWidths.getOrNull(i)
-                ?: (stroke.style.sizePx * (1f - preset.pressureSizeInfluence + preset.pressureSizeInfluence * pA))
+                ?: pressureWidth(preset, stroke.style.sizePx, pA)
             val wB = stroke.vectorWidths.getOrNull(i + 1)
-                ?: (stroke.style.sizePx * (1f - preset.pressureSizeInfluence + preset.pressureSizeInfluence * pB))
+                ?: pressureWidth(preset, stroke.style.sizePx, pB)
             val stepPx = max(1.0f, max(wA, wB) * preset.spacingRatio.coerceIn(0.08f, 0.5f))
             val steps = max(1, (dist / stepPx).roundToInt())
             val tiltA = sampleTiltAt(i)
@@ -725,7 +747,7 @@ object StrokeRasterizer {
                 val y = a.y + (b.y - a.y) * t
                 val w = wA + (wB - wA) * t
                 val p = pA + (pB - pA) * t
-                val alpha = stroke.style.opacity * (1f - preset.pressureOpacityInfluence + preset.pressureOpacityInfluence * p)
+                val alpha = pressureAlpha(preset, stroke.style.opacity, p)
                 stamp(
                     x = x,
                     y = y,

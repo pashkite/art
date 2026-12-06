@@ -52,6 +52,7 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[KEY_STUDIO_MODE] = updated.studioMode.name
             prefs[KEY_THEME_MODE] = updated.themeMode.name
             prefs[KEY_SELECTED_GOAL_TRACKS] = updated.selectedGoalTracks
+            prefs[KEY_SHOW_ADULT_NUDE_REFERENCES] = updated.showAdultNudeReferences
         }
     }
 
@@ -78,6 +79,7 @@ class SettingsRepositoryImpl @Inject constructor(
                 ?: defaults.timelapseLearningDefaultOn,
             timelapseStorageBudgetMb = this[KEY_TIMELAPSE_BUDGET_MB] ?: defaults.timelapseStorageBudgetMb,
             aiCritiqueEnabled = this[KEY_AI_CRITIQUE_ENABLED] ?: defaults.aiCritiqueEnabled,
+            showAdultNudeReferences = this[KEY_SHOW_ADULT_NUDE_REFERENCES] ?: defaults.showAdultNudeReferences,
             aiDailyLimit = this[KEY_AI_DAILY_LIMIT] ?: defaults.aiDailyLimit,
             cacheLimitMb = this[KEY_CACHE_LIMIT_MB] ?: defaults.cacheLimitMb,
             onboardingCompleted = this[KEY_ONBOARDING_COMPLETED] ?: defaults.onboardingCompleted,
@@ -102,6 +104,7 @@ class SettingsRepositoryImpl @Inject constructor(
             booleanPreferencesKey("timelapse_learning_default_on")
         private val KEY_TIMELAPSE_BUDGET_MB = intPreferencesKey("timelapse_storage_budget_mb")
         private val KEY_AI_CRITIQUE_ENABLED = booleanPreferencesKey("ai_critique_enabled")
+        private val KEY_SHOW_ADULT_NUDE_REFERENCES = booleanPreferencesKey("show_adult_nude_references")
         private val KEY_AI_DAILY_LIMIT = intPreferencesKey("ai_daily_limit")
         private val KEY_CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")

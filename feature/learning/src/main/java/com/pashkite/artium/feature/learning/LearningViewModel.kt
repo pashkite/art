@@ -23,6 +23,7 @@ import com.pashkite.artium.core.model.Exercise
 import com.pashkite.artium.core.model.GuideLevel
 import com.pashkite.artium.core.model.Lesson
 import com.pashkite.artium.core.model.RawStylusPoint
+import com.pashkite.artium.core.model.MasteryLevel
 import com.pashkite.artium.core.model.SkillProgress
 import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StudyEvent
@@ -116,6 +117,7 @@ class LearningViewModel @Inject constructor(
         }
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
+                showAdultNudeReferences = settings.showAdultNudeReferences
                 _uiState.value = _uiState.value.copy(
                     dailyStudyMinutes = settings.dailyStudyMinutes,
                     onboardingCompleted = settings.onboardingCompleted,
@@ -125,6 +127,14 @@ class LearningViewModel @Inject constructor(
     }
 
     fun getAllTracks(): List<String> = ArtiumId.TRACK_IDS
+
+    /** Lessons in [trackId] whose own (lesson-level) skill has been practised at least once, and the total. */
+    fun trackProgress(trackId: String, progress: List<SkillProgress>): Pair<Int, Int> {
+        val lessons = bundle?.lessons?.filter { it.trackId == trackId }.orEmpty()
+        val practised = progress.filter { it.attemptCount > 0 || it.level.rank >= MasteryLevel.PRACTICING.rank }.map { it.skillId }.toSet()
+        val done = lessons.count { l -> l.skillIds.drop(1).ifEmpty { l.skillIds }.any { it in practised } }
+        return done to lessons.size
+    }
 
     fun getLessonsForCurrentFilter(): List<Lesson> {
         val b = bundle ?: return emptyList()
@@ -164,6 +174,14 @@ class LearningViewModel @Inject constructor(
         }
         return (dueLessons + listOfNotNull(nextNew)).distinctBy { it.id }.ifEmpty { b.lessons.take(3) }
     }
+
+    /** Verified external reference works for a lesson (links to original pages; may be empty). */
+    fun getReferencesForLesson(lessonId: String): List<com.pashkite.artium.core.content.LessonReference> =
+        bundle?.referencesByLessonId?.get(lessonId).orEmpty().filter { showAdultNudeReferences || !it.adultNudity }
+
+    /** Mirrors UserSettings.showAdultNudeReferences (default on, ADR-0003). */
+    @Volatile
+    private var showAdultNudeReferences: Boolean = com.pashkite.artium.core.model.UserSettings().showAdultNudeReferences
 
     fun selectTrack(trackId: String) {
         _uiState.value = _uiState.value.copy(selectedTrackId = trackId, subScreen = LearningSubScreen.TRACK_MAP)

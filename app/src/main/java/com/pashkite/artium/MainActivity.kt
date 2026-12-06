@@ -15,6 +15,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.pashkite.artium.core.model.ThemeMode
+import com.pashkite.artium.core.model.UserSettings
+import com.pashkite.artium.core.model.repository.SettingsRepository
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -26,13 +32,23 @@ class MainActivity : ComponentActivity() {
     /** Outlives the activity's stop so an automatic Drive backup can finish in the background. */
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
-            ArtiumTheme {
+            val settings by settingsRepository.settings.collectAsState(initial = UserSettings())
+            // The theme setting is applied app-wide (it was stored but never used before).
+            val dark = when (settings.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            ArtiumTheme(darkTheme = dark) {
                 ArtiumApp(windowWidthSizeClass = windowSizeClass.widthSizeClass)
             }
         }

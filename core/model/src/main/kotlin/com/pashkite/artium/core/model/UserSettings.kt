@@ -21,6 +21,16 @@ enum class StudioMode {
     ADVANCED,
 }
 
+/** Studio layout on phone-width screens (tablets always show the full palettes). */
+@Serializable
+enum class MobileStudioLayout {
+    /** Floating tool rail only: most room for the canvas. */
+    SIMPLE,
+
+    /** Bottom tool bar with every tool, quick size/opacity bar and colour, brush and layer buttons. */
+    FULL,
+}
+
 @Serializable
 enum class ThemeMode {
     SYSTEM,
@@ -44,6 +54,15 @@ data class UserSettings(
     val cacheLimitMb: Int = 500,
     val onboardingCompleted: Boolean = false,
     val studioMode: StudioMode = StudioMode.BEGINNER,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Dark by default: the approved studio mockup is dark and artwork colours read truer on grey. */
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val selectedGoalTracks: Set<String> = emptySet(),
+    /**
+     * Shows adult nude figure references (classical sculpture, academic life studies) for learning anatomy
+     * and proportion. On by default at the product owner's decision (ADR-0003, replaces the opt-in of
+     * PRODUCT_SPEC §65); the user can turn it off. Works showing minors or sexual content are never
+     * collected, whatever this setting says.
+     */
+    val showAdultNudeReferences: Boolean = true,
+    val mobileStudioLayout: MobileStudioLayout = MobileStudioLayout.FULL,
 )

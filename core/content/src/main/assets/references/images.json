@@ -1,0 +1,4506 @@
+[
+ {
+  "id": "ANA-001",
+  "file": "references/img/ANA-001.jpg",
+  "sha256": "8064d0d51ac57cc5ce1e33c9c07c3e9b6e1d70c0ba169d5eeafc93aa72110016",
+  "width": 960,
+  "height": 662,
+  "title": "Torso of a reclining écorché figure. Chalk drawing by C. Landseer, ca. 1815",
+  "author": "Charles Landseer",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/uepzw7md",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Torso of a reclining écorché figure. Chalk drawing by C. Landseer, ca. 1815 / Charles Landseer / Wellcome Collection / CC BY 4.0",
+  "modificationNote": "원본 960×662px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H02-09",
+   "H02-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "누운 몸통 근육 해부 — 복근·외복사근이 흉곽과 골반 사이를 어떻게 잇는지",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "ANA-002",
+  "file": "references/img/ANA-002.jpg",
+  "sha256": "14916a493a66f529f7351c5ea6bbfca8697e1942cc4614264a585d264e05379a",
+  "width": 692,
+  "height": 960,
+  "title": "Muscles and tendons of the back: écorché figure (A. Durelli, ca. 1837)",
+  "author": "Antonio Durelli",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/jvjj8hxj",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Muscles and tendons of the back: écorché figure (A. Durelli, ca. 1837) / Antonio Durelli / Wellcome Collection / CC BY 4.0",
+  "modificationNote": "원본 960×1331px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H02-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "등 근육과 힘줄 — 승모근·광배근의 방향을 보고 등 덩어리를 나눈다",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "EXT-001",
+  "file": "references/img/EXT-001.jpg",
+  "sha256": "4ab6759353738003b6120384875592f5b30890e2b16f10f0f28f096ec30a679f",
+  "width": 735,
+  "height": 960,
+  "title": "Academic Male Nude with Staff",
+  "author": "Eugène Delacroix",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/747479",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Academic Male Nude with Staff / Eugène Delacroix / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 2854×3729px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(누드 아카데미 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-002",
+  "file": "references/img/EXT-002.jpg",
+  "sha256": "745589ee08796b161efd9fa59136aad1d527157615ac1472606edafbea02ac47",
+  "width": 626,
+  "height": 960,
+  "title": "Study of a Male Nude",
+  "author": "Cavaliere d'Arpino (Giuseppe Cesari)",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/338490",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of a Male Nude / Cavaliere d'Arpino (Giuseppe Cesari) / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 2044×3134px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(누드 아카데미 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-003",
+  "file": "references/img/EXT-003.jpg",
+  "sha256": "4e8cc95a1c0da8b87fa13f28680d7b6796eb3a0b6d1507e8e89be3a54aad960d",
+  "width": 960,
+  "height": 743,
+  "title": "Study of a Seated Nude Male",
+  "author": "Jean Auguste Dominique Ingres",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/337441",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of a Seated Nude Male / Jean Auguste Dominique Ingres / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 3668×2839px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(누드 아카데미 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-004",
+  "file": "references/img/EXT-004.jpg",
+  "sha256": "d02e0133f31153c91cfc969b1fda2c221e1f06cac8e049cc5e9e6661e9e8c1ae",
+  "width": 702,
+  "height": 960,
+  "title": "Anatomical study of a man seen from Behind, from Icones Anatomicae (New York Academy of Medicine and Munich, University Library, 1934)",
+  "author": "Jan Steven van Calcar",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/633632",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Anatomical study of a man seen from Behind, from Icones Anatomicae (New York Academy of Medicine and Munich, University Library, 1934) / Jan Steven van Calcar / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 2727×3731px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(해부 도판)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-005",
+  "file": "references/img/EXT-005.jpg",
+  "sha256": "54a8065106f20f1ebfc662ac1fe344f809dbcd1433a3548880f81fd211c1493d",
+  "width": 725,
+  "height": 960,
+  "title": "Anatomical Study of a Knee",
+  "author": "Michelangelo Buonarroti",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/340789",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Anatomical Study of a Knee / Michelangelo Buonarroti / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 2051×2714px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(부위 해부 습작: 무릎)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-006",
+  "file": "references/img/EXT-006.jpg",
+  "sha256": "0c5adf935d3294d6a4f5456211f5f0050a08dcb7ce9e73bd4fd4508f4c0c774a",
+  "width": 650,
+  "height": 960,
+  "title": "Anatomical Studies: a left forearm in two positions and a right forearm",
+  "author": "Peter Paul Rubens",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/342377",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Anatomical Studies: a left forearm in two positions and a right forearm / Peter Paul Rubens / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 2527×3735px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(부위 해부 습작: 팔뚝)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-007",
+  "file": "references/img/EXT-007.jpg",
+  "sha256": "e72d25153bcd4de7d4ac93fa25e698a8e692e934149415d8459d6285ed744a46",
+  "width": 960,
+  "height": 810,
+  "title": "Study of Hands",
+  "author": "Charles Joseph Natoire",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/655422",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of Hands / Charles Joseph Natoire / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 3517×2966px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(손 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-008",
+  "file": "references/img/EXT-008.jpg",
+  "sha256": "a5c41ff0abbecdb60430588b4b6b9c66a67f1314e1ce470ba1d3073a87e30bcb",
+  "width": 558,
+  "height": 960,
+  "title": "Drapery Study for a Standing Male Figure in Profile Facing Left",
+  "author": "Fra Bartolomeo (Bartolomeo di Paolo del Fattorino)",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/372083",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drapery Study for a Standing Male Figure in Profile Facing Left / Fra Bartolomeo (Bartolomeo di Paolo del Fattorino) / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 2227×3834px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "의상 주름(드레이퍼리 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-009",
+  "file": "references/img/EXT-009.jpg",
+  "sha256": "432be348aa1c85989b3e8c099613a66d7cfd56e5e339d096af6adf18414a1a1c",
+  "width": 779,
+  "height": 960,
+  "title": "Drapery Study of a Woman with an Outstretched Arm",
+  "author": "Louis Lagrenée",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/411531",
+  "license": "CC0 (Met Open Access)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drapery Study of a Woman with an Outstretched Arm / Louis Lagrenée / The Metropolitan Museum of Art (Open Access) / CC0 (Met Open Access)",
+  "modificationNote": "원본 3023×3724px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "의상 주름(드레이퍼리 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-010",
+  "file": "references/img/EXT-010.jpg",
+  "sha256": "bf549a5de2e4032305ce5fdffd706a0d48fb7e0c545fccb87c2fb612dd0b3968",
+  "width": 559,
+  "height": 960,
+  "title": "A muscleman, seen from the front. Engraving, 1713, after a woodcut, 1543.",
+  "author": "François Boitard; Andreas Vesalius",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/a6k5cnrf",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "A muscleman, seen from the front. Engraving, 1713, after a woodcut, 1543. / François Boitard; Andreas Vesalius / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1650px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(해부 도판: 근육 인체)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-011",
+  "file": "references/img/EXT-011.jpg",
+  "sha256": "d4f2e5c0d75a7e2b7b36229b76fe4fe0dbfdfd1db208c1a6e79381a047b071f7",
+  "width": 705,
+  "height": 960,
+  "title": "An écorché figure, front view, with left arm extended, showing the second order of the muscles. Engraving by L.P. Boitard after B.S. Albinus, 1747.",
+  "author": "Bernhard Siegfried Albinus; Albinus, Bernhard Siegfried,1697-1770. Tabulae sceleti et musculorum corporis humani.",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/p5y4txwa",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "An écorché figure, front view, with left arm extended, showing the second order of the muscles. Engraving by L.P. Boitard after B.S. Albinus, 1747. / Bernhard Siegfried Albinus; Albinus, Bernhard Siegfried,1697-1770. Tabulae sceleti et musculorum corporis humani. / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1307px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(해부 도판: 에코르셰)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-012",
+  "file": "references/img/EXT-012.jpg",
+  "sha256": "6cb570fcdcd7c8fa13f61750e7af41ebd5f2becb2c225263987b877566bfaafa",
+  "width": 655,
+  "height": 960,
+  "title": "An écorché, seen from the front, with proportions marked, and (left) cranium and cervical vertebrae, with proportions of body. Engraving by C. Paroli, after a drawing by Michelangelo, 1760-1770.",
+  "author": "Michelangelo; Paroli, Carlo.",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/kggpzwar",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "An écorché, seen from the front, with proportions marked, and (left) cranium and cervical vertebrae, with proportions of body. Engraving by C. Paroli, after a drawing by Michelangelo, 1760-1770. / Michelangelo; Paroli, Carlo. / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1406px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(해부 도판: 에코르셰·비례)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-013",
+  "file": "references/img/EXT-013.jpg",
+  "sha256": "359e85e6b35e42785fe071d7dd5ec14de47dea85c265139a02f585a9e8fe0f7a",
+  "width": 741,
+  "height": 960,
+  "title": "Ten faces expressing the human passions. Engraving by Barlow after C. Le Brun.",
+  "author": "Charles Le Brun; Barlow, Inigo",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/mb93d2dw",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Ten faces expressing the human passions. Engraving by Barlow after C. Le Brun. / Charles Le Brun; Barlow, Inigo / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1244px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "얼굴·표정(르브룅 표정 도판)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-014",
+  "file": "references/img/EXT-014.jpg",
+  "sha256": "2fadb1355a76f47632c09b426e4f0c1210eb1aeb310380c36e76e0f6a642d09c",
+  "width": 757,
+  "height": 960,
+  "title": "Face of a bearded man expressing anger. Engraving by M. Engelbrecht (?), 1732, after C. Le Brun.",
+  "author": "Charles Le Brun; Martin Engelbrecht",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/f2jw7eu6",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Face of a bearded man expressing anger. Engraving by M. Engelbrecht (?), 1732, after C. Le Brun. / Charles Le Brun; Martin Engelbrecht / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1217px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "얼굴·표정(분노 표정 판화)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-015",
+  "file": "references/img/EXT-015.jpg",
+  "sha256": "b5dea98825009f302d7d220034e103992a739031073d6d7e752bd09580e41b11",
+  "width": 575,
+  "height": 960,
+  "title": "Hand: dissection, with blood vessels and nerves indicated in red and blue. Coloured line engraving by W.H. Lizars, 1822/1826.",
+  "author": "William Home Lizars",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/ckzync84",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Hand: dissection, with blood vessels and nerves indicated in red and blue. Coloured line engraving by W.H. Lizars, 1822/1826. / William Home Lizars / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1602px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(손 해부 도판)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-016",
+  "file": "references/img/EXT-016.jpg",
+  "sha256": "9acdfe6479d296a25cffd3ec18c8800885ffc78289ab28c9aee2794a85b1d4b5",
+  "width": 704,
+  "height": 960,
+  "title": "Proportions of the human body: annotated illustrations of the human face, body, hands and feet, with proportions marked. Pen and ink, probably copied from a printed book, 1830/1850.",
+  "author": "모름",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/rrhuh37u",
+  "license": "Public Domain Mark 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Proportions of the human body: annotated illustrations of the human face, body, hands and feet, with proportions marked. Pen and ink, probably copied from a printed book, 1830/1850. / 모름 / Wellcome Collection / Public Domain Mark 1.0",
+  "modificationNote": "원본 960×1309px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(비례 도판)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-017",
+  "file": "references/img/EXT-017.jpg",
+  "sha256": "129b2203e5e26169f7579d42fcd191457f19673a9c3d7fefa2e770603c27f8f4",
+  "width": 619,
+  "height": 893,
+  "title": "Female Nude, Seated, Three Quarter View from Front",
+  "author": "William Mulready (British, 1786–1863)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/1978.53",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Female Nude, Seated, Three Quarter View from Front / William Mulready (British, 1786–1863) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 619×893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(누드 아카데미 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-018",
+  "file": "references/img/EXT-018.jpg",
+  "sha256": "a416dc9bf2b124244edab9ff7589fedc047d77765277f0a23bd8967e9acea1fc",
+  "width": 960,
+  "height": 887,
+  "title": "Skeleton",
+  "author": "Battista Franco (Italian, c. 1510–1561)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/1964.380",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Skeleton / Battista Franco (Italian, c. 1510–1561) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 966×893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체(골격 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-019",
+  "file": "references/img/EXT-019.jpg",
+  "sha256": "998cdc1a704ab5340b8dda2d91af3c81c1997f8b7caae422d046fdfd60b35c0b",
+  "width": 678,
+  "height": 893,
+  "title": "Study of Hands",
+  "author": "Jean-Auguste-Dominique Ingres (French, 1780–1867)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/2003.37",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of Hands / Jean-Auguste-Dominique Ingres (French, 1780–1867) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 678×893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(손 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-020",
+  "file": "references/img/EXT-020.jpg",
+  "sha256": "5d601e03c54d137a7bbe9778c5b74bc7f3b9d1ebc801786c3519bdede4b6ad30",
+  "width": 604,
+  "height": 893,
+  "title": "Drapery Study",
+  "author": "Pierre Puvis de Chavannes (French, 1824–1898)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/1998.308",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drapery Study / Pierre Puvis de Chavannes (French, 1824–1898) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 604×893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "의상 주름(드레이퍼리 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-021",
+  "file": "references/img/EXT-021.jpg",
+  "sha256": "cce24eeed9b73f82c7abec4560854979da1438b2923c0098f6b24cf7e38b5f3a",
+  "width": 960,
+  "height": 767,
+  "title": "Head of a Screaming Man (recto)",
+  "author": "Benjamin West (American, born The Thirteen Colonies, 1738–1820)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/1967.130.a",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Head of a Screaming Man (recto) / Benjamin West (American, born The Thirteen Colonies, 1738–1820) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 1117×893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "얼굴·표정(비명 지르는 얼굴 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-022",
+  "file": "references/img/EXT-022.jpg",
+  "sha256": "1df810e0ecc309fd70a81d006b6ed9056e36d7fca12652e35ffd5aff744cf067",
+  "width": 892,
+  "height": 893,
+  "title": "Study of Hands (recto)",
+  "author": "Pierre Lenfant (French, 1704–1787)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/1946.447.a",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of Hands (recto) / Pierre Lenfant (French, 1704–1787) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 892×893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(손 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-023",
+  "file": "references/img/EXT-023.jpg",
+  "sha256": "b279bafe33c6af48b5839105ff44f67e542212011d484934671c274a757a2b21",
+  "width": 960,
+  "height": 610,
+  "title": "Drapery Study; Two Figures Pulling a Pole",
+  "author": "John Singleton Copley (American, born The Thirteen Colonies, 1738–1815)",
+  "date": "",
+  "provider": "Cleveland Museum of Art (Open Access)",
+  "sourceUrl": "https://clevelandart.org/art/1950.218",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drapery Study; Two Figures Pulling a Pole / John Singleton Copley (American, born The Thirteen Colonies, 1738–1815) / Cleveland Museum of Art (Open Access) / CC0 1.0",
+  "modificationNote": "원본 1263×803px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "의상 주름(드레이퍼리 습작)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-024",
+  "file": "references/img/EXT-024.jpg",
+  "sha256": "17f678b64055d0d59592b5683b96b54b235ff2dd3d6036c53f4966903e3032fe",
+  "width": 675,
+  "height": 960,
+  "title": "File:Leonardo_da_Vinci_-_Anatomical_studies_of_the_shoulder_-_WGA12824.jpg",
+  "author": "Leonardo da Vinci",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Leonardo_da_Vinci_-_Anatomical_studies_of_the_shoulder_-_WGA12824.jpg",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "File:Leonardo_da_Vinci_-_Anatomical_studies_of_the_shoulder_-_WGA12824.jpg / Leonardo da Vinci / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 808×1149px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "인체(부위 해부 습작: 어깨)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-027",
+  "file": "references/img/EXT-027.jpg",
+  "sha256": "2525b0a2aabf327ccb9cf4d7eed8f44383c9e0b2d85ac8c7dafef1ba36ee772f",
+  "width": 571,
+  "height": 960,
+  "title": "M0002479: Nude male figure standing / M0002480: Nude male figure reclining",
+  "author": "모름 (페이지에 작가 표기 없음; 크레딧: Wellcome Collection)",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/zw4f59n5",
+  "license": "CC BY 4.0",
+  "licenseUrl": "",
+  "attribution": "M0002479: Nude male figure standing / M0002480: Nude male figure reclining / 작가 모름. Wellcome Collection. Attribution 4.0 International (CC BY 4.0). 원본: https://wellcomecollection.org/works/zw4f59n5",
+  "modificationNote": "원본 960×1614px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "남성 누드 입상·와상 소묘(고전 인체 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-028",
+  "file": "references/img/EXT-028.jpg",
+  "sha256": "210fa7472f1cd9b5775be6534e558baf97306b194e10287bf7ca6bdd4351da16",
+  "width": 590,
+  "height": 960,
+  "title": "M0002483: Skeleton Study Drawing / M0002484: Drawing of the anatomy of male torso",
+  "author": "모름 (페이지에 작가 표기 없음; 크레딧: Wellcome Collection)",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/pcjmxxhv",
+  "license": "CC BY 4.0",
+  "licenseUrl": "",
+  "attribution": "M0002483: Skeleton Study Drawing / M0002484: Drawing of the anatomy of male torso / 작가 모름. Wellcome Collection. Attribution 4.0 International (CC BY 4.0). 원본: https://wellcomecollection.org/works/pcjmxxhv",
+  "modificationNote": "원본 960×1561px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "골격 스터디, 남성 몸통 해부",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-029",
+  "file": "references/img/EXT-029.jpg",
+  "sha256": "f415e448ff12e817fdbee0859a2b8d91ee4052ec43ebdb8e5154e3bf3e17897d",
+  "width": 591,
+  "height": 960,
+  "title": "M0006951: Anatomical drawing of a human skeleton viewed from the front",
+  "author": "모름 (페이지 설명: \"Photograph of a drawing, after Vesaulius\")",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/kguqfmxv",
+  "license": "CC BY 4.0",
+  "licenseUrl": "",
+  "attribution": "M0006951: Anatomical drawing of a human skeleton viewed from the front / 작가 모름. Wellcome Collection. Attribution 4.0 International (CC BY 4.0). 원본: https://wellcomecollection.org/works/kguqfmxv",
+  "modificationNote": "원본 960×1559px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "전신 골격 정면",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-030",
+  "file": "references/img/EXT-030.jpg",
+  "sha256": "cda4226b092902346b01c1e08285fc7b031e07d5508de8f405ffb4a7c4415819",
+  "width": 631,
+  "height": 960,
+  "title": "A standing man facing to his left, showing superficial muscles and tendons. Oil painting by Jacques-Fabien Gautier D'Agoty, 1764/1765.",
+  "author": "Jacques-Fabien Gautier D'Agoty",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/sc3ejzfr",
+  "license": "CC BY 4.0",
+  "licenseUrl": "",
+  "attribution": "A standing man facing to his left, showing superficial muscles and tendons. Oil painting by Jacques-Fabien Gautier D'Agoty, 1764/1765 / Jacques-Fabien Gautier D'Agoty. Wellcome Collection. Attribution 4.0 International (CC BY 4.0). 원본: https://wellcomecollection.org/works/sc3ejzfr",
+  "modificationNote": "원본 960×1460px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "입상 전신 표층 근육",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-031",
+  "file": "references/img/EXT-031.jpg",
+  "sha256": "0571ce69cee3c27ae05ce8b152bc35aaa117c01cafcbd28860573dfc05439779",
+  "width": 592,
+  "height": 960,
+  "title": "Male ecorche figure; by J.Tinney",
+  "author": "J. Tinney (페이지 Contributors: John Tinney)",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/bgg6u2wa",
+  "license": "CC BY 4.0",
+  "licenseUrl": "",
+  "attribution": "Male ecorche figure; by J.Tinney / J. Tinney (페이지 Contributors: John Tinney). Wellcome Collection. Attribution 4.0 International (CC BY 4.0). 원본: https://wellcomecollection.org/works/bgg6u2wa",
+  "modificationNote": "원본 960×1558px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "남성 écorché 전신 근육",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-032",
+  "file": "references/img/EXT-032.jpg",
+  "sha256": "9b5884e197b2256d864bcf6aecea8f63570c682b5916332fb57d2c8f24e6049c",
+  "width": 733,
+  "height": 960,
+  "title": "Gautier d'Agoty, mezzotint ecorche female torso, back, 1746",
+  "author": "Gautier d'Agoty (페이지 표기)",
+  "date": "",
+  "provider": "Wellcome Collection",
+  "sourceUrl": "https://wellcomecollection.org/works/mpchhhqq",
+  "license": "CC BY 4.0",
+  "licenseUrl": "",
+  "attribution": "Gautier d'Agoty, mezzotint ecorche female torso, back, 1746 / Gautier d'Agoty (페이지 표기). Wellcome Collection. Attribution 4.0 International (CC BY 4.0). 원본: https://wellcomecollection.org/works/mpchhhqq",
+  "modificationNote": "원본 960×1257px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "여성 몸통 등면 écorché",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-033",
+  "file": "references/img/EXT-033.jpg",
+  "sha256": "e4b07932727b7534abf48abdc6c1cf0fe57b30a979efda2eb316dc8fad8244c7",
+  "width": 324,
+  "height": 432,
+  "title": "File:Gesture_Drawing_Graphite_on_Paper.jpg",
+  "author": "User:WriterArtistDC",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Graphite_on_Paper.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Gesture Drawing Graphite on Paper\" by User:WriterArtistDC (Commons 표기), licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Graphite_on_Paper.jpg",
+  "modificationNote": "원본 324×432px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "제스처 드로잉, 누드 모델 5분 이하 포즈",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-034",
+  "file": "references/img/EXT-034.jpg",
+  "sha256": "1e8ecd69648ad915a2a331739182570c589a79f87eb09250ff0bf55d42220b25",
+  "width": 960,
+  "height": 960,
+  "title": "File:Gesture_Drawing_Pose-_What_is_Line_of_Action.jpg",
+  "author": "Umangzart",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Pose-_What_is_Line_of_Action.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Gesture Drawing Pose- What is Line of Action\" by Umangzart (Umang Thapa), licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Gesture_Drawing_Pose-_What_is_Line_of_Action.jpg",
+  "modificationNote": "원본 960×960px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "제스처 드로잉, 액션 라인",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "EXT-036",
+  "file": "references/img/EXT-036.jpg",
+  "sha256": "4ff7806f018a90e13a86e1f867e28608fb734fc8b32704b2f214b8bb82230146",
+  "width": 960,
+  "height": 959,
+  "title": "File:Anatomical_study_of_figure_leaning_forward_by_Christopher_Willard.png",
+  "author": "Christopher Willard",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Anatomical_study_of_figure_leaning_forward_by_Christopher_Willard.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Anatomical study of figure leaning forward\" by Christopher Willard, licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Anatomical_study_of_figure_leaning_forward_by_Christopher_Willard.png",
+  "modificationNote": "원본 960×959px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "인체 해부 스터디 — 앞으로 숙인 자세",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "EXT-037",
+  "file": "references/img/EXT-037.jpg",
+  "sha256": "2f15a420875b53e715d3ae11c39b96d7b38e77f38518519dabecf40cb17456f9",
+  "width": 523,
+  "height": 407,
+  "title": "File:Seated_male_figure_with_crossed_arm_by_Christopher_Willard.png",
+  "author": "Christopher Willard",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Seated_male_figure_with_crossed_arm_by_Christopher_Willard.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Seated male figure with crossed arm\" by Christopher Willard, licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Seated_male_figure_with_crossed_arm_by_Christopher_Willard.png",
+  "modificationNote": "원본 523×407px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy",
+   "croquis"
+  ],
+  "whyKo": "남성 인체 소묘(목탄) — 앉은 자세",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "EXT-039",
+  "file": "references/img/EXT-039.jpg",
+  "sha256": "12b124c957d0259462cb5d7cc6332ba73c0a97b84bede940c6279b823c65b3e1",
+  "width": 768,
+  "height": 960,
+  "title": "File:Character_Hand_Drawing_Reference_Umangzart.jpg",
+  "author": "Umangzart",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Character_Hand_Drawing_Reference_Umangzart.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "\"Character Hand Drawing Reference\" by Umangzart (Umang Thapa), licensed under CC BY-SA 4.0 (Attribution-Share Alike 4.0 International). 원본: https://commons.wikimedia.org/wiki/File:Character_Hand_Drawing_Reference_Umangzart.jpg",
+  "modificationNote": "원본 960×1200px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [],
+  "uses": [
+   "library",
+   "copy"
+  ],
+  "whyKo": "손 포즈 해부·제스처 스터디",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-01-1",
+  "file": "references/img/REF-F01-01-1.jpg",
+  "sha256": "e286a0a5402473effad72c9b42592410b29b618021746d3e5d80dafe3eb0a551",
+  "width": 824,
+  "height": 960,
+  "title": "Mountainous Landscape with a Rock, Trees, and Buildings",
+  "author": "Domenico Campagnola",
+  "date": "ca. 1520",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459432",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Mountainous Landscape with a Rock, Trees, and Buildings / Domenico Campagnola / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3162×3685px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "펜 한 획으로 점과 점을 잇는 선 연습의 예",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-02-1",
+  "file": "references/img/REF-F01-02-1.jpg",
+  "sha256": "a604c84e7483d45883351a10db1c910bcb9f6b2913c82addb27a985b25d6f775",
+  "width": 960,
+  "height": 501,
+  "title": "Elevation for a Palace Façade",
+  "author": "Degana",
+  "date": "1770",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/341346",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Elevation for a Palace Façade / Degana / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3855×2013px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "수평·수직선으로 짜인 건축 입면도",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-03-1",
+  "file": "references/img/REF-F01-03-1.jpg",
+  "sha256": "8812ebdc85509302e47bdc7e5a0166dfa3ec4ef5a19a3ec97022546869fb42ae",
+  "width": 960,
+  "height": 764,
+  "title": "Wheat Field with Cypresses",
+  "author": "Vincent van Gogh",
+  "date": "1889",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436535",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Wheat Field with Cypresses / Vincent van Gogh / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3184px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "방향을 바꾸는 짧은 붓 획이 가득한 풍경(반 고흐)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-04-1",
+  "file": "references/img/REF-F01-04-1.jpg",
+  "sha256": "630c5d95bc55abab86945c86479fcf015b991098f98e22fb0b738d370aa6f6d3",
+  "width": 960,
+  "height": 501,
+  "title": "Mountainous Landscape",
+  "author": "Tobias Verhaecht",
+  "date": "1576–1631",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/343694",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Mountainous Landscape / Tobias Verhaecht / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3827×1996px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "길고 고른 판화 선",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-05-1",
+  "file": "references/img/REF-F01-05-1.jpg",
+  "sha256": "e991b6b5343337927f5b2504d42aab753f3d75735153fc621ce2919492e9707e",
+  "width": 788,
+  "height": 960,
+  "title": "St. Jerome Reading in an Italian Landscape",
+  "author": "Rembrandt (Rembrandt van Rijn)",
+  "date": "ca. 1653",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/360242",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "St. Jerome Reading in an Italian Landscape / Rembrandt (Rembrandt van Rijn) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3025×3685px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "짧은 선을 이어 형태를 만드는 에칭",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-06-1",
+  "file": "references/img/REF-F01-06-1.jpg",
+  "sha256": "8b97a1dcf157f0b8e9b58b4c85f3b8df6b4f9e8e37da5f0d264b989a4a014d72",
+  "width": 960,
+  "height": 653,
+  "title": "Design for Strapwork Ornament",
+  "author": "Anonymous, French, 19th century",
+  "date": "19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/343763",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Design for Strapwork Ornament / Anonymous, French, 19th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2933×1996px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "부드러운 C곡선 장식 도안",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-07-1",
+  "file": "references/img/REF-F01-07-1.jpg",
+  "sha256": "a6a48066b1e6d2dc3db4178a2eb4e60ee8334c4d46d63b45e74f072d0cf7d4e7",
+  "width": 720,
+  "height": 960,
+  "title": "A Line from the Chinese Poem “Grasses” by Bai Juyi",
+  "author": "Motsurin Jōtō (Bokusai)",
+  "date": "probably 17th–18th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/670887",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "A Line from the Chinese Poem “Grasses” by Bai Juyi / Motsurin Jōtō (Bokusai) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2998×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "S곡선 장식 필치",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-08-1",
+  "file": "references/img/REF-F01-08-1.jpg",
+  "sha256": "1a2d64cde4a65db938d0f9fbddc6d7c50f63642c4ed08dc86f40830aed472580",
+  "width": 960,
+  "height": 686,
+  "title": "Circle center construction",
+  "author": "Wcherowi",
+  "date": "2018-08-13",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Circle_center_construction.svg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Circle center construction / Wcherowi / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×686px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원 작도 도해",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-09-1",
+  "file": "references/img/REF-F01-09-1.jpg",
+  "sha256": "a77c16d1b156de4faca5f573e9e98737876db74d260a29ce8483a43967a7f4f8",
+  "width": 960,
+  "height": 587,
+  "title": "Ellipse semi-major and minor axes",
+  "author": "M. W. Toews",
+  "date": "2017-03-08",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Ellipse_semi-major_and_minor_axes.svg",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "attribution": "Ellipse semi-major and minor axes / M. W. Toews / Wikimedia Commons / CC0",
+  "modificationNote": "원본 960×587px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "타원의 장축·단축 도해",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-10-1",
+  "file": "references/img/REF-F01-10-1.jpg",
+  "sha256": "738bb35aabd70848ba427792ffe137de4ffbab425e7234090f1cec954defe9c4",
+  "width": 960,
+  "height": 831,
+  "title": "Design for a Geometric Pattern (likely for textile)",
+  "author": "Liubov Popova",
+  "date": "1923–24",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/753996",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Design for a Geometric Pattern (likely for textile) / Liubov Popova / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3316×2869px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "사각형·삼각형으로 구성된 디자인 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-11-1",
+  "file": "references/img/REF-F01-11-1.jpg",
+  "sha256": "2bedbc0a520241a520ff2cf05b1ccbde2d72573bbd4ef57d81b6a5dbc8555a77",
+  "width": 826,
+  "height": 960,
+  "title": "[Paper Silhouette Portrait of a Woman]",
+  "author": "Unknown",
+  "date": "1840s–50s",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/285320",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "[Paper Silhouette Portrait of a Woman] / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2599×3019px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "하나의 외곽선으로 읽히는 종이 실루엣 초상",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-12-1",
+  "file": "references/img/REF-F01-12-1.jpg",
+  "sha256": "0ebb3b1c2df3ec6c66f3ce4b8fcfaf4ec43a3234ce324bb71954799695946e87",
+  "width": 960,
+  "height": 624,
+  "title": "Calligraphic Exercise in French",
+  "author": "Anonymous",
+  "date": "early 17th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/735816",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Calligraphic Exercise in French / Anonymous / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×2599px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "굵기가 변하는 펜 선(필기체 연습)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-13-1",
+  "file": "references/img/REF-F01-13-1.jpg",
+  "sha256": "06cc2ae30518f10b11211b2f286b40114ad0df0bd2d29ee2515b761a630e55fe",
+  "width": 660,
+  "height": 960,
+  "title": "Album of Sketches by Katsushika Hokusai and His Disciples",
+  "author": "Katsushika Hokusai",
+  "date": "19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/40011",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Album of Sketches by Katsushika Hokusai and His Disciples / Katsushika Hokusai / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2752×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "필압 강약이 드러나는 붓 스케치",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-14-1",
+  "file": "references/img/REF-F01-14-1.jpg",
+  "sha256": "6894cb6401dd7a1ecc0d0d7520a8b015748fc9e45e6bc62053ae256ed8d80397",
+  "width": 764,
+  "height": 960,
+  "title": "Erasmus of Rotterdam",
+  "author": "Albrecht Dürer",
+  "date": "1526",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/336231",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Erasmus of Rotterdam / Albrecht Dürer / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2883×3624px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "평행 해칭으로 만든 명암(뒤러 판화)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F01-15-1",
+  "file": "references/img/REF-F01-15-1.jpg",
+  "sha256": "b28427e9400d45b0a05a811d5822295f5516ec92c87963d220b600cef996211c",
+  "width": 710,
+  "height": 960,
+  "title": "Design drawing",
+  "author": "Peter Carl Fabergé",
+  "date": "1899–1904",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/669899",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Design drawing / Peter Carl Fabergé / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2856×3861px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F01-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "기초 도형을 조합한 문양 도안",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-01-1",
+  "file": "references/img/REF-F02-01-1.jpg",
+  "sha256": "dc8010edf5eda1944b81b3aecc3440b97903abcaf2bcbacf50b1441941c5d59a",
+  "width": 759,
+  "height": 960,
+  "title": "Study for Three Trees",
+  "author": "John Crome",
+  "date": "January 12, 1812",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/363541",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study for Three Trees / John Crome / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2735×3460px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "큰 형태부터 잡은 풍경 스케치",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-02-1",
+  "file": "references/img/REF-F02-02-1.jpg",
+  "sha256": "dc45e569cfd311849beb120ee31d7d0a74efca5ef76af736b49deb87eddc8e7e",
+  "width": 616,
+  "height": 960,
+  "title": "Silhouette of Gräfin Lodroni",
+  "author": "Wilhelm Ackermann",
+  "date": "1784–1834",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/826017",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Silhouette of Gräfin Lodroni / Wilhelm Ackermann / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2257×3515px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "형태를 실루엣으로 관찰한 예",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-03-1",
+  "file": "references/img/REF-F02-03-1.jpg",
+  "sha256": "1f311db9b1248fbb9680a631ea7808ca3aec9cf84eacc65fa450b5a62b141451",
+  "width": 628,
+  "height": 960,
+  "title": "Side Chair",
+  "author": "Unknown",
+  "date": "1795–1805",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/1613",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Side Chair / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1216×1860px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "의자 다리 사이의 음의 공간",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-04-1",
+  "file": "references/img/REF-F02-04-1.jpg",
+  "sha256": "7dc2f807234315fd07c363fedf0c656edaccecb2a49b8f1ddab70ae756ff9aa3",
+  "width": 960,
+  "height": 738,
+  "title": "[Still Life with Fruit]",
+  "author": "Roger Fenton",
+  "date": "1860",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/283087",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "[Still Life with Fruit] / Roger Fenton / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3857×2967px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "기준점을 잡아 관찰해 볼 만한 정물 사진",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-05-1",
+  "file": "references/img/REF-F02-05-1.jpg",
+  "sha256": "8948882dc1ecf6082dbef473fe958c859637fbaad32c0e1e6fee29be2e1ae14f",
+  "width": 960,
+  "height": 640,
+  "title": "Measured Drawing of Cornice",
+  "author": "Anonymous, British, 19th century",
+  "date": "19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/386469",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Measured Drawing of Cornice / Anonymous, British, 19th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3787×2526px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "상대 길이를 재서 그린 실측 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-06-1",
+  "file": "references/img/REF-F02-06-1.jpg",
+  "sha256": "32bd8cbaca0e242d89655ab4f08fbf02668c4bfbabeeaba8ef4aa5668786c443",
+  "width": 960,
+  "height": 780,
+  "title": "Ferme au toit de chaume",
+  "author": "Unknown",
+  "date": "1850–53",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/269067",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Ferme au toit de chaume / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2000×1624px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "지붕 경사를 비교해 볼 수 있는 집 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-07-1",
+  "file": "references/img/REF-F02-07-1.jpg",
+  "sha256": "56a05b0300364cb735ac052eb1580264a57e577ff0fcb2d3b2541c3b670a544b",
+  "width": 738,
+  "height": 960,
+  "title": "Drawing of Clinton Vase",
+  "author": "Thomas Fletcher",
+  "date": "ca. 1824–25",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/362804",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drawing of Clinton Vase / Thomas Fletcher / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2863×3722px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "중심축 대칭의 병·꽃병 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-08-1",
+  "file": "references/img/REF-F02-08-1.jpg",
+  "sha256": "b56c5cc5d44922ebfa9321d330c2671ffbd7383ff08cacf33035e53d3ab1fae0",
+  "width": 960,
+  "height": 796,
+  "title": "Still Life",
+  "author": "William Michael Harnett",
+  "date": "1888",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10996",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Still Life / William Michael Harnett / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2137×1771px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "물체의 겹침과 가려짐",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-09-1",
+  "file": "references/img/REF-F02-09-1.jpg",
+  "sha256": "09252ff23ee6727ebaa8e2ccd00de17dc772f0601f3f318fd7d5878ee7987e5d",
+  "width": 960,
+  "height": 669,
+  "title": "Italian View: A Pathway and Arbor at the Base of Cliffs",
+  "author": "Friedrich Salathé",
+  "date": "1815–21",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/370850",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Italian View: A Pathway and Arbor at the Base of Cliffs / Friedrich Salathé / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3549×2475px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "격자로 옮겨 그린 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-10-1",
+  "file": "references/img/REF-F02-10-1.jpg",
+  "sha256": "61babb7d9efddd50f1fdbb83c64434e9171987fc0a47a9469ec9eb69224f18c6",
+  "width": 960,
+  "height": 651,
+  "title": "Branch of ivy (recto); Study of an urn for \"Damocles\" (verso)",
+  "author": "Thomas Couture",
+  "date": "ca. 1866",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/967122",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Branch of ivy (recto); Study of an urn for \"Damocles\" (verso) / Thomas Couture / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×2714px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "외곽선 관찰 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-11-1",
+  "file": "references/img/REF-F02-11-1.jpg",
+  "sha256": "adf028f59f83bc8b9e6661c2739ca5ab29501badf83d7ef2fabe046ccf85d6db",
+  "width": 960,
+  "height": 721,
+  "title": "Trees and Houses Near the Jas de Bouffan",
+  "author": "Paul Cézanne",
+  "date": "1885–86",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459092",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Trees and Houses Near the Jas de Bouffan / Paul Cézanne / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3006px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "단순한 덩어리로 본 형태(세잔)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-12-1",
+  "file": "references/img/REF-F02-12-1.jpg",
+  "sha256": "3a4174c092f2b40ee9c1860555c4b767d1c0bb1c3a8816cbef521f9e5190ffdb",
+  "width": 675,
+  "height": 960,
+  "title": "Studies for The Allegories of Love",
+  "author": "Paolo Veronese (Paolo Caliari)",
+  "date": "1570–75",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/340432",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Studies for The Allegories of Love / Paolo Veronese (Paolo Caliari) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2550×3625px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "여러 사물을 간략하게 잡은 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-13-1",
+  "file": "references/img/REF-F02-13-1.jpg",
+  "sha256": "e6dc3e3be9273d66273d7bf4cf293fb77e217eb1ffb7a7b6a6a21f1984780ffd",
+  "width": 827,
+  "height": 960,
+  "title": "Study of a Man's Head",
+  "author": "Jacopo da Pontormo (Jacopo Carucci)",
+  "date": "1520–25",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/336571",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of a Man's Head / Jacopo da Pontormo (Jacopo Carucci) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2481×2880px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "좌우 반전으로 점검해 볼 초상 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-14-1",
+  "file": "references/img/REF-F02-14-1.jpg",
+  "sha256": "7155038bbd55531b8c983d345c1d6603c55cad5617c915eb6f4a3ef76aec7485",
+  "width": 816,
+  "height": 960,
+  "title": "The Connoisseur",
+  "author": "Honoré Daumier",
+  "date": "ca. 1860",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/904875",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Connoisseur / Honoré Daumier / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3020×3554px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "기억으로 그린 인물 스케치(도미에)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F02-15-1",
+  "file": "references/img/REF-F02-15-1.jpg",
+  "sha256": "dbc39743bbbfad790329969f5726ea383b25e98a89768c1ae80d9c87b55de9d8",
+  "width": 960,
+  "height": 749,
+  "title": "Still Life",
+  "author": "Georg Flegel",
+  "date": "probably ca. 1625–30",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436305",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Still Life / Georg Flegel / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3120px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F02-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "관찰 드로잉 종합 예시",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-01-1",
+  "file": "references/img/REF-F03-01-1.jpg",
+  "sha256": "396093edafed7a301b6146c4efa32859221fbba03d241cf4171622593fa9ff6b",
+  "width": 960,
+  "height": 864,
+  "title": "Necker cube",
+  "author": "BenFrantzDale",
+  "date": "2007-05-01",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Necker_cube.svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Necker cube / BenFrantzDale / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 960×864px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "정육면체 선 도해(네커 큐브)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-02-1",
+  "file": "references/img/REF-F03-02-1.jpg",
+  "sha256": "be28e454a291c0337457c75f3bd1a3bc98c029dba510c8b48271a993103051d6",
+  "width": 661,
+  "height": 960,
+  "title": "Architectural Design in Section",
+  "author": "Leonardo Marini",
+  "date": "18th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/365473",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Architectural Design in Section / Leonardo Marini / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2595×3766px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "직육면체 건물의 단면도",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-03-1",
+  "file": "references/img/REF-F03-03-1.jpg",
+  "sha256": "16e4f169a230ae43f482a15e96d84f871185b8864c370936242b3364a5e319ff",
+  "width": 734,
+  "height": 960,
+  "title": "Armillary sphere",
+  "author": "Unknown",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Armillary_sphere.png",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Armillary sphere / Unknown / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 810×1059px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "구와 그 단면 원이 보이는 혼천의",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-04-1",
+  "file": "references/img/REF-F03-04-1.jpg",
+  "sha256": "b65d34a1ea00cdf05b318d723a227dc09065e9e30d85082dd9f2dd181574a313",
+  "width": 960,
+  "height": 740,
+  "title": "Column Capital",
+  "author": "Unknown",
+  "date": "41–68 CE",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/551889",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Column Capital / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1764×1360px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원기둥 기둥 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-05-1",
+  "file": "references/img/REF-F03-05-1.jpg",
+  "sha256": "327687d4229761f10bcbece71546c2a4e1a7471c1102729a992d04bafd5f9538",
+  "width": 536,
+  "height": 960,
+  "title": "Cone (geometry)",
+  "author": "User:Louperivois On Wiki fr",
+  "date": "2007-03-24",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cone_(geometry).svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Cone (geometry) / User:Louperivois On Wiki fr / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 960×1720px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원뿔 입체 도해",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-06-1",
+  "file": "references/img/REF-F03-06-1.jpg",
+  "sha256": "d649ea8a049495855adb14eebd00bd98bec52a652e243ea331e42bab16991d18",
+  "width": 699,
+  "height": 960,
+  "title": "Vasi, candelabri, cippi, sarcofagi, tripodi, lucerne, ed ornamenti antichi disegnati ed incisi dal Cav. Gio. Batt. Piranesi, Vol. I (Vases, candelabra, grave stones, sarcophagi, tripods, lamps, and ornaments designed and etched by Cavalieri Giovanni Battista Piranesi)",
+  "author": "Giovanni Battista Piranesi",
+  "date": "1778–80",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/363375",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Vasi, candelabri, cippi, sarcofagi, tripodi, lucerne, ed ornamenti antichi disegnati ed incisi dal Cav. Gio. Batt. Piranesi, Vol. I (Vases, candelabra, grave stones, sarcophagi, tripods, lamps, and ornaments designed and etched by Cavalieri Giovanni Battista Piranesi) / Giovanni Battista Piranesi / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2912×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "각기둥이 쌓인 건축 구조(피라네시)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-07-1",
+  "file": "references/img/REF-F03-07-1.jpg",
+  "sha256": "91f50d4299b9400788eb8536f38e1cc0f233d03661abd5802198d12539f2f51f",
+  "width": 960,
+  "height": 832,
+  "title": "Studies of the Head of an Infant (after a three-dimensional model)",
+  "author": "Poppi (Francesco Morandini)",
+  "date": "1572–74",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/363040",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Studies of the Head of an Infant (after a three-dimensional model) / Poppi (Francesco Morandini) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3616×3134px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "한 대상을 여러 방향에서 본 머리 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-08-1",
+  "file": "references/img/REF-F03-08-1.jpg",
+  "sha256": "6c07572b7777391644d22486e5a52a43738b4c62680eae74b8a943a11f4e6bbd",
+  "width": 634,
+  "height": 960,
+  "title": "Design for Furniture",
+  "author": "Anonymous, French, 19th century",
+  "date": "19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/358878",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Design for Furniture / Anonymous, French, 19th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2322×3518px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "입체를 결합한 가구 디자인",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-09-1",
+  "file": "references/img/REF-F03-09-1.jpg",
+  "sha256": "f5aee8051c98401d81125c839c65dd8db820cbdc8a7509e9fc70944842cfd5de",
+  "width": 960,
+  "height": 735,
+  "title": "Prisoners on a Projecting Platform, from \"Carceri d'invenzione\" (Imaginary Prisons)",
+  "author": "Giovanni Battista Piranesi",
+  "date": "ca. 1749–50",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/362671",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Prisoners on a Projecting Platform, from \"Carceri d'invenzione\" (Imaginary Prisons) / Giovanni Battista Piranesi / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3759×2877px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "공간 속 겹침이 깊은 장면(피라네시)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-10-1",
+  "file": "references/img/REF-F03-10-1.jpg",
+  "sha256": "6f18d321e8898524976bcf4a55f32cfcdaa609ad2e4e724346a4307954bde798",
+  "width": 300,
+  "height": 292,
+  "title": "Necker cube is used to check optical illusion",
+  "author": "TNSE PARTHI DIET ARY",
+  "date": "2017-07-13",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Necker_cube_is_used_to_check_optical_illusion.gif",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Necker cube is used to check optical illusion / TNSE PARTHI DIET ARY / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 300×292px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "숨은 모서리까지 선으로 그린 정육면체(네커 큐브)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-11-1",
+  "file": "references/img/REF-F03-11-1.jpg",
+  "sha256": "6deb48c658820e51c1fb99b65fe01af0e4e7e11abd0c9e7b0ab29cf6e047f3d7",
+  "width": 534,
+  "height": 960,
+  "title": "Doorway",
+  "author": "Unknown",
+  "date": "ca. 1450–1500",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/471144",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Doorway / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1722×3095px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "절단·구멍(아치)이 있는 건축 입체",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-12-1",
+  "file": "references/img/REF-F03-12-1.jpg",
+  "sha256": "e83cca02d9fdda3edb2d0a3d4dccefbda69bc783c4dbe8ad98f62b4d2e326f7f",
+  "width": 786,
+  "height": 960,
+  "title": "Drapery Study",
+  "author": "George de Forest Brush",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10253",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drapery Study / George de Forest Brush / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1937×2366px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "유기적 입체(주름) 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-13-1",
+  "file": "references/img/REF-F03-13-1.jpg",
+  "sha256": "e8b13f8b4f2b910baa59524919bcd417a8a6b581740c6928a092bc545021abca",
+  "width": 957,
+  "height": 960,
+  "title": "Topographical Map of Washington Showing Various Contour Lines",
+  "author": "War Department. Office of the Chief of Engineers. War Department Map Collection. 1939-1942",
+  "date": "1909date QS:P571,+1909-00-00T00:00:00Z/9",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Topographical_Map_of_Washington_Showing_Various_Contour_Lines_-_DPLA_-_6e1e68997737cbc640af6153fc37557a.jpg",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Topographical Map of Washington Showing Various Contour Lines / War Department. Office of the Chief of Engineers. War Department Map Collection. 1939-1942 / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 960×963px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "등고선으로 표현한 지형",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-14-1",
+  "file": "references/img/REF-F03-14-1.jpg",
+  "sha256": "886c2510c5bf75111d69417a7a0a7248383b1234ee0a5e470ce7976d0fea04fe",
+  "width": 960,
+  "height": 702,
+  "title": "Gear pump exploded",
+  "author": "Д.Ильин, Duk, cmglee",
+  "date": "2005-01-11, 05:11 (UTC)",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gear_pump_exploded.svg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Gear pump exploded / Д.Ильин, Duk, cmglee / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×702px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "부품을 입체로 분해한 분해도",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F03-15-1",
+  "file": "references/img/REF-F03-15-1.jpg",
+  "sha256": "d63ae9ed7034c33a89770a919615448a3c4fb6c747014cdd36fef3d6f79c400d",
+  "width": 952,
+  "height": 960,
+  "title": "Architectural Fantasy",
+  "author": "Jean Laurent Legeay",
+  "date": "ca. 1785–90",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/343077",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Architectural Fantasy / Jean Laurent Legeay / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3294×3320px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F03-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "입체를 조합한 건축 상상도",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-01-1",
+  "file": "references/img/REF-F04-01-1.jpg",
+  "sha256": "422b8f4e7aae46f72b379aa0dfb6ecc5fa2b87ac5e0c9cf07fa68dcd50485cfa",
+  "width": 960,
+  "height": 459,
+  "title": "The Sea",
+  "author": "John Frederick Kensett",
+  "date": "1872",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/11321",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Sea / John Frederick Kensett / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3004×1436px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "눈높이에 놓인 수평선",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-02-1",
+  "file": "references/img/REF-F04-02-1.jpg",
+  "sha256": "d41ad6451a18ca44d9bb5b22277364135607cf781e786d2f86b42b36730f6d11",
+  "width": 960,
+  "height": 666,
+  "title": "Architectural Capriccio with an Arcade and Fountain in Point Perspective [Study for a Painting of John the Baptist before Herod]",
+  "author": "Hans Vredeman de Vries",
+  "date": "ca. 1594–96",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/651744",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Architectural Capriccio with an Arcade and Fountain in Point Perspective [Study for a Painting of John the Baptist before Herod] / Hans Vredeman de Vries / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3654×2536px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "1점 투시 실내",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-03-1",
+  "file": "references/img/REF-F04-03-1.jpg",
+  "sha256": "d14d6664609848c448898734ec065022201d0b53acc19b82858af6acc96a5de1",
+  "width": 960,
+  "height": 671,
+  "title": "Perspective Drawing of an Interior",
+  "author": "Anonymous, British, 19th century",
+  "date": "early 19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/363303",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Perspective Drawing of an Interior / Anonymous, British, 19th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3760×2627px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "1점 투시 방",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-04-1",
+  "file": "references/img/REF-F04-04-1.jpg",
+  "sha256": "01758522b06bff1a71daa04db0f0200abd5230be9175c1f6b1ae67d6081e9569",
+  "width": 763,
+  "height": 960,
+  "title": "Perspective Drawing for the \"Chess Players\"",
+  "author": "Thomas Eakins",
+  "date": "1875–76",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10823",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Perspective Drawing for the \"Chess Players\" / Thomas Eakins / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1963×2470px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "2점 투시 건물",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-05-1",
+  "file": "references/img/REF-F04-05-1.jpg",
+  "sha256": "2753f13a93680521aae80b116fe54526e9945552b346031577701a358deaae81",
+  "width": 847,
+  "height": 960,
+  "title": "Capriccio with Architectural Ruins in Perspective",
+  "author": "Anonymous, Italian, Piedmontese, 18th century",
+  "date": "1700–1780",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/340417",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Capriccio with Architectural Ruins in Perspective / Anonymous, Italian, Piedmontese, 18th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2551×2893px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "2점 투시 건축 투시도",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-06-1",
+  "file": "references/img/REF-F04-06-1.jpg",
+  "sha256": "c1f739f15ea57672d347160d6bff75daed8220902912c61e9f08cb25b5c52a60",
+  "width": 960,
+  "height": 556,
+  "title": "Tower of  London",
+  "author": "Wenceslaus Hollar",
+  "date": "1625–77",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/361561",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Tower of  London / Wenceslaus Hollar / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3578×2072px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "올려다본 3점 투시",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-07-1",
+  "file": "references/img/REF-F04-07-1.jpg",
+  "sha256": "7a541caa31d8015748d109c5d3b94ff89b1ca816dcb41ba23f3822669f4451b3",
+  "width": 960,
+  "height": 760,
+  "title": "A Treatise on Shades and Shadows and Linear Perspective",
+  "author": "Charles Davies",
+  "date": "1840",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/348408",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "A Treatise on Shades and Shadows and Linear Perspective / Charles Davies / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3166px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원근법 교본 도판",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-08-1",
+  "file": "references/img/REF-F04-08-1.jpg",
+  "sha256": "4fb3bbd2fa0ccf2d9d7d69692a050fa7ae0ab7473bf201d71989a7378a06ec14",
+  "width": 656,
+  "height": 960,
+  "title": "Perspective study of an Arched Colonnade",
+  "author": "Anonymous, French, 16th century",
+  "date": "16th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/362862",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Perspective study of an Arched Colonnade / Anonymous, French, 16th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2594×3794px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "반복 간격이 줄어드는 열주",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-09-1",
+  "file": "references/img/REF-F04-09-1.jpg",
+  "sha256": "7c160da751112b08676ae4d7cacfd2974e5fd11a3ec3f87572009d44e2e004ba",
+  "width": 960,
+  "height": 521,
+  "title": "Landscape with Round Tower and Figures Crossing a Bridge",
+  "author": "Ercole Procaccini The Younger",
+  "date": "17th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/340041",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Landscape with Round Tower and Figures Crossing a Bridge / Ercole Procaccini The Younger / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3889×2112px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원근 속 원기둥 탑",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-10-1",
+  "file": "references/img/REF-F04-10-1.jpg",
+  "sha256": "08865dcf634cf0889c289a5a2663448d3ea6ff758a8794bea7be298e4700ffff",
+  "width": 907,
+  "height": 960,
+  "title": "Staircase Lobby Design",
+  "author": "Anonymous, British, 19th century",
+  "date": "19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/386480",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Staircase Lobby Design / Anonymous, British, 19th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2857×3025px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "기울어진 평면과 계단",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-11-1",
+  "file": "references/img/REF-F04-11-1.jpg",
+  "sha256": "724c2f363832f5d32f4d952c4adf28dea68d728394e282781e1895e180d4adc5",
+  "width": 632,
+  "height": 960,
+  "title": "Interior with Staircase",
+  "author": "Eugène Delacroix",
+  "date": "1850s?",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/747501",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Interior with Staircase / Eugène Delacroix / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2451×3721px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "계단의 투시",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-12-1",
+  "file": "references/img/REF-F04-12-1.jpg",
+  "sha256": "9246e5c35a9fd774691d28a1f329b222f57f82f35fffaacd9fe2ec390a2aff6e",
+  "width": 960,
+  "height": 465,
+  "title": "Palazzo Senatorio, stair, upper ramp and entry portal (recto); Palazzo Senatorio, stair, lower ramp and pedestal (verso)",
+  "author": "Anonymous, French, 16th century",
+  "date": "early to mid-16th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/360520",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Palazzo Senatorio, stair, upper ramp and entry portal (recto); Palazzo Senatorio, stair, lower ramp and pedestal (verso) / Anonymous, French, 16th century / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2899×1404px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "경사로·다리의 기울기",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-13-1",
+  "file": "references/img/REF-F04-13-1.jpg",
+  "sha256": "df0c4821d5d9461f9c2e8e9fe8a8bcb4499013aacf030439fec5a3e249beb399",
+  "width": 450,
+  "height": 960,
+  "title": "Tanuki (Racoon  Dog) Viewing Its Reflection in Water",
+  "author": "Kawanabe Kyōsai 河鍋暁斎",
+  "date": "late 19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/55378",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Tanuki (Racoon  Dog) Viewing Its Reflection in Water / Kawanabe Kyōsai 河鍋暁斎 / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1873×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "수면 반사",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-14-1",
+  "file": "references/img/REF-F04-14-1.jpg",
+  "sha256": "5362a77603b34f55be449b31e4e510ddf43cf2059b6621ca0b237a59e6137f69",
+  "width": 728,
+  "height": 960,
+  "title": "Study of a Left Arm and Hand",
+  "author": "Eugène Delacroix",
+  "date": "1815–63",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/344515",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study of a Left Arm and Hand / Eugène Delacroix / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2748×3625px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "단축된 팔 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F04-15-1",
+  "file": "references/img/REF-F04-15-1.jpg",
+  "sha256": "58983549e077a645219bcf6db63d5a5d3898b33a8a845621a21297797462545f",
+  "width": 960,
+  "height": 592,
+  "title": "The Grand Canal, Venice, Looking Southeast, with the Campo della Carità to the Right",
+  "author": "Canaletto (Giovanni Antonio Canal)",
+  "date": "1730s",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438102",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Grand Canal, Venice, Looking Southeast, with the Campo della Carità to the Right / Canaletto (Giovanni Antonio Canal) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3404×2098px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F04-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원근이 정확한 도시 풍경(카날레토)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-01-1",
+  "file": "references/img/REF-F05-01-1.jpg",
+  "sha256": "fa504da5dc140d77f47f6d8b729d3ef3ba64258fd26522199222b3cd4248c92c",
+  "width": 628,
+  "height": 960,
+  "title": "James MacAlister (Sketch)",
+  "author": "Thomas Eakins",
+  "date": "ca. 1895",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10817",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "James MacAlister (Sketch) / Thomas Eakins / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1425×2179px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "색 없이 명도만으로 그린 유화 스케치",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-02-1",
+  "file": "references/img/REF-F05-02-1.jpg",
+  "sha256": "719d474730690abd46ceeb35c8cb4e5d5a4da7c5108ea966fa2c12dc8b13c8cc",
+  "width": 960,
+  "height": 743,
+  "title": "Landscape with Seated Couple",
+  "author": "Hendrick Goltzius",
+  "date": "after 1595",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/360243",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Landscape with Seated Couple / Hendrick Goltzius / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1648×1276px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "빛 방향이 분명한 명암 판화(키아로스쿠로)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-03-1",
+  "file": "references/img/REF-F05-03-1.jpg",
+  "sha256": "dcba587fce810072b7e46284e17c1db2ca56fc83298f3c5a95c5d15a992888df",
+  "width": 783,
+  "height": 960,
+  "title": "Study for a Figure of Saint Joseph",
+  "author": "Bartolomeo Schedoni",
+  "date": "ca. 1595–1615",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/358038",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study for a Figure of Saint Joseph / Bartolomeo Schedoni / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3042×3730px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "둥근 형태를 흑백 분필로 명암 처리한 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-04-1",
+  "file": "references/img/REF-F05-04-1.jpg",
+  "sha256": "62e6379870434100fe23d93ff3a6a8412234e310b08a899d551552b0ce756368",
+  "width": 960,
+  "height": 746,
+  "title": "[Still Life with Books]",
+  "author": "William Notman",
+  "date": "1870s–80s",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/286175",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "[Still Life with Books] / William Notman / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3674×2855px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "면마다 명도가 다른 상자·책 정물",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-05-1",
+  "file": "references/img/REF-F05-05-1.jpg",
+  "sha256": "fa03fc33ed3dac7eddb452be2f7d71b6c0796ba6c9ef808eb3e98794def23a07",
+  "width": 832,
+  "height": 960,
+  "title": "Perspectival Drawing of a Column Base with Cube",
+  "author": "Peter Flötner",
+  "date": "1528",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/380376",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Perspectival Drawing of a Column Base with Cube / Peter Flötner / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2688×3100px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "원기둥 명암(담채)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-06-1",
+  "file": "references/img/REF-F05-06-1.jpg",
+  "sha256": "215bf1277aa9f2eb3a1e6a5f3f107a807d6bcbba3321c21405103c5801a3c1f6",
+  "width": 960,
+  "height": 865,
+  "title": "Cone of shame (6198999385)",
+  "author": "Christopher Michel",
+  "date": "2011-09-30 03:10",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cone_of_shame_(6198999385).jpg",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "attribution": "Cone of shame (6198999385) / Christopher Michel / Wikimedia Commons / CC BY 2.0",
+  "modificationNote": "원본 960×865px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "빛을 받은 원뿔의 명암",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-07-1",
+  "file": "references/img/REF-F05-07-1.jpg",
+  "sha256": "76eca4caaa44ac47eaec702e5764daea24ff2bebba4ceab22e54126689f4ffa9",
+  "width": 960,
+  "height": 611,
+  "title": "Landscape with rising sun, December 1, 1828, 8:30 a.m.",
+  "author": "Joseph Michael Gandy",
+  "date": "1828",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/370637",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Landscape with rising sun, December 1, 1828, 8:30 a.m. / Joseph Michael Gandy / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3817×2429px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "긴 투영 그림자",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-08-1",
+  "file": "references/img/REF-F05-08-1.jpg",
+  "sha256": "c69c94bfbe1eb0f08cdc3366b38adc94798561647f487cf808ff32e9942d6abb",
+  "width": 844,
+  "height": 960,
+  "title": "Still Life with Fruit, Glassware, and a Wanli Bowl",
+  "author": "Willem Kalf",
+  "date": "1659",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436805",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Still Life with Fruit, Glassware, and a Wanli Bowl / Willem Kalf / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3251×3697px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "물체 밑의 접촉 그림자",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-09-1",
+  "file": "references/img/REF-F05-09-1.jpg",
+  "sha256": "24a3c10a6421a5cf9c642234f50194f19204b651888bbbaf0dca2a57bdcb02f8",
+  "width": 960,
+  "height": 679,
+  "title": "The Silver Tureen",
+  "author": "Jean Siméon Chardin",
+  "date": "ca. 1728–30",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/435887",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Silver Tureen / Jean Siméon Chardin / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3925×2776px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "반사광이 보이는 정물(샤르댕)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-10-1",
+  "file": "references/img/REF-F05-10-1.jpg",
+  "sha256": "4b4daadce85db559406a7c37e0bcad67c5bdfff2188c6d1ebf6422f86ff3d45a",
+  "width": 960,
+  "height": 605,
+  "title": "Cottage among Trees",
+  "author": "Rembrandt (Rembrandt van Rijn)",
+  "date": "ca. 1650",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/337491",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Cottage among Trees / Rembrandt (Rembrandt van Rijn) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2000×1261px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "명암 경계가 분명한 담채 드로잉(렘브란트)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-11-1",
+  "file": "references/img/REF-F05-11-1.jpg",
+  "sha256": "aa56bcf5c2745075bdd7a79f80754c112526dd3cc0738430e48c3f430cb698e5",
+  "width": 725,
+  "height": 960,
+  "title": "Holy Family with Saint Anne",
+  "author": "French Painter",
+  "date": "early 17th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436344",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Holy Family with Saint Anne / French Painter / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3021×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "작은 광원이 만드는 강한 명암 대비",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-12-1",
+  "file": "references/img/REF-F05-12-1.jpg",
+  "sha256": "6afcc123d2d8393da0eaef13437772e764c0aa4b53de1b3850cc42f5efb5db2c",
+  "width": 960,
+  "height": 658,
+  "title": "The Lamp Lighter",
+  "author": "William P. Chappel",
+  "date": "1870s",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10455",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Lamp Lighter / William P. Chappel / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3574×2450px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "여러 광원이 있는 실내",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-13-1",
+  "file": "references/img/REF-F05-13-1.jpg",
+  "sha256": "0522a9961f73f8d5df910dd41b458d0b2cf86f71e9efb375ac6b1ce4866f250b",
+  "width": 689,
+  "height": 960,
+  "title": "Still Life with Silver",
+  "author": "Alexandre François Desportes",
+  "date": "1720s",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436186",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Still Life with Silver / Alexandre François Desportes / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2790×3889px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "재질별 하이라이트(금속 그릇)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-14-1",
+  "file": "references/img/REF-F05-14-1.jpg",
+  "sha256": "848ddf40894b3107e017d2bc5ab5e80c2dcaeedd5c6daca83954708eab87fb33",
+  "width": 743,
+  "height": 960,
+  "title": "Embroidery; The Artist's Mother",
+  "author": "Georges Seurat",
+  "date": "1882–83",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/334652",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Embroidery; The Artist's Mother / Georges Seurat / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2837×3664px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "명암 덩어리로 단순화한 드로잉(쇠라)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F05-15-1",
+  "file": "references/img/REF-F05-15-1.jpg",
+  "sha256": "9a811cc9c38d53b0ad112fd923a9a8d4fb5f6215760454557c6387a38e68395a",
+  "width": 859,
+  "height": 960,
+  "title": "Floral still life",
+  "author": "Dirck van Rijswijck",
+  "date": "1662",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/207551",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Floral still life / Dirck van Rijswijck / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3580×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F05-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "단색 정물",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-01-1",
+  "file": "references/img/REF-F06-01-1.jpg",
+  "sha256": "86dc7252bc2de89d21e183f0db78539f4d9e635854e9fe91e0c3c4150339b1a5",
+  "width": 670,
+  "height": 670,
+  "title": "Linear RGB color wheel",
+  "author": "8-leaf clover",
+  "date": "2023-07-12",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Linear_RGB_color_wheel.png",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "attribution": "Linear RGB color wheel / 8-leaf clover / Wikimedia Commons / CC0",
+  "modificationNote": "원본 670×670px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "색상환",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-03-1",
+  "file": "references/img/REF-F06-03-1.jpg",
+  "sha256": "d56bbadfafccb6ed8c3e89913da521a513c90532c028338cc671cde61a0c855f",
+  "width": 960,
+  "height": 596,
+  "title": "On the Beach, Sunset",
+  "author": "Eugène Boudin",
+  "date": "1865",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438551",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "On the Beach, Sunset / Eugène Boudin / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3811×2367px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "따뜻한 노을빛과 차가운 그늘이 함께 있는 해변",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-04-1",
+  "file": "references/img/REF-F06-04-1.jpg",
+  "sha256": "7127ee9f75d51f079440f7e69b1fbb0b0cca86d1539b551965e7e793c0844163",
+  "width": 960,
+  "height": 629,
+  "title": "Water Lilies",
+  "author": "Helena de Kay",
+  "date": "ca. 1870–77",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/899646",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Water Lilies / Helena de Kay / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×2621px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "유사색으로 정리된 수련 그림",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-05-1",
+  "file": "references/img/REF-F06-05-1.jpg",
+  "sha256": "ec71c1fded3302ed2f84cc01bb55fac23a00836708f9ed77c50b50f2ee6eb098",
+  "width": 960,
+  "height": 761,
+  "title": "Irises",
+  "author": "Vincent van Gogh",
+  "date": "1890",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436528",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Irises / Vincent van Gogh / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3172px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "보라와 노랑의 보색 대비(반 고흐 붓꽃)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-06-1",
+  "file": "references/img/REF-F06-06-1.jpg",
+  "sha256": "36a8d0eae659b109b3840bf82fb4df789d5047a98cfdb6a639aa569275ed7005",
+  "width": 876,
+  "height": 960,
+  "title": "Triadic colors",
+  "author": "Weegaweek",
+  "date": "2018-10-08",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Triadic_colors.svg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "attribution": "Triadic colors / Weegaweek / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×1052px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "삼각색 배색 도해",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-07-1",
+  "file": "references/img/REF-F06-07-1.jpg",
+  "sha256": "bf577dcccc3febc48bb61b7af75337fea464f93d78066c94174230440ea8bd89",
+  "width": 960,
+  "height": 641,
+  "title": "Nocturne (Nocturne: The Thames at Battersea)",
+  "author": "James McNeill Whistler",
+  "date": "1878",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/337702",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Nocturne (Nocturne: The Thames at Battersea) / James McNeill Whistler / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3806×2541px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "제한된 팔레트(휘슬러의 녹턴)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-08-1",
+  "file": "references/img/REF-F06-08-1.jpg",
+  "sha256": "bac9d94f44388a0fd4797ddf68ca6f0da170e82e0ce3cb63353c482b7a4a5348",
+  "width": 960,
+  "height": 767,
+  "title": "Haystacks, Morning, Eragny",
+  "author": "Camille Pissarro",
+  "date": "1899",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438738",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Haystacks, Morning, Eragny / Camille Pissarro / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3196px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "아침 햇빛의 색이 물든 건초더미 풍경(피사로)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-09-1",
+  "file": "references/img/REF-F06-09-1.jpg",
+  "sha256": "86daa98d4b548ec4a65df4ce1d0abd06831abe13161fa39b2a4075ed6d458fd1",
+  "width": 561,
+  "height": 960,
+  "title": "Madame X (Virginie Amélie Avegno Gautreau)",
+  "author": "John Singer Sargent",
+  "date": "1883–84",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12127",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Madame X (Virginie Amélie Avegno Gautreau) / John Singer Sargent / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2336×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "피부색의 미묘한 변화(사전트 초상)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-10-1",
+  "file": "references/img/REF-F06-10-1.jpg",
+  "sha256": "d86cc6f0b0ea13c7312962a23302d51a106320b8d02cc52f89d9e33be9edcd50",
+  "width": 782,
+  "height": 960,
+  "title": "Study in Black and Green (Oil Sketch)",
+  "author": "John White Alexander",
+  "date": "ca. 1906",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12970",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study in Black and Green (Oil Sketch) / John White Alexander / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2008×2464px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "채색 레이어가 보이는 유화 스케치",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-11-1",
+  "file": "references/img/REF-F06-11-1.jpg",
+  "sha256": "246ec763277e38d745daeddb8962cd42ec91538fa48180149e4e1e8e45a99208",
+  "width": 960,
+  "height": 593,
+  "title": "Sunset Sky",
+  "author": "John Frederick Kensett",
+  "date": "1872",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/11326",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Sunset Sky / John Frederick Kensett / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2823×1745px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "하늘의 그라데이션",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-12-1",
+  "file": "references/img/REF-F06-12-1.jpg",
+  "sha256": "d247e6a16474f1c195ca6c02c012de46920490bca19e54c3c489ea3c97efb6d1",
+  "width": 960,
+  "height": 662,
+  "title": "Man with Red Drapery",
+  "author": "John Singer Sargent",
+  "date": "After 1900",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/12089",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Man with Red Drapery / John Singer Sargent / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3811×2628px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "F06-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "야외의 빛과 주변 색이 비치는 수채(사전트)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-13-1",
+  "file": "references/img/REF-F06-13-1.jpg",
+  "sha256": "c05eeb893fddcfed7911c7039060da3878bc7063af69452e8778f9e84d33fe67",
+  "width": 960,
+  "height": 675,
+  "title": "River Scene",
+  "author": "Asher Brown Durand",
+  "date": "1854",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10796",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "River Scene / Asher Brown Durand / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2287×1608px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "대기 원근(허드슨강 화파)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-14-1",
+  "file": "references/img/REF-F06-14-1.jpg",
+  "sha256": "59bed3014d7ffcb21e1f3a0ec76fed500ae1af49cd4633bf88d7299170c39032",
+  "width": 837,
+  "height": 960,
+  "title": "A Maid Asleep",
+  "author": "Johannes Vermeer",
+  "date": "ca. 1656–57",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/437878",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "A Maid Asleep / Johannes Vermeer / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3365×3861px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "초점에 모인 색·명도 대비(페르메이르)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F06-15-1",
+  "file": "references/img/REF-F06-15-1.jpg",
+  "sha256": "53f1ade8ba35589626f2914644f5ab4964bf985aa043eaefe7919396d46c4cdf",
+  "width": 793,
+  "height": 960,
+  "title": "Still Life with Flowers and Fruit",
+  "author": "Henri Fantin-Latour",
+  "date": "1866",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436293",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Still Life with Flowers and Fruit / Henri Fantin-Latour / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3074×3722px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F06-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "컬러 정물 종합",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-01-1",
+  "file": "references/img/REF-F07-01-1.jpg",
+  "sha256": "d08a1b77db7f5a145af65a6073c0c2cc16beabe6bc29e3cc92ba8fa9881a8b8d",
+  "width": 707,
+  "height": 960,
+  "title": "The Penitent Magdalen",
+  "author": "Georges de La Tour",
+  "date": "ca. 1640",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436839",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Penitent Magdalen / Georges de La Tour / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2947×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "촛불 하나에 모인 명암 대비(라 투르)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-02-1",
+  "file": "references/img/REF-F07-02-1.jpg",
+  "sha256": "1b45ce2c69c1d5864ada054fba4af142d5032d452a9c52e2cc92f16e752a5231",
+  "width": 960,
+  "height": 728,
+  "title": "Snowy Landscape",
+  "author": "Utagawa Hiroshige",
+  "date": "1850",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/55603",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Snowy Landscape / Utagawa Hiroshige / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1892×1434px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "삼분할 배치의 풍경 판화(히로시게)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-03-1",
+  "file": "references/img/REF-F07-03-1.jpg",
+  "sha256": "d2229a4fb81e2868fb472e77d3b6f20d54bf77b238dc771f124ee91983b7d1b6",
+  "width": 706,
+  "height": 960,
+  "title": "\"Ornamental Lotto\" Carpet",
+  "author": "Unknown",
+  "date": "early 17th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/447570",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "\"Ornamental Lotto\" Carpet / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2861×3890px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "중심축 대칭으로 짜인 문양(로토 카펫)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-04-1",
+  "file": "references/img/REF-F07-04-1.jpg",
+  "sha256": "294fc580bdb2d38e69360f6036dae32e430e1977e2b2bfc5d6f2b0e426e7a279",
+  "width": 960,
+  "height": 575,
+  "title": "The Rocky Mountains, Lander's Peak",
+  "author": "Albert Bierstadt",
+  "date": "1863",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10154",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Rocky Mountains, Lander's Peak / Albert Bierstadt / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3811×2284px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "거대한 산과 작은 인물의 크기 대비(비어슈타트)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-05-1",
+  "file": "references/img/REF-F07-05-1.jpg",
+  "sha256": "3ed7f3825a98fceaded20c6b54ab1e842d2be394223a83cfd18ecf1f892f7adc",
+  "width": 960,
+  "height": 645,
+  "title": "Under the Wave off Kanagawa (Kanagawa oki nami ura), also known as The Great Wave, from the series Thirty-six Views of Mount Fuji (Fugaku sanjūrokkei)",
+  "author": "Katsushika Hokusai",
+  "date": "ca. 1830–32",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/45434",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Under the Wave off Kanagawa (Kanagawa oki nami ura), also known as The Great Wave, from the series Thirty-six Views of Mount Fuji (Fugaku sanjūrokkei) / Katsushika Hokusai / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3859×2594px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "반복되는 형태의 리듬(호쿠사이)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-06-1",
+  "file": "references/img/REF-F07-06-1.jpg",
+  "sha256": "3c7715e0faad88a0975a3c3da6b26aff8d05914d8c0bc581084794a9061e7340",
+  "width": 960,
+  "height": 703,
+  "title": "Woodland Road",
+  "author": "Meyndert Hobbema",
+  "date": "ca. 1670",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436653",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Woodland Road / Meyndert Hobbema / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3913×2865px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "시선을 이끄는 길",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-07-1",
+  "file": "references/img/REF-F07-07-1.jpg",
+  "sha256": "a4bf2175457f4c932b09c5cae3eda81ffc5a23689389825ff32169d3458a3b43",
+  "width": 960,
+  "height": 728,
+  "title": "Landscape with Stars",
+  "author": "Henri-Edmond Cross (Henri-Edmond Delacroix)",
+  "date": "ca. 1905–1908",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459189",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Landscape with Stars / Henri-Edmond Cross (Henri-Edmond Delacroix) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3905×2963px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "여백을 크게 남긴 풍경",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-08-1",
+  "file": "references/img/REF-F07-08-1.jpg",
+  "sha256": "7e5aa7d0a7dadc7804fc848fb85a340ad3e1f349ae032796e8925335a04594d0",
+  "width": 960,
+  "height": 785,
+  "title": "Landscape with Foreground Trees (from Sketchbook)",
+  "author": "Francis William Edmonds",
+  "date": "ca. 1838 and after",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/14900",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Landscape with Foreground Trees (from Sketchbook) / Francis William Edmonds / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2354×1924px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "전경·중경·후경이 나뉜 풍경",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-10-1",
+  "file": "references/img/REF-F07-10-1.jpg",
+  "sha256": "638291210c76f42a6213f631c95c8483780b5c510a80b6bc75ca364efd2fb347",
+  "width": 720,
+  "height": 960,
+  "title": "The Rakan Handaka Sonja with Dragon",
+  "author": "Utagawa Hiroshige",
+  "date": "1820 ( year of the dragon)",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/749409",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "The Rakan Handaka Sonja with Dragon / Utagawa Hiroshige / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3002×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "주조색과 강조색이 분명한 판화",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-11-1",
+  "file": "references/img/REF-F07-11-1.jpg",
+  "sha256": "210476e25c4e9288d3ad3a5f6bb5fcd8e561f175c5f25c0cb94d61c5392b5f03",
+  "width": 960,
+  "height": 659,
+  "title": "Study for \"Underneath the Cork Oaks\"",
+  "author": "Henri-Edmond Cross (Henri-Edmond Delacroix)",
+  "date": "ca. 1908",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/334357",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Study for \"Underneath the Cork Oaks\" / Henri-Edmond Cross (Henri-Edmond Delacroix) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3860×2650px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "구도를 잡는 작은 습작",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-12-1",
+  "file": "references/img/REF-F07-12-1.jpg",
+  "sha256": "d7801b5e0cc3b2d99a7b15b53ad964785dd8fcc6f2f7c4ea98adbd0427ecee2d",
+  "width": 960,
+  "height": 618,
+  "title": "Bird's-Eye View of the City of Casale di Monferrato",
+  "author": "Francesco Zucchi",
+  "date": "ca. 1730–40",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/697843",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Bird's-Eye View of the City of Casale di Monferrato / Francesco Zucchi / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×2576px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "높은 시점(하이앵글)에서 본 도시",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-13-1",
+  "file": "references/img/REF-F07-13-1.jpg",
+  "sha256": "855f18f9adb715c04dadb7ab4e21a23fed7162f816a8b4bb4dd8d7598912c1fe",
+  "width": 720,
+  "height": 960,
+  "title": "Window",
+  "author": "Anton Dieffenbach",
+  "date": "1856",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/440888",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Window / Anton Dieffenbach / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1125×1500px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "창틀로 프레이밍한 장면",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-14-1",
+  "file": "references/img/REF-F07-14-1.jpg",
+  "sha256": "46b62fc2d67fe5013380161002260a4d942fd98f5bda07708fd132ba74db6e14",
+  "width": 960,
+  "height": 735,
+  "title": "Four-master and Two Three-masters Anchored near a Fortified Island, from \"The Sailing Vessels\"",
+  "author": "Pieter Bruegel the Elder",
+  "date": "1561–65",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/338712",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Four-master and Two Three-masters Anchored near a Fortified Island, from \"The Sailing Vessels\" / Pieter Bruegel the Elder / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3811×2918px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "많은 요소를 무리 지어 정리한 장면(브뤼헐)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-F07-15-1",
+  "file": "references/img/REF-F07-15-1.jpg",
+  "sha256": "60400cd8df5d13b0c7d1a90df8bcfb7a1a5f8faf522aefa6c618a5ee37c73318",
+  "width": 960,
+  "height": 708,
+  "title": "Paul Poujaud, Mme. Arthur Fontaine, and Degas",
+  "author": "Edgar Degas",
+  "date": "1895",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/263608",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Paul Poujaud, Mme. Arthur Fontaine, and Degas / Edgar Degas / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3363×2479px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "F07-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "인물을 화면 가장자리로 밀어낸 대담한 구도(드가)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-01-1",
+  "file": "references/img/REF-H01-01-1.jpg",
+  "sha256": "2bd748983a54f66a6010d6e1f972edf22f03f7e8a1c48ef001937525d2440829",
+  "width": 960,
+  "height": 758,
+  "title": "Dancer Onstage",
+  "author": "Edgar Degas",
+  "date": "ca. 1877",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/436134",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Dancer Onstage / Edgar Degas / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3811×3009px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "동세선이 살아 있는 무용수 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-02-1",
+  "file": "references/img/REF-H01-02-1.jpg",
+  "sha256": "1015e1b38a0fd5b218e2fa46fc2fcb8d81d191f180cdb0a4b01642e45c286ae7",
+  "width": 960,
+  "height": 640,
+  "title": "Mannequin-1090714",
+  "author": "Hannah Alkadi",
+  "date": "2014-02-16",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Mannequin-1090714.jpg",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "attribution": "Mannequin-1090714 / Hannah Alkadi / Wikimedia Commons / CC0",
+  "modificationNote": "원본 960×640px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "목각 마네킹(덩어리 단순화)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-02-2",
+  "file": "references/img/REF-H01-02-2.jpg",
+  "sha256": "b0f2288e76af2025c5c6cec39c763201ac950d31af760c70f942f0376bb57fe8",
+  "width": 960,
+  "height": 664,
+  "title": "Apollo Driving the Chariot of the Rising Sun",
+  "author": "Luca Cambiaso",
+  "date": "1527–85",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/335650",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Apollo Driving the Chariot of the Rising Sun / Luca Cambiaso / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3815×2639px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "덩어리로 단순화한 인체(캄비아소, 성인 누드 해부학 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-03-1",
+  "file": "references/img/REF-H01-03-1.jpg",
+  "sha256": "9b0f086805439fd800b85b4a4f4b7710a9b0c610934000a083df25cb676ab5a2",
+  "width": 766,
+  "height": 960,
+  "title": "Marble statue of a woman",
+  "author": "Unknown",
+  "date": "1st or 2nd century CE",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/246994",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Marble statue of a woman / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3193×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "한쪽 다리에 체중을 실은 착의 조각",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-03-2",
+  "file": "references/img/REF-H01-03-2.jpg",
+  "sha256": "0659291e34c79d7cc8921b137f08ac33f02af28971154f10af982c48e6d59f49",
+  "width": 634,
+  "height": 960,
+  "title": "Marble statue of Aphrodite",
+  "author": "Unknown",
+  "date": "1st or 2nd century CE",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/251115",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Marble statue of Aphrodite / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2643×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "골반이 기운 콘트라포스토 조각(성인 누드 해부학 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-04-1",
+  "file": "references/img/REF-H01-04-1.jpg",
+  "sha256": "cf273218df83c3bdec3f3d9334c1bb87e15d3d8b967b7cfa3c3f37b2b5779295",
+  "width": 960,
+  "height": 769,
+  "title": "Standing Figure and Figures Bending Over",
+  "author": "Micco Spadaro (Domenico Gargiulo)",
+  "date": "1612–75",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/338844",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Standing Figure and Figures Bending Over / Micco Spadaro (Domenico Gargiulo) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3339×2674px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-04"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "숙인 자세의 척추 흐름",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-05-1",
+  "file": "references/img/REF-H01-05-1.jpg",
+  "sha256": "a5c41ff0abbecdb60430588b4b6b9c66a67f1314e1ce470ba1d3073a87e30bcb",
+  "width": 558,
+  "height": 960,
+  "title": "Drapery Study for a Standing Male Figure in Profile Facing Left",
+  "author": "Fra Bartolomeo (Bartolomeo di Paolo del Fattorino)",
+  "date": "1512–17",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/372083",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Drapery Study for a Standing Male Figure in Profile Facing Left / Fra Bartolomeo (Bartolomeo di Paolo del Fattorino) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2227×3834px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-05"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "어깨와 골반이 반대로 기운 착의 입상",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-06-1",
+  "file": "references/img/REF-H01-06-1.jpg",
+  "sha256": "95fbc404720ac47b71e92f0319f6caae78faa8d353b134ce425f3a94c49ee070",
+  "width": 960,
+  "height": 714,
+  "title": "Habitus variarum orbis gentium / Omnium pene Europae, Asiae, Aphricae atque Americae Gentium Habitus",
+  "author": "Abraham de Bruyn",
+  "date": "1581",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/346232",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Habitus variarum orbis gentium / Omnium pene Europae, Asiae, Aphricae atque Americae Gentium Habitus / Abraham de Bruyn / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×2974px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "옷 입은 전신의 비례를 재 볼 수 있는 패션 도판",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-06-2",
+  "file": "references/img/REF-H01-06-2.jpg",
+  "sha256": "667c0bc30ea0d98469cfae7d4a5689b2fee9318ff03968446f19abebe94e1c52",
+  "width": 701,
+  "height": 960,
+  "title": "Vitruvian Man",
+  "author": "Leonardo da Vinci",
+  "date": "1492date QS:P571,+1492-00-00T00:00:00Z/9",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Vitruvian.jpg",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Vitruvian Man / Leonardo da Vinci / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 949×1300px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "인체 비례 연구(레오나르도 비트루비우스 인체도, 성인 누드 해부학 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-07-1",
+  "file": "references/img/REF-H01-07-1.jpg",
+  "sha256": "820d80a4181a295cca710da72d822fe024b54c8694cc9c63e4e40f87cc57a6e0",
+  "width": 559,
+  "height": 960,
+  "title": "Standing Man",
+  "author": "Johann Christian Reinhart",
+  "date": "late 18th–19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/376779",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Standing Man / Johann Christian Reinhart / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2248×3862px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-07"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "지지발에 체중을 실은 입상",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-08-1",
+  "file": "references/img/REF-H01-08-1.jpg",
+  "sha256": "4ab84ebffd0c8e11f762dd6a420dfde2d50f13365dae5a19fa22eb155174d278",
+  "width": 254,
+  "height": 960,
+  "title": "Standing Woman",
+  "author": "Lucas Cranach the Elder",
+  "date": "ca. 1505–10",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/338135",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Standing Woman / Lucas Cranach the Elder / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1010×3812px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "서 있는 착의 인물 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-09-1",
+  "file": "references/img/REF-H01-09-1.jpg",
+  "sha256": "79c14551e3964eaf1cf5e9ecf4f1c7c75a74b3c37c9df9340e25297dbefde990",
+  "width": 634,
+  "height": 960,
+  "title": "Seated Woman",
+  "author": "Antoine Watteau",
+  "date": "1716–17",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459192",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Seated Woman / Antoine Watteau / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2552×3866px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-09"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "앉은 인물 드로잉",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-10-1",
+  "file": "references/img/REF-H01-10-1.jpg",
+  "sha256": "fca9446115b6d769cfb420f38c32603ee0b45790680239aaa4509efb376c8bf3",
+  "width": 320,
+  "height": 180,
+  "title": "Leopard walking - Eadweard Muybridge (1887)",
+  "author": "Eadweard Muybridge",
+  "date": "1887",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Leopard_walking_-_Eadweard_Muybridge_(1887).jpg",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Leopard walking - Eadweard Muybridge (1887) / Eadweard Muybridge / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 320×180px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "걷는 동작의 연속 사진(머이브리지, 동물)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-11-1",
+  "file": "references/img/REF-H01-11-1.jpg",
+  "sha256": "9f8ef6ec322ee9840fce77dfbd96d495969450f32f052b22849117a7ced524a1",
+  "width": 225,
+  "height": 138,
+  "title": "Muybridge Buffalo galloping",
+  "author": "Eadweard Muybridge, Waugsberg",
+  "date": "1887",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Muybridge_Buffalo_galloping.gif",
+  "license": "Public domain",
+  "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "attribution": "Muybridge Buffalo galloping / Eadweard Muybridge, Waugsberg / Wikimedia Commons / Public domain",
+  "modificationNote": "원본 225×138px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-11"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "달리는 동작의 연속 사진(머이브리지, 동물)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-12-1",
+  "file": "references/img/REF-H01-12-1.jpg",
+  "sha256": "cedd0ee8ac4c7d8e9703a29c30b58661f1c846a2e73bb5267c0d8fe1faa12bac",
+  "width": 625,
+  "height": 960,
+  "title": "Dancer",
+  "author": "Edgar Degas",
+  "date": "1880–85",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/438518",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Dancer / Edgar Degas / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2422×3722px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "몸을 비튼 무용수(드가)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-12-2",
+  "file": "references/img/REF-H01-12-2.jpg",
+  "sha256": "4100019432a3700a2007145ec9df9c2eab72b152952d8f1a300d8508fc2dfd84",
+  "width": 708,
+  "height": 960,
+  "title": "Studies for the Libyan Sibyl (recto); Studies for the Libyan Sibyl and a small Sketch for a Seated Figure (verso)",
+  "author": "Michelangelo Buonarroti",
+  "date": "ca. 1510–11",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/337497",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Studies for the Libyan Sibyl (recto); Studies for the Libyan Sibyl and a small Sketch for a Seated Figure (verso) / Michelangelo Buonarroti / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2661×3609px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "몸통을 비튼 인체 습작(미켈란젤로, 성인 누드 해부학 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-13-1",
+  "file": "references/img/REF-H01-13-1.jpg",
+  "sha256": "29c61bcce7bae0ab3c73bda239034866b4e709ac629fbc4001d61f60014cac59",
+  "width": 960,
+  "height": 720,
+  "title": "Figure of a reclining woman",
+  "author": "Unknown",
+  "date": "ca. 2nd century BCE–2nd century CE",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/322114",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Figure of a reclining woman / Unknown / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 4000×3000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "누운 인물의 단축",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-13-2",
+  "file": "references/img/REF-H01-13-2.jpg",
+  "sha256": "2a23bb5d9e09c976c599bfc15cf8b5488baf16b3358956d0eb35235d2d832ed4",
+  "width": 542,
+  "height": 960,
+  "title": "Reclining Male Figure",
+  "author": "Jacopo Tintoretto (Jacopo Robusti)",
+  "date": "1560s",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/459446",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Reclining Male Figure / Jacopo Tintoretto (Jacopo Robusti) / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 1997×3535px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-13"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "단축된 누운 인체(틴토레토, 성인 누드 해부학 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-14-1",
+  "file": "references/img/REF-H01-14-1.jpg",
+  "sha256": "d85d57133ad548eb84d3abdcb953e02a9210e16b5c5ae5c446f917768fd3f269",
+  "width": 768,
+  "height": 960,
+  "title": "Dancing couple",
+  "author": "Capodimonte Porcelain Manufactory",
+  "date": "ca. 1755–59",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/207321",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Dancing couple / Capodimonte Porcelain Manufactory / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3200×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "함께 움직이는 두 인물",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-14-2",
+  "file": "references/img/REF-H01-14-2.jpg",
+  "sha256": "617abc28e7a0e89848437c13235f50b2124ba8176a42ca50499bfcda6c3b4808",
+  "width": 748,
+  "height": 960,
+  "title": "Two Male Figures Wrestling",
+  "author": "Thomas Anshutz",
+  "date": "",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/10079",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Two Male Figures Wrestling / Thomas Anshutz / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 3056×3924px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson",
+   "croquis"
+  ],
+  "whyKo": "힘을 주고받는 두 인체(성인 누드 해부학 자료)",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "REF-H01-15-1",
+  "file": "references/img/REF-H01-15-1.jpg",
+  "sha256": "d2f97c4eb17e8d9b829f4d6c7b44235a606d00a48af6e3428be0acf1183a3b95",
+  "width": 616,
+  "height": 960,
+  "title": "Sketches of East Asian Legendary Figures",
+  "author": "Kawanabe Kyōsai 河鍋暁斎",
+  "date": "late 19th century",
+  "provider": "The Metropolitan Museum of Art (Open Access)",
+  "sourceUrl": "https://www.metmuseum.org/art/collection/search/57238",
+  "license": "CC0 1.0 (Public Domain)",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Sketches of East Asian Legendary Figures / Kawanabe Kyōsai 河鍋暁斎 / The Metropolitan Museum of Art (Open Access) / CC0 1.0 (Public Domain)",
+  "modificationNote": "원본 2567×4000px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "H01-15"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "착의 인물 크로키 모음",
+  "bundledDate": "2026-12-02"
+ },
+ {
+  "id": "SUB-001",
+  "file": "references/img/SUB-001.jpg",
+  "sha256": "8583928f5307d33ed106a58ffdebaf91bd4db1a60c2a30a1388730f07324fec2",
+  "width": 760,
+  "height": 960,
+  "title": "Manga real face (realistic vs manga face)",
+  "author": "Denis Rizzoli",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Manga_real_face.svg",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Manga real face (realistic vs manga face) / Denis Rizzoli / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 960×1213px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-03",
+   "H03-03"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "사실적 옆얼굴과 만화풍 옆얼굴을 나란히 비교 — 코·입·턱이 어떻게 단순해지고 눈이 커지는지 본다",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-002",
+  "file": "references/img/SUB-002.jpg",
+  "sha256": "7a920d8856f3cf2c684abc0fef51247047d5dd2222195c6092557811695c3907",
+  "width": 500,
+  "height": 375,
+  "title": "Gekiga (manga vs gekiga touch)",
+  "author": "Adan",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gekiga.JPG",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "attribution": "Gekiga (manga vs gekiga touch) / Adan / Wikimedia Commons / CC BY-SA 3.0",
+  "modificationNote": "원본 640×480px 대신 위키미디어가 만든 500px 축소본을 받아 JPEG(품질 78)로 저장(원본 직접 내려받기가 요청 제한으로 막힘)",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-09",
+   "H03-12"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "같은 인물을 만화풍(왼쪽)과 극화풍(오른쪽) 선으로 — 선 굵기·해칭 차이를 비교",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-003",
+  "file": "references/img/SUB-003.jpg",
+  "sha256": "bc95ad778a20b5c4232f81a0ea8214d1d0b6dd24993c2616be557012bf751269",
+  "width": 500,
+  "height": 375,
+  "title": "Character Design Model Sheet A (woman, 4 views)",
+  "author": "Guilherme Silveira Dias",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fig._Character_Design_Model_Sheet_A_(cc)_2017_01.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Character Design Model Sheet A (woman, 4 views) / Guilherme Silveira Dias / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 720×540px 대신 위키미디어가 만든 500px 축소본을 받아 JPEG(품질 78)로 저장(원본 직접 내려받기가 요청 제한으로 막힘)",
+  "adultNudity": false,
+  "lessonIds": [
+   "A04-08",
+   "A01-14",
+   "A01-01"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "옆·앞·뒤·3/4 턴어라운드와 검은 실루엣 세 개 — 실루엣만으로 캐릭터가 구별되는지 확인하는 법",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-004",
+  "file": "references/img/SUB-004.jpg",
+  "sha256": "014c820c4a9a49129c96db7126cc53be55a037e1e0b2b85d3bc38c54e0f6c1c6",
+  "width": 500,
+  "height": 375,
+  "title": "Character Design Model Sheet B (goblin alchemist, 4 views)",
+  "author": "Guilherme Silveira Dias",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fig._Character_Design_Model_Sheet_B_(cc)_2017_02.jpg",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Character Design Model Sheet B (goblin alchemist, 4 views) / Guilherme Silveira Dias / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 720×540px 대신 위키미디어가 만든 500px 축소본을 받아 JPEG(품질 78)로 저장(원본 직접 내려받기가 요청 제한으로 막힘)",
+  "adultNudity": false,
+  "lessonIds": [
+   "A04-03",
+   "A04-08",
+   "A04-02"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "역할(연금술사)이 실루엣·소품으로 드러나는 캐릭터 턴어라운드",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-005",
+  "file": "references/img/SUB-005.jpg",
+  "sha256": "8a59935f30bdc409403651a9808d79bdadebff9cf253f40026e34670a22002f5",
+  "width": 960,
+  "height": 589,
+  "title": "Kiki the Cyber Squirrel – plastic model kit design sheet",
+  "author": "Tyson Tan",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Kiki_the_Cyber_Squirrel_mascot_of_Krita_plastic_model_kit_design_sheet.png",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Kiki the Cyber Squirrel – plastic model kit design sheet / Tyson Tan / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×589px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A04-15",
+   "A04-08",
+   "A01-14"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "Krita 마스코트 키키의 설정 시트 — 여러 각도·부품 분해·색 지정이 한 장에 정리된 예",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-006",
+  "file": "references/img/SUB-006.jpg",
+  "sha256": "3868df4980c1769e38628b6815a27c7409d7ee7fb937468548ff32a4a1a036d7",
+  "width": 915,
+  "height": 960,
+  "title": "Libbie character sheet (upper part)",
+  "author": "Tyson Tan",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Libbie_Tyson_Tan_character_sheet.png",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Libbie character sheet (upper part) / Tyson Tan / Wikimedia Commons / CC0 1.0",
+  "modificationNote": "윗부분만 잘라냄, 원본 960×6299px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-14",
+   "A04-08"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "LibreOffice 마스코트 리비 설정화 — 캐릭터 소개글, 3/4·정면·측면 뷰, 디자인 의도를 한 장에 정리한 예",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-007",
+  "file": "references/img/SUB-007.jpg",
+  "sha256": "5b20c791ae614c9ee596cb25e3dd103fba22095fd7d491dba33507431f157ed7",
+  "width": 865,
+  "height": 960,
+  "title": "Kemonomimi neko (cat-eared chibi)",
+  "author": "stilg4r",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Kemonomimi_neko.svg",
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Kemonomimi neko (cat-eared chibi) / stilg4r / Wikimedia Commons / CC0 1.0",
+  "modificationNote": "원본 960×1066px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": false,
+  "lessonIds": [
+   "A01-02",
+   "A01-10"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "고양이귀 SD 캐릭터 — 2~3등신 데포르메 비례와 단순한 셀 채색 면 나누기",
+  "bundledDate": "2026-12-03"
+ },
+ {
+  "id": "SUB-008",
+  "file": "references/img/SUB-008.jpg",
+  "sha256": "8119b2317c1e5568fb77baf79f1c6538b5d8e1de57419ddc0e33e44100ecdd1c",
+  "width": 960,
+  "height": 600,
+  "title": "Human body proportions",
+  "author": "Ingeborg Bernhard (Schnorch)",
+  "date": "",
+  "provider": "Wikimedia Commons",
+  "sourceUrl": "https://commons.wikimedia.org/wiki/File:Human_body_proportions.JPG",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Human body proportions / Ingeborg Bernhard (Schnorch) / Wikimedia Commons / CC BY-SA 4.0",
+  "modificationNote": "원본 960×600px를 긴 변 960px 이하로 축소, JPEG(품질 78) 저장, 투명 영역은 흰 배경으로",
+  "adultNudity": true,
+  "lessonIds": [
+   "H01-06"
+  ],
+  "uses": [
+   "library",
+   "copy",
+   "lesson"
+  ],
+  "whyKo": "머리 길이 단위로 잰 인체 비례 — 서브컬처 7~8등신 기준을 잡기 전 기본 비례",
+  "bundledDate": "2026-12-03"
+ }
+]

@@ -11,6 +11,16 @@ class LibrarySecurityTest {
         assertThat(all.size).isAtLeast(100)
         assertThat(all.all { it.canonicalUrl?.startsWith("https://") == true }).isTrue()
         assertThat(all.all { it.licenseName.isNotBlank() && !it.author.isNullOrBlank() }).isTrue()
+        // Every entry is one specific work page (a Met object or a Commons file), never a search or category listing.
+        val workPage = Regex("https://www\\.metmuseum\\.org/art/collection/search/\\d+|https://commons\\.wikimedia\\.org/wiki/File:.+")
+        assertThat(all.all { workPage.matches(it.canonicalUrl!!) }).isTrue()
+        assertThat(all.all { UrlSecurityValidator.isReusableLicense(it.licenseName) }).isTrue()
+        assertThat(all.map { it.id }.toSet()).hasSize(all.size)
+        VerifiedReferenceData.ALL.forEach { ref ->
+            assertThat(ref.verifiedDate).matches("\\d{4}-\\d{2}-\\d{2}")
+            assertThat(ref.imageUrl).startsWith("https://")
+            assertThat(ref.lessonId).matches("[FHSA]\\d{2}-\\d{2}")
+        }
     }
 
     @Test

@@ -19,6 +19,9 @@ import com.pashkite.artium.core.drawing.brush.DefaultBrushes
 import com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec
 import com.pashkite.artium.core.drawing.codec.GalleryExportResult
 import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
+import com.pashkite.artium.core.drawing.codec.LayeredPsdCodec
+import com.pashkite.artium.core.drawing.codec.PsdExportPlan
+import com.pashkite.artium.core.drawing.codec.PsdLayerBridge
 import com.pashkite.artium.core.drawing.engine.DrawingEngineController
 import com.pashkite.artium.core.drawing.input.StylusDebugTelemetry
 import com.pashkite.artium.core.drawing.media.AnimationTimelineController
@@ -27,6 +30,7 @@ import com.pashkite.artium.core.drawing.media.SpeechBubble
 import com.pashkite.artium.core.drawing.media.WebtoonDocument
 import com.pashkite.artium.core.drawing.media.WebtoonPanel
 import com.pashkite.artium.core.drawing.timelapse.Mp4VideoValidator
+import com.pashkite.artium.core.drawing.timelapse.TimelapseGapLog
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
 import com.pashkite.artium.core.drawing.timelapse.TimelapsePlayer
@@ -57,6 +61,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -93,10 +98,12 @@ enum class TimelapseRecordingState(val labelKo: String) {
 }
 
 data class StudioUiState(
-    val workspaceTab: StudioWorkspaceTab = StudioWorkspaceTab.CANVAS,
+    // The studio opens on the works list + new canvas (no blank default canvas pushed on the user).
+    val workspaceTab: StudioWorkspaceTab = StudioWorkspaceTab.GALLERY,
     val studioMode: StudioMode = StudioMode.BEGINNER,
     val focusMode: Boolean = false,
     val handMode: HandMode = HandMode.RIGHT,
+    val mobileLayout: com.pashkite.artium.core.model.MobileStudioLayout = com.pashkite.artium.core.model.MobileStudioLayout.FULL,
     val inputMode: InputMode = InputMode.STYLUS_AND_TOUCH,
     val sPenOnly: Boolean = false,
     val twoFingerUndoEnabled: Boolean = true,
@@ -140,6 +147,8 @@ data class StudioUiState(
     val timelapseProgress: Float = 0f,
     val timelapseStartCommandIndex: Int = 0,
     val lastExportedMp4: GalleryExportResult? = null,
+    val lastExportedPsd: GalleryExportResult? = null,
+    val psdBusy: Boolean = false,
     val showStylusDebugHud: Boolean = false,
     val stylusTelemetry: StylusDebugTelemetry = StylusDebugTelemetry(),
     /** Panel layout; starts empty and is sized to the open canvas when panels are added. */
@@ -206,6 +215,7 @@ class StudioViewModel(
                 _uiState.value = _uiState.value.copy(
                     studioMode = settings.studioMode,
                     handMode = settings.handMode,
+                    mobileLayout = settings.mobileStudioLayout,
                     inputMode = settings.inputMode,
                     sPenOnly = settings.sPenOnly,
                     twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
@@ -221,6 +231,7 @@ class StudioViewModel(
                 .distinctUntilChanged()
                 .collect { (_, dirty) -> if (dirty) notifyCanvasEdited() }
         }
+        beginAutoRecording(enabled = true) // fresh canvas = free drawing (T01)
         // Automatically restore the most recently saved project on startup if available
         viewModelScope.launch {
             val latest = projectRepository.observeActiveProjects().firstOrNull()
@@ -243,6 +254,11 @@ class StudioViewModel(
     /**
      * Instant Beginner <-> Advanced toggle without resetting or losing canvas state (S01, S02; B06).
      */
+    fun setMobileLayout(layout: com.pashkite.artium.core.model.MobileStudioLayout) {
+        _uiState.value = _uiState.value.copy(mobileLayout = layout)
+        viewModelScope.launch { settingsRepository.update { it.copy(mobileStudioLayout = layout) } }
+    }
+
     fun toggleStudioMode() {
         val next = if (_uiState.value.studioMode == StudioMode.BEGINNER) StudioMode.ADVANCED else StudioMode.BEGINNER
         _uiState.value = _uiState.value.copy(
@@ -404,6 +420,7 @@ class StudioViewModel(
     /** Caller must hold [saveMutex]. Returns true when the document is safely on disk. */
     private suspend fun persistCurrentLocked(isAutoSave: Boolean): Boolean {
         _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SAVING)
+        val unrecorded = unrecordedSequenceIds()
         val result = withContext(NonCancellable + ioDispatcher) {
             runCatching {
                 val s = drawingController.state.value
@@ -414,6 +431,8 @@ class StudioViewModel(
                 refreshDocumentExtras()
                 drawingController.saveAtomic(artiumFile, nowMs = now)
                 drawingController.exportThumbnail(thumbFile)
+                // A failure here only loses the pause marks, never the artwork (T03).
+                TimelapseGapLog.write(artiumFile, unrecorded)
 
                 val existing = projectRepository.getById(s.projectId)
                 val project = Project(
@@ -422,6 +441,7 @@ class StudioViewModel(
                     type = existing?.type ?: ProjectType.FREE_DRAWING,
                     widthPx = s.widthPx,
                     heightPx = s.heightPx,
+                    dpi = existing?.dpi ?: 300,
                     filePath = artiumFile.absolutePath,
                     thumbnailPath = thumbFile.absolutePath,
                     timelapseEnabled = existing?.timelapseEnabled ?: true,
@@ -540,12 +560,13 @@ class StudioViewModel(
                 runCatching {
                     val file = File(project.filePath)
                     require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
-                    ArtiumDocumentCodec.load(file)
+                    ArtiumDocumentCodec.load(file) to TimelapseGapLog.read(file)
                 }
             }
-            res.onSuccess { doc ->
+            res.onSuccess { (doc, gaps) ->
                 drawingController.loadDocument(doc)
                 restoreDocumentExtras(doc.extras)
+                beginAutoRecording(enabled = project.timelapseEnabled, previouslyUnrecorded = gaps)
                 _uiState.value = _uiState.value.copy(
                     workspaceTab = StudioWorkspaceTab.CANVAS,
                     saveStatus = SaveStatus.SAVED,
@@ -594,12 +615,13 @@ class StudioViewModel(
         }
     }
 
-    fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int) {
+    fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int, dpi: Int = 350) {
         viewModelScope.launch {
             saveMutex.withLock {
                 // Persist the current work *before* the document is reset (inside the same lock,
                 // so the save cannot run after the reset and capture the empty new canvas).
                 if (!flushDirtyBeforeSwitchLocked()) return@withLock
+                val recordNewByDefault = runCatching { settingsRepository.settings.first().timelapseFreeDrawingDefaultOn }.getOrDefault(true)
                 val now = System.currentTimeMillis()
                 val id = ArtiumId.newUuid()
                 val title = name.trim().ifBlank { "새 작품" }
@@ -627,13 +649,15 @@ class StudioViewModel(
                     type = type,
                     widthPx = widthPx,
                     heightPx = heightPx,
+                    dpi = dpi,
                     filePath = artiumFile.absolutePath,
                     thumbnailPath = thumbFile.absolutePath,
-                    timelapseEnabled = type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON,
+                    timelapseEnabled = (type == ProjectType.FREE_DRAWING || type == ProjectType.WEBTOON) && recordNewByDefault,
                     createdAtMs = now,
                     updatedAtMs = now,
                 )
                 projectRepository.upsert(project)
+                beginAutoRecording(enabled = project.timelapseEnabled)
                 _uiState.value = _uiState.value.copy(
                     workspaceTab = when (type) {
                         ProjectType.WEBTOON -> StudioWorkspaceTab.WEBTOON
@@ -642,7 +666,8 @@ class StudioViewModel(
                     },
                     saveStatus = SaveStatus.SAVED,
                     lastSavedTimeMs = now,
-                    statusBannerKo = "'${project.name}' 새 작품이 생성·저장되었습니다.",
+                    statusBannerKo = "'${project.name}' 새 작품이 생성·저장되었습니다." +
+                        if (project.timelapseEnabled) " 타임랩스 녹화가 자동으로 켜졌습니다(●). 영상은 타임랩스 패널의 'MP4 저장'으로 만듭니다." else "",
                 )
             }
         }
@@ -700,7 +725,110 @@ class StudioViewModel(
         }
     }
 
+    // ==================== PSD (CLIP STUDIO / Photoshop / ibisPaint / Infinite Painter) ====================
+
+    /** What PSD export changes, shown next to the button before the user exports. */
+    fun psdExportNotes(): PsdExportPlan = PsdLayerBridge.plan(drawingController.state.value.layers)
+
+    /** Layered PSD into Download/Artium (STUDIO_SPEC 교환 형식: 레이어 이름·순서·투명도). */
+    fun exportPsdToDownloads() {
+        if (_uiState.value.psdBusy) return
+        _uiState.value = _uiState.value.copy(psdBusy = true, statusBannerKo = "PSD 파일을 만들고 있습니다...")
+        viewModelScope.launch {
+            val s = drawingController.state.value
+            val plan = PsdLayerBridge.plan(s.layers)
+            val res = withContext(ioDispatcher) {
+                runCatching {
+                    val composite = drawingController.renderComposite(excludePrivateAndRef = true, transparentBackground = false)
+                    try {
+                        val psd = PsdLayerBridge.toPsd(s.widthPx, s.heightPx, s.layers, composite)
+                        GalleryMediaStoreExporter.exportToDownloads(
+                            context = appContext,
+                            projectName = s.projectName,
+                            extension = "psd",
+                            mimeType = "image/vnd.adobe.photoshop",
+                        ) { out -> LayeredPsdCodec.write(psd, out) }.getOrThrow()
+                    } finally {
+                        composite.recycle()
+                    }
+                }
+            }
+            res.onSuccess { exported ->
+                _uiState.value = _uiState.value.copy(
+                    psdBusy = false,
+                    lastExportedPsd = exported,
+                    statusBannerKo = "PSD 저장 완료(레이어 ${plan.layerCount}개): ${exported.relativePath}/${exported.displayName} (${exported.bytesWritten / 1024}KB)",
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(psdBusy = false, statusBannerKo = "PSD 내보내기 실패(기존 파일은 그대로): ${err.message}")
+            }
+        }
+    }
+
+    /** Opens a PSD from another app as a new Artium artwork (raster layers). */
+    fun importPsd(uri: Uri, displayName: String?) {
+        if (_uiState.value.psdBusy) return
+        _uiState.value = _uiState.value.copy(psdBusy = true, statusBannerKo = "PSD 파일을 불러오고 있습니다...")
+        viewModelScope.launch {
+            saveMutex.withLock {
+                if (!flushDirtyBeforeSwitchLocked()) {
+                    _uiState.value = _uiState.value.copy(psdBusy = false)
+                    return@withLock
+                }
+                val res = withContext(ioDispatcher) {
+                    runCatching {
+                        val psd = appContext.contentResolver.openInputStream(uri)?.buffered()?.use { LayeredPsdCodec.read(it) }
+                            ?: error("파일을 열 수 없습니다.")
+                        val size = CanvasSizeValidator.validate(psd.widthPx, psd.heightPx)
+                        require(size is CanvasSizeValidator.Result.Valid) {
+                            (size as CanvasSizeValidator.Result.Invalid).reasonKo
+                        }
+                        val name = displayName?.substringBeforeLast('.')?.trim().orEmpty().ifBlank { "불러온 PSD" }
+                        psd to PsdLayerBridge.toDocument(psd, name, System.currentTimeMillis())
+                    }
+                }
+                res.onSuccess { (psd, doc) ->
+                    drawingController.loadDocument(doc)
+                    val saved = persistCurrentLocked(isAutoSave = true)
+                    beginAutoRecording(enabled = true)
+                    val warn = if (psd.warnings.isEmpty()) "" else " 참고: " + psd.warnings.joinToString(" ")
+                    _uiState.value = _uiState.value.copy(
+                        psdBusy = false,
+                        workspaceTab = StudioWorkspaceTab.CANVAS,
+                        statusBannerKo = "PSD를 새 작품 '${doc.manifest.name}'(으)로 불러왔습니다 (레이어 ${doc.layers.size}개" +
+                            (if (saved) ", 저장됨" else ", 저장 실패: 다시 저장하세요") + ").$warn",
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(psdBusy = false, statusBannerKo = "PSD 불러오기 실패: ${err.message}")
+                }
+            }
+        }
+    }
+
     // ==================== TIMELAPSE RECORDING & MP4 GALLERY EXPORT ====================
+
+    /**
+     * T01: free drawing (and webtoon) projects record the timelapse by default (setting). Edits already
+     * in the open document count as recorded except those saved as made while paused or off
+     * ([TimelapseGapLog]); edits from now on are recorded until the user pauses or cancels.
+     */
+    private fun beginAutoRecording(enabled: Boolean, previouslyUnrecorded: Set<Long> = emptySet()) {
+        if (_uiState.value.timelapseState == TimelapseRecordingState.ENCODING) return
+        if (!enabled) {
+            recordedSequenceIds = null
+            recordingSegmentStart = null
+            _uiState.value = _uiState.value.copy(timelapseState = TimelapseRecordingState.IDLE, timelapseProgress = 0f)
+            return
+        }
+        val history = drawingController.getCommandHistory()
+        recordedSequenceIds = history.map { it.sequenceId }.filterNot { it in previouslyUnrecorded }.toMutableSet()
+        recordingSegmentStart = history.size
+        _uiState.value = _uiState.value.copy(
+            timelapseState = TimelapseRecordingState.RECORDING,
+            timelapseStartCommandIndex = 0,
+            timelapseProgress = 0f,
+        )
+    }
 
     fun startTimelapseRecording() {
         val cur = _uiState.value.timelapseState
@@ -735,6 +863,16 @@ class StudioViewModel(
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Commands in the document that are not in the timelapse: everything not recorded in this session
+     * (paused, cancelled, or recording off) plus gaps loaded from earlier sessions.
+     */
+    internal fun unrecordedSequenceIds(): Set<Long> {
+        val ids = drawingController.getCommandHistory().map { it.sequenceId }
+        val recorded = recordedSequenceIdsSnapshot()
+        return if (recorded == null) ids.toSet() else ids.filterNot { it in recorded }.toSet()
     }
 
     private fun closeRecordingSegment() {
@@ -784,6 +922,8 @@ class StudioViewModel(
         val inSession = _uiState.value.timelapseState == TimelapseRecordingState.RECORDING ||
             _uiState.value.timelapseState == TimelapseRecordingState.PAUSED
         val recordedIds = if (inSession) recordedSequenceIdsSnapshot() else null
+        val wasRecording = _uiState.value.timelapseState == TimelapseRecordingState.RECORDING
+        val resumeFrom = history.size
         recordedSequenceIds = null
         recordingSegmentStart = null
         if (recordedIds != null && replayable.none { it.sequenceId in recordedIds }) {
@@ -875,6 +1015,16 @@ class StudioViewModel(
                     lastExportedMp4 = exported,
                     statusBannerKo = "MP4 타임랩스 갤러리 저장 완료: ${exported.relativePath}/${exported.displayName} (${exported.bytesWritten / 1024}KB)",
                 )
+                // Keep recording the same session after saving a video (edits made while encoding included).
+                if (inSession) {
+                    recordedSequenceIds = (recordedIds ?: emptySet()).toMutableSet()
+                    if (wasRecording) {
+                        recordingSegmentStart = resumeFrom
+                        _uiState.value = _uiState.value.copy(timelapseState = TimelapseRecordingState.RECORDING)
+                    } else {
+                        _uiState.value = _uiState.value.copy(timelapseState = TimelapseRecordingState.PAUSED)
+                    }
+                }
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     timelapseState = TimelapseRecordingState.FAILED,

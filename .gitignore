@@ -16,6 +16,8 @@ local.properties
 
 # Signing keys & secrets (NEVER commit)
 *.keystore
+# Fixed public debug key for test APKs (ADR-0004); release keys stay ignored.
+!app/debug.keystore
 *.jks
 .env
 .env.*
