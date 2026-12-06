@@ -60,3 +60,22 @@ Artium은 저작권과 출처 투명성을 최우선으로 합니다. 모든 번
 - 제외: 글자만 있는 해부서 도판 2장(EXT-025, EXT-026, 눈으로 확인 후). 
 - 미완료: Commons 요청 제한으로 아직 받지 못한 5장(REF-F06-02-1, EXT-035~038) → `python3 -I tools/content_validator/bundle_images.py`를 다시 실행하면 빠진 것만 받는다.
 - 크로키 사이트(Line of Action, Quickposes, Pose Library)의 사진은 넣지 않는다(사진 권리, 링크 전용).
+
+## 7. 외부 후보 검증: 닷츠 수집 목록 (2026-12-06)
+소유자가 닷츠(자료 조사 에이전트)에게 모으게 한 후보 670개(구글 드라이브 CSV 2개: 강좌 링크 424, 이미지 246)를 원본에서 다시 확인했다. 결과와 항목별 제외 이유: `tools/content_validator/external_candidates_dots_20261206.json` (변환: `import_dots_20261206.py`).
+- **확인 방법**
+  - 강좌: 페이지를 직접 열어 HTTP 200과 페이지 제목 확인. YouTube는 oEmbed로 영상 존재·제목·채널 확인.
+  - 제목만으로 구분되지 않는 에듀코카·EBSi 32개: 본문에 강좌 이름이 있는지 추가 확인.
+  - 이미지: 라이선스는 CSV를 믿지 않고 각 기관에서 다시 읽음.
+    - 공식 API: Wikimedia Commons(50개씩 묶어 조회), The Met, Wellcome Collection, Cleveland Museum of Art.
+    - 페이지 표기: OpenGameArt(License 칸), DVIDS·USGS·FWS(미국 연방정부 저작물 Public Domain).
+- **결과: 강좌 398/424 채택**
+  - 제외 26개: Proko 13(HTTP 405), John Muir Laws 13(HTTP 202). 두 곳 모두 자동 요청을 막아 원본 확인이 안 됨. 자동 차단 우회는 하지 않음.
+- **결과: 이미지 233/246 채택**
+  - 제외 13개: 미국 국립미술관(NGA) 정물화(HTTP 403, 라이선스를 원본에서 확인 못 함).
+  - 채택분은 닷츠가 적은 라이선스와 모두 일치: CC BY-SA 4.0 73, Met CC0 48, CC0 39, 미국 연방정부 PD 33, PDM 19, CC BY-SA 3.0 9, CC BY 4.0 7, CC BY 3.0 4, CC BY 2.5 1.
+- **앱 반영**
+  - 강좌는 링크만 `core/content/src/main/assets/courses/courses.json`에 넣는다(자료실 "외부 강좌" 탭). 확인일·확인 방법·무료/유료·로그인 여부를 함께 넣는다. 강좌 본문·영상은 넣지 않는다.
+  - 이미지는 `bundle_images.py`로 긴 변 960px JPEG로 줄여 `DOT-###`로 넣는다. 작가·원본·라이선스·수정 내역을 함께 기록한다.
+  - 단원 하나가 아니라 과정(`trackIds`) 단위로 연결한다. 용도: 크로키·모작·자료실.
+- **사람 사진**: Commons 일부는 "personality rights" 경고가 붙은 실존 인물 사진(운동선수 등)이다. 저작권 라이선스와 별개로 초상권이 있으므로 그림 연습 참고로만 쓰고, 상업 이용이나 인물을 알아볼 수 있는 재배포는 하지 않는다.
