@@ -468,6 +468,10 @@ class CurriculumAndEvaluatorTest {
     @Test
     fun a03AuthoredPortraitExercises_shadingAndMeasuringLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A03")
 
+    // A04: the design brief and the final concept sheet are self-checked in their independent exercise.
+    @Test
+    fun a04AuthoredConceptArtExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A04", minObjective = 28)
+
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
