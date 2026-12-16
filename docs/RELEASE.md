@@ -9,7 +9,7 @@
 | 대상 Android 버전 | `targetSdk = 36`(Android 16). Google Play는 2026-08-31부터 새 앱·업데이트에 API 36 이상을 요구한다. Robolectric 테스트는 API 35로 실행(4.14 지원 범위) | `app/build.gradle.kts`, `robolectric.properties` |
 | 서명 키 | 저장소에 넣지 않는다. CI 비밀값으로만 받고, 없으면 서명 없이 빌드(검사용) | `app/build.gradle.kts` |
 | 개인 학습용 자료 차단 | `personalUseOnly` 그림이 하나라도 있으면 배포용 빌드 실패(ADR-0005). 현재 0개 | `checkNoPersonalUseMaterials` |
-| 실행·충돌 검사 | 에뮬레이터(API 36 태블릿)에 설치·실행 후 무작위 조작 4000회, 충돌·ANR이 있으면 실패 | `release.yml`, `.github/scripts/smoke-test.sh` |
+| 실행·충돌 검사 | 에뮬레이터(API 36 태블릿·휴대폰)에 설치·실행 후 고정 시드 3개 × 무작위 조작 4000회, 충돌·ANR이 있으면 실패 | `release.yml`, `.github/scripts/smoke-test.sh` |
 | 충돌 기록 | 기기 안에만 저장, 다음 실행 때 안내, 사용자가 원할 때만 공유 | `CrashLog`, `CrashLogTest` |
 | 개인정보 | 인터넷 권한 없음, 위험 권한 없음, 수집 정보 없음 | `docs/PRIVACY_POLICY.md`, 앱 설정 → 앱 정보 |
 | 라이선스 고지 | 오픈소스 라이선스·참고 그림 출처를 앱 안에서 표시 | 앱 설정 → 앱 정보, `THIRD_PARTY_NOTICES.md` |

@@ -30,12 +30,21 @@ if ! adb shell pidof "$PKG" >/dev/null; then
 fi
 
 # Fixed-seed random touches, swipes and navigation across the app (no system keys that leave it).
-adb shell monkey -p "$PKG" -s 4242 --throttle 60 \
-  --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 \
-  -v -v 4000 > smoke-monkey.txt 2>&1
-MONKEY=$?
+# Several seeds reach different screens; the run stops at the first crash or ANR.
+SEEDS="${SMOKE_SEEDS:-4242 1717 9090}"
+EVENTS="${SMOKE_EVENTS:-4000}"
+: > smoke-monkey.txt
+MONKEY=0
+for seed in $SEEDS; do
+  echo "== monkey seed $seed, $EVENTS events" | tee -a smoke-monkey.txt
+  adb shell monkey -p "$PKG" -s "$seed" --throttle 60 \
+    --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 \
+    -v -v "$EVENTS" >> smoke-monkey.txt 2>&1
+  MONKEY=$?
+  if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then break; fi
+done
 adb logcat -d > smoke-logcat.txt
-grep -E "Events injected|Monkey finished|Dropped" smoke-monkey.txt || true
+grep -E "== monkey seed|Events injected|Monkey finished|Dropped" smoke-monkey.txt || true
 
 FAIL=0
 if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then
@@ -48,5 +57,5 @@ if grep -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | grep -q .; then
   grep -A 40 -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | head -120 | sed -E 's#^.*AndroidRuntime: ##' | retrace_section
   FAIL=1
 fi
-[ "$FAIL" -eq 0 ] && echo "Smoke test passed: launch + 4000 monkey events without crash or ANR."
+[ "$FAIL" -eq 0 ] && echo "Smoke test passed: launch + monkey seeds ($SEEDS) x $EVENTS events without crash or ANR."
 exit "$FAIL"
