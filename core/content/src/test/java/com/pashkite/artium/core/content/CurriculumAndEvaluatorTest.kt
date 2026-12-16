@@ -485,6 +485,9 @@ class CurriculumAndEvaluatorTest {
     fun h04AuthoredHandAndFootExercises_jointLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H04")
 
     @Test
+    fun s01GuidedLinesScoreHighAndFreeStudiesUseRubrics() = assertLineTrackTracesScoreHigh("S01", minObjective = 15)
+
+    @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
             [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],
