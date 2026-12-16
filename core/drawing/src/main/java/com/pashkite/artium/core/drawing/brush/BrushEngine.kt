@@ -60,7 +60,7 @@ data class BrushPreset(
     ): StrokeStyle = StrokeStyle(
         brushId = id,
         brushType = brushType,
-        brushVersion = 1,
+        brushVersion = StrokeRasterizer.CURRENT_BRUSH_VERSION,
         colorArgb = colorArgb,
         sizePx = sizePx.coerceIn(minSizePx, maxSizePx),
         opacity = opacity.coerceIn(0.01f, 1f),
@@ -527,6 +527,13 @@ object ColorMixer {
  * produces identical pixel output across runs.
  */
 object StrokeRasterizer {
+    /**
+     * Version 2 (2026-12-06): stamps at even distances along the path and the paper-tooth pencil.
+     * Strokes saved with version 1 keep the old per-point stamping and pencil, so existing vector
+     * layers and timelapses look as they did.
+     */
+    const val CURRENT_BRUSH_VERSION = 2
+
     /** Width at pressure [p] (already mapped by the pressure curve). Shared by the final raster and the live preview. */
     fun pressureWidth(preset: BrushPreset, sizePx: Float, p: Float): Float =
         sizePx * (1f - preset.pressureSizeInfluence + preset.pressureSizeInfluence * p)
@@ -619,6 +626,7 @@ object StrokeRasterizer {
         }
 
         val strokeTiltSupported = stroke.rawPoints.any { it.tiltSupported }
+        val legacy = stroke.style.brushVersion < 2
 
         fun drawOrientedOval(x: Float, y: Float, majorR: Float, minorR: Float, angleDeg: Float, p: Paint) {
             if (kotlin.math.abs(majorR - minorR) < 0.25f) {
@@ -632,7 +640,31 @@ object StrokeRasterizer {
             canvas.restore()
         }
 
-        fun stamp(x: Float, y: Float, radius: Float, alpha: Float, tilt: Float, orientation: Float) {
+        // Grain used by the texture brushes and by version-1 pencil strokes.
+        fun legacyGrain(x: Float, y: Float, fp: TiltFootprint, clampedAlpha: Int) {
+            // Tilted side-of-lead shading: oriented elliptical core + textured graphite/charcoal grain
+            val coreAlpha = (clampedAlpha * (0.62f - 0.24f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
+            paint.color = Color.argb(coreAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+            drawOrientedOval(x, y, fp.majorRadiusPx * 0.88f, fp.minorRadiusPx * 0.88f, fp.rotationDegrees, paint)
+
+            val grainCount = max(3, ((fp.majorRadiusPx + fp.minorRadiusPx) * 0.65f).roundToInt().coerceAtMost(24))
+            val rotRad = Math.toRadians(fp.rotationDegrees.toDouble()).toFloat()
+            val cosR = cos(rotRad)
+            val sinR = kotlin.math.sin(rotRad)
+            for (g in 0 until grainCount) {
+                val a = rng.nextFloat() * 6.283185f
+                val rNorm = kotlin.math.sqrt(rng.nextFloat())
+                val localX = cos(a) * rNorm * fp.majorRadiusPx
+                val localY = kotlin.math.sin(a) * rNorm * fp.minorRadiusPx
+                val gx = x + localX * cosR - localY * sinR
+                val gy = y + localX * sinR + localY * cosR
+                val dotA = (clampedAlpha * (0.35f + rng.nextFloat() * 0.55f)).roundToInt().coerceIn(1, 255)
+                paint.color = Color.argb(dotA, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+                canvas.drawCircle(gx, gy, max(0.8f, fp.minorRadiusPx * 0.26f), paint)
+            }
+        }
+
+        fun stamp(x: Float, y: Float, radius: Float, alpha: Float, tilt: Float, orientation: Float, pressure: Float = 1f) {
             val fp = BrushTiltDynamics.computeFootprint(
                 baseRadiusPx = radius,
                 tiltRad = tilt,
@@ -671,28 +703,39 @@ object StrokeRasterizer {
                     drawOrientedOval(x, y, fp.majorRadiusPx * 0.94f, fp.minorRadiusPx * 0.94f, fp.rotationDegrees, paint)
                     paint.style = Paint.Style.FILL
                 }
-                BrushType.PENCIL, BrushType.TEXTURE -> {
-                    // Tilted side-of-lead shading: oriented elliptical core + textured graphite/charcoal grain
-                    val coreAlpha = (clampedAlpha * (0.62f - 0.24f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
+                BrushType.PENCIL -> if (legacy) {
+                    legacyGrain(x, y, fp, clampedAlpha)
+                } else {
+                    // Graphite on paper: a faint core, plus grains that only stick where the paper's
+                    // tooth (fixed to the canvas, so overlapping strokes share it) rises above a
+                    // pressure threshold. Light pressure catches only the peaks; firm pressure fills in.
+                    val coreAlpha = (clampedAlpha * (0.03f + 0.08f * pressure) * (1f - 0.3f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
                     paint.color = Color.argb(coreAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-                    drawOrientedOval(x, y, fp.majorRadiusPx * 0.88f, fp.minorRadiusPx * 0.88f, fp.rotationDegrees, paint)
+                    drawOrientedOval(x, y, fp.majorRadiusPx * 0.8f, fp.minorRadiusPx * 0.8f, fp.rotationDegrees, paint)
 
-                    val grainCount = max(3, ((fp.majorRadiusPx + fp.minorRadiusPx) * 0.65f).roundToInt().coerceAtMost(24))
+                    val grainCount = (fp.majorRadiusPx * fp.minorRadiusPx * 1.1f).roundToInt().coerceIn(4, 48)
+                    val threshold = PaperGrain.threshold(pressure)
                     val rotRad = Math.toRadians(fp.rotationDegrees.toDouble()).toFloat()
                     val cosR = cos(rotRad)
                     val sinR = kotlin.math.sin(rotRad)
                     for (g in 0 until grainCount) {
                         val a = rng.nextFloat() * 6.283185f
                         val rNorm = kotlin.math.sqrt(rng.nextFloat())
+                        val sizeJitter = rng.nextFloat()
+                        val alphaJitter = rng.nextFloat()
                         val localX = cos(a) * rNorm * fp.majorRadiusPx
                         val localY = kotlin.math.sin(a) * rNorm * fp.minorRadiusPx
                         val gx = x + localX * cosR - localY * sinR
                         val gy = y + localX * sinR + localY * cosR
-                        val dotA = (clampedAlpha * (0.35f + rng.nextFloat() * 0.55f)).roundToInt().coerceIn(1, 255)
-                        paint.color = Color.argb(dotA, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-                        canvas.drawCircle(gx, gy, max(0.8f, fp.minorRadiusPx * 0.26f), paint)
+                        val cover = PaperGrain.coverage(PaperGrain.tooth(gx, gy), threshold)
+                        if (cover <= 0f) continue
+                        val dotA = (clampedAlpha * cover * (0.30f + 0.35f * alphaJitter)).roundToInt()
+                        if (dotA < 1) continue
+                        paint.color = Color.argb(dotA.coerceAtMost(255), Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+                        canvas.drawCircle(gx, gy, 0.5f + 0.2f * sizeJitter, paint)
                     }
                 }
+                BrushType.TEXTURE -> legacyGrain(x, y, fp, clampedAlpha)
                 BrushType.AIRBRUSH -> {
                     for (ring in 3 downTo 1) {
                         val frac = ring / 3f
@@ -719,12 +762,54 @@ object StrokeRasterizer {
             val width = if (stroke.vectorWidths.isNotEmpty()) stroke.vectorWidths[0] else {
                 pressureWidth(preset, stroke.style.sizePx, p)
             }
-            stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), stroke.style.opacity, sampleTiltAt(0), sampleOrientationAt(0))
+            if (!legacy) rng = Random(stampSeed(seedBase, 0))
+            val dotAlpha = if (legacy) stroke.style.opacity else pressureAlpha(preset, stroke.style.opacity, p)
+            stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), dotAlpha, sampleTiltAt(0), sampleOrientationAt(0), p)
             return
         }
 
-        for (i in segmentFrom.coerceAtLeast(0) until minOf(points.lastIndex, segmentTo)) {
-            rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
+        if (legacy) {
+            for (i in segmentFrom.coerceAtLeast(0) until minOf(points.lastIndex, segmentTo)) {
+                rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
+                val a = points[i]
+                val b = points[i + 1]
+                val dist = hypot(b.x - a.x, b.y - a.y)
+                val pA = samplePressureAt(i)
+                val pB = samplePressureAt(i + 1)
+                val wA = stroke.vectorWidths.getOrNull(i) ?: pressureWidth(preset, stroke.style.sizePx, pA)
+                val wB = stroke.vectorWidths.getOrNull(i + 1) ?: pressureWidth(preset, stroke.style.sizePx, pB)
+                val stepPx = max(1.0f, max(wA, wB) * preset.spacingRatio.coerceIn(0.08f, 0.5f))
+                val steps = max(1, (dist / stepPx).roundToInt())
+                val tiltA = sampleTiltAt(i)
+                val tiltB = sampleTiltAt(i + 1)
+                val orientA = sampleOrientationAt(i)
+                val orientB = sampleOrientationAt(i + 1)
+                for (s in 0..steps) {
+                    val t = s.toFloat() / steps.toFloat()
+                    val p = pA + (pB - pA) * t
+                    stamp(
+                        x = a.x + (b.x - a.x) * t,
+                        y = a.y + (b.y - a.y) * t,
+                        radius = max(0.5f, (wA + (wB - wA) * t) * 0.5f),
+                        alpha = pressureAlpha(preset, stroke.style.opacity, p),
+                        tilt = tiltA + (tiltB - tiltA) * t,
+                        orientation = orientA + (orientB - orientA) * t,
+                        pressure = p,
+                    )
+                }
+            }
+            return
+        }
+
+        // Stamps fall at even distances along the path (carried across segments), so how densely the
+        // pen or the stabilizer sampled the line does not change how dark it is: the live preview (raw
+        // points) and the committed stroke (smoothed and subdivided points) put down the same ink.
+        // The walk always starts at the first point so a piece rendered with [segmentFrom] gets the
+        // same stamp positions and grain as the whole stroke.
+        val spacing = preset.spacingRatio.coerceIn(0.08f, 0.5f)
+        var nextAt = 0f
+        var stampIndex = 0
+        for (i in 0 until minOf(points.lastIndex, segmentTo)) {
             val a = points[i]
             val b = points[i + 1]
             val dist = hypot(b.x - a.x, b.y - a.y)
@@ -734,29 +819,77 @@ object StrokeRasterizer {
                 ?: pressureWidth(preset, stroke.style.sizePx, pA)
             val wB = stroke.vectorWidths.getOrNull(i + 1)
                 ?: pressureWidth(preset, stroke.style.sizePx, pB)
-            val stepPx = max(1.0f, max(wA, wB) * preset.spacingRatio.coerceIn(0.08f, 0.5f))
-            val steps = max(1, (dist / stepPx).roundToInt())
-            val tiltA = sampleTiltAt(i)
-            val tiltB = sampleTiltAt(i + 1)
-            val orientA = sampleOrientationAt(i)
-            val orientB = sampleOrientationAt(i + 1)
-
-            for (s in 0..steps) {
-                val t = s.toFloat() / steps.toFloat()
-                val x = a.x + (b.x - a.x) * t
-                val y = a.y + (b.y - a.y) * t
-                val w = wA + (wB - wA) * t
-                val p = pA + (pB - pA) * t
-                val alpha = pressureAlpha(preset, stroke.style.opacity, p)
-                stamp(
-                    x = x,
-                    y = y,
-                    radius = max(0.5f, w * 0.5f),
-                    alpha = alpha,
-                    tilt = tiltA + (tiltB - tiltA) * t,
-                    orientation = orientA + (orientB - orientA) * t,
-                )
+            val stepPx = max(1.0f, max(wA, wB) * spacing)
+            val draw = i >= segmentFrom
+            var d = nextAt
+            if (draw) {
+                val tiltA = sampleTiltAt(i)
+                val tiltB = sampleTiltAt(i + 1)
+                val orientA = sampleOrientationAt(i)
+                val orientB = sampleOrientationAt(i + 1)
+                while (d <= dist) {
+                    val t = if (dist > 0f) d / dist else 0f
+                    val p = pA + (pB - pA) * t
+                    rng = Random(stampSeed(seedBase, stampIndex))
+                    stamp(
+                        x = a.x + (b.x - a.x) * t,
+                        y = a.y + (b.y - a.y) * t,
+                        radius = max(0.5f, (wA + (wB - wA) * t) * 0.5f),
+                        alpha = pressureAlpha(preset, stroke.style.opacity, p),
+                        tilt = tiltA + (tiltB - tiltA) * t,
+                        orientation = orientA + (orientB - orientA) * t,
+                        pressure = p,
+                    )
+                    stampIndex++
+                    d += stepPx
+                }
+            } else {
+                while (d <= dist) {
+                    stampIndex++
+                    d += stepPx
+                }
             }
+            nextAt = d - dist
         }
     }
+}
+
+/** Per-stamp random seed: the same stamp gets the same grain however the stroke is split up. */
+internal fun stampSeed(seedBase: Long, stampIndex: Int): Long = seedBase + 0x9E3779B97F4A7C15uL.toLong() * (stampIndex + 1)
+
+/**
+ * The paper's tooth for the pencil: deterministic value noise in document pixels (fine grain plus a
+ * softer, larger variation), so every stroke over the same spot meets the same bumps — hatching
+ * builds up the way graphite does on real paper instead of as random speckle.
+ */
+object PaperGrain {
+    private fun hash(ix: Int, iy: Int): Float {
+        var h = ix * 374761393 + iy * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        h = h xor (h ushr 16)
+        return (h and 0xFFFFFF) / 16777215f
+    }
+
+    private fun valueNoise(x: Float, y: Float, cell: Float): Float {
+        val gx = x / cell
+        val gy = y / cell
+        val ix = kotlin.math.floor(gx).toInt()
+        val iy = kotlin.math.floor(gy).toInt()
+        val fx = gx - ix
+        val fy = gy - iy
+        val sx = fx * fx * (3f - 2f * fx)
+        val sy = fy * fy * (3f - 2f * fy)
+        val top = hash(ix, iy) + (hash(ix + 1, iy) - hash(ix, iy)) * sx
+        val bottom = hash(ix, iy + 1) + (hash(ix + 1, iy + 1) - hash(ix, iy + 1)) * sx
+        return top + (bottom - top) * sy
+    }
+
+    /** Height of the paper at (x, y), 0..1. */
+    fun tooth(x: Float, y: Float): Float = 0.72f * valueNoise(x, y, 1.7f) + 0.28f * valueNoise(x + 31.7f, y - 12.3f, 5.3f)
+
+    /** Tooth height above which graphite sticks at [pressure] (0..1): firmer pressure reaches lower. */
+    fun threshold(pressure: Float): Float = 0.62f - 0.55f * pressure.coerceIn(0f, 1f)
+
+    /** How much of a grain lands on paper of height [tooth] (0..1). */
+    fun coverage(tooth: Float, threshold: Float): Float = ((tooth - threshold) / 0.34f).coerceIn(0f, 1f)
 }
