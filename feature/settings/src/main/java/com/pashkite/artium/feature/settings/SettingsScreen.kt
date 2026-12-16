@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -221,7 +222,6 @@ fun SettingsScreen(
     val s by viewModel.settings.collectAsState()
     val ui by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    var apiKeyInput by remember { mutableStateOf("") }
 
     val backupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
@@ -253,7 +253,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Text("Artium 설정 및 백업 (v1.0.0-rc2)", style = MaterialTheme.typography.headlineSmall)
+            Text("설정 및 백업", style = MaterialTheme.typography.headlineSmall)
         }
 
         ui.statusMessageKo?.let { msg ->
@@ -350,7 +350,15 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = s.themeMode == tm,
                                 onClick = { viewModel.updateSettings { it.copy(themeMode = tm) } },
-                                label = { Text(tm.name) },
+                                label = {
+                                    Text(
+                                        when (tm) {
+                                            ThemeMode.SYSTEM -> "기기 설정 따르기"
+                                            ThemeMode.LIGHT -> "밝게"
+                                            ThemeMode.DARK -> "어둡게"
+                                        },
+                                    )
+                                },
                             )
                         }
                     }
@@ -386,31 +394,16 @@ fun SettingsScreen(
             }
         }
 
-        // Optional AI (Default OFF, Keystore)
+        // AI critique: the remote call was never connected (KNOWN_ISSUES G18), so it is not offered.
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("선택형 AI 첨삭 (기본 꺼짐 · Keystore 보호)", style = MaterialTheme.typography.titleMedium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("AI 첨삭 활성화")
-                        Switch(
-                            checked = s.aiCritiqueEnabled,
-                            onCheckedChange = { c -> viewModel.updateSettings { it.copy(aiCritiqueEnabled = c) } },
-                        )
-                    }
-                    Text("저장된 키 상태: ${if (ui.hasAiKey) "암호화 저장됨 (Keystore)" else "없음"} · 일일 한도: ${s.aiDailyLimit}회")
-                    OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = { apiKeyInput = it },
-                        label = { Text("사용자 API 키 입력 (선택)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("그림 평가", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "그림 평가는 기기 안에서만 하는 루브릭 점검으로 제공돼요. AI 첨삭은 이 버전에 없어요. " +
+                            "그림과 기록은 기기 밖으로 보내지 않아요.",
+                        style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { viewModel.saveAiApiKey(apiKeyInput); apiKeyInput = "" }) { Text("안전 저장") }
-                        OutlinedButton(onClick = viewModel::deleteAiApiKey, enabled = ui.hasAiKey) { Text("키 삭제") }
-                    }
                 }
             }
         }
@@ -422,7 +415,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("구글 드라이브 백업", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "드라이브에 백업 파일 하나를 만들어 두고, 그 파일을 최신 백업으로 덮어씁니다. 다른 기기에서는 아래 'SAF 백업 복원'에서 그 파일을 고르면 됩니다. 구글 드라이브 앱이 설치·로그인되어 있어야 하며, 업로드는 드라이브 앱이 인터넷 연결 시 합니다. API 키는 백업에 들어가지 않습니다.",
+                        "드라이브에 백업 파일 하나를 만들어 두고, 그 파일을 최신 백업으로 덮어씁니다. 다른 기기에서는 아래 '백업 파일에서 복원'에서 그 파일을 고르면 됩니다. 구글 드라이브 앱이 설치·로그인되어 있어야 하며, 업로드는 드라이브 앱이 인터넷 연결 시 합니다. API 키는 백업에 들어가지 않습니다.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (!link.isLinked) {
@@ -456,14 +449,22 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = ui.selectedRestoreStrategy == st,
                                 onClick = { viewModel.selectRestoreStrategy(st) },
-                                label = { Text(st.name) },
+                                label = {
+                                    Text(
+                                        when (st) {
+                                            RestoreConflictStrategy.KEEP_BOTH -> "둘 다 보관"
+                                            RestoreConflictStrategy.MERGE_BY_ID -> "같은 항목은 합치기"
+                                            RestoreConflictStrategy.REPLACE -> "백업으로 모두 바꾸기"
+                                        },
+                                    )
+                                },
                             )
                         }
                     }
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { backupLauncher.launch("artium_backup.zip") }) { Text("SAF 백업 내보내기") }
-                        OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/zip")) }) { Text("SAF 백업 복원") }
+                        Button(onClick = { backupLauncher.launch("artium_backup.zip") }) { Text("백업 파일 내보내기") }
+                        OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/zip")) }) { Text("백업 파일에서 복원") }
                     }
                     OutlinedButton(onClick = viewModel::clearTemporaryCache) {
                         Text("임시 캐시 정리 (작품·휴지통 안전 보존)")
@@ -471,5 +472,40 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item { AboutCard() }
+    }
+}
+
+/** App version, privacy policy, open-source licences and image credits (docs/RELEASE.md). */
+@Composable
+private fun AboutCard() {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+    }
+    var shown by remember { androidx.compose.runtime.mutableStateOf<Pair<String, String>?>(null) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("앱 정보", style = MaterialTheme.typography.titleMedium)
+            Text("Artium $version", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { shown = "개인정보 처리방침" to LegalTexts.PRIVACY_POLICY_KO }) { Text("개인정보 처리방침") }
+                OutlinedButton(onClick = { shown = "오픈소스 라이선스" to LegalTexts.OPEN_SOURCE_KO }) { Text("오픈소스 라이선스") }
+            }
+            OutlinedButton(onClick = { shown = "참고 그림 출처" to LegalTexts.IMAGE_CREDITS_KO }) { Text("참고 그림 출처") }
+        }
+    }
+    shown?.let { (title, body) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { shown = null },
+            title = { Text(title) },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text(body, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { shown = null }) { Text("닫기") } },
+        )
     }
 }
