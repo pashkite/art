@@ -476,6 +476,10 @@ class CurriculumAndEvaluatorTest {
     @Test
     fun a05AuthoredAnimationExercises_motionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A05", minObjective = 28)
 
+    // H02: only the full-figure anatomy study from life (15-I) is self-checked.
+    @Test
+    fun h02AuthoredAnatomyExercises_landmarkAndMuscleLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H02")
+
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
