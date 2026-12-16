@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Release smoke test (docs/RELEASE.md): install, launch, monkey across the app, fail on crash or ANR.
+set -uo pipefail
+APK="$1"
+PKG=com.pashkite.artium
+
+adb wait-for-device
+adb install -r "$APK" || exit 1
+adb logcat -c
+
+# Cold launch: the main activity must come up and stay up.
+adb shell am start -W -n "$PKG/.MainActivity" || exit 1
+sleep 8
+if ! adb shell pidof "$PKG" >/dev/null; then
+  echo "::error::Artium exited right after launch"
+  adb logcat -d > smoke-logcat.txt
+  exit 1
+fi
+
+# Fixed-seed random touches, swipes and navigation across the app (no system keys that leave it).
+adb shell monkey -p "$PKG" -s 4242 --throttle 60 \
+  --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 \
+  -v -v 4000 > smoke-monkey.txt 2>&1
+MONKEY=$?
+adb logcat -d > smoke-logcat.txt
+
+FAIL=0
+if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then
+  echo "::error::Monkey run reported a crash or ANR (exit $MONKEY)"
+  grep -A 30 -E "// (CRASH|NOT RESPONDING)" smoke-monkey.txt | head -80
+  FAIL=1
+fi
+if grep -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | grep -q .; then
+  echo "::error::Logcat shows a crash or ANR in Artium"
+  grep -A 40 -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | head -120
+  FAIL=1
+fi
+[ "$FAIL" -eq 0 ] && echo "Smoke test passed: launch + 4000 monkey events without crash or ANR."
+exit "$FAIL"

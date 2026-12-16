@@ -86,7 +86,7 @@ jobs:
       - name: Compute Debug APK SHA-256
         run: |
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          NAMED_APK="Artium-1.0.0-rc2-debug.apk"
+          NAMED_APK="Artium-debug.apk"
           test -f "$APK_PATH"
           cp "$APK_PATH" "$NAMED_APK"
           sha256sum "$NAMED_APK" | tee "${NAMED_APK}.sha256"
@@ -99,10 +99,10 @@ jobs:
       - name: Upload Debug APK & SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: Artium-1.0.0-rc2-debug-apk-${{ github.run_number }}
+          name: Artium-debug-apk-${{ github.run_number }}
           path: |
-            Artium-1.0.0-rc2-debug.apk
-            Artium-1.0.0-rc2-debug.apk.sha256
+            Artium-debug.apk
+            Artium-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
 
