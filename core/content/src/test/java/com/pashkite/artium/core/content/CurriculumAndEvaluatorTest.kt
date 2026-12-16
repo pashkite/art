@@ -439,6 +439,8 @@ class CurriculumAndEvaluatorTest {
         assertThat(objective.size).isAtLeast(minObjective)
         for (ex in objective) {
             val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            // Colour exercises are checked by the generator (the example answer must score >= 95).
+            if (spec["targetType"]!!.jsonPrimitive.content == "COLOR_REGIONS") continue
             assertWithMessage(ex.id).that(spec["targetType"]!!.jsonPrimitive.content).isEqualTo("LINE_SEGMENTS")
             spec["segments"]!!.jsonArray.flatMap { s -> listOf("x1", "y1", "x2", "y2").map { num(s.jsonObject, it) } }
                 .forEach { assertWithMessage(ex.id).that(it).isIn(com.google.common.collect.Range.closed(-5f, 1085f)) }
@@ -462,6 +464,9 @@ class CurriculumAndEvaluatorTest {
     // A02: the story, single-scene and full-episode lessons are self-checked in their independent exercise.
     @Test
     fun a02AuthoredWebtoonExercises_layoutLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A02", minObjective = 27)
+
+    @Test
+    fun a03AuthoredPortraitExercises_shadingAndMeasuringLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A03")
 
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
