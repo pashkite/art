@@ -37,22 +37,32 @@ EVENTS="${SMOKE_EVENTS:-4000}"
 MONKEY=0
 for seed in $SEEDS; do
   echo "== monkey seed $seed, $EVENTS events" | tee -a smoke-monkey.txt
-  adb shell monkey -p "$PKG" -s "$seed" --throttle 60 \
+  # --ignore-timeouts: an ANR in another process (e.g. Google Play services starved by the emulator)
+  # must not stop the run; Artium's own ANRs are caught below from monkey's output and logcat.
+  adb shell monkey -p "$PKG" -s "$seed" --throttle 60 --ignore-timeouts \
     --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 \
     -v -v "$EVENTS" >> smoke-monkey.txt 2>&1
   MONKEY=$?
-  if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then break; fi
+  if grep -qE "// CRASH: $PKG|NOT RESPONDING: $PKG" smoke-monkey.txt; then break; fi
 done
 adb logcat -d > smoke-logcat.txt
-grep -E "== monkey seed|Events injected|Monkey finished|Dropped" smoke-monkey.txt || true
+grep -E "== monkey seed|Events injected|Monkey finished|Dropped|NOT RESPONDING" smoke-monkey.txt || true
+# Every seed must run to the end: a short run means monkey stopped early for a reason not caught above.
+RUNS=$(grep -c "Events injected: $EVENTS" smoke-monkey.txt || true)
 
 FAIL=0
-if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then
-  echo "::error::Monkey run reported a crash or ANR (exit $MONKEY)"
-  grep -A 30 -E "// (CRASH|NOT RESPONDING)" smoke-monkey.txt | head -80 | sed 's#^// ##' | retrace_section
+if grep -qE "// CRASH: $PKG|NOT RESPONDING: $PKG" smoke-monkey.txt; then
+  echo "::error::Monkey run reported a crash or ANR in Artium (exit $MONKEY)"
+  grep -A 30 -E "// CRASH: $PKG|NOT RESPONDING: $PKG" smoke-monkey.txt | head -80 | sed 's#^// ##' | retrace_section
   FAIL=1
 fi
-if grep -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | grep -q .; then
+if [ "$FAIL" -eq 0 ] && [ "$RUNS" -ne "$(echo $SEEDS | wc -w)" ]; then
+  echo "::error::Only $RUNS of $(echo $SEEDS | wc -w) monkey runs reached $EVENTS events (exit $MONKEY)"
+  tail -40 smoke-monkey.txt
+  FAIL=1
+fi
+# Only Artium's own crashes count: a FATAL EXCEPTION is followed by the line naming its process.
+if grep -A 2 "FATAL EXCEPTION" smoke-logcat.txt | grep -q "Process: $PKG" || grep -q "ANR in $PKG" smoke-logcat.txt; then
   echo "::error::Logcat shows a crash or ANR in Artium"
   grep -A 40 -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | head -120 | sed -E 's#^.*AndroidRuntime: ##' | retrace_section
   FAIL=1
