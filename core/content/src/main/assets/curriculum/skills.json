@@ -1257,91 +1257,91 @@
     "id": "SKILL-S02-01",
     "name": "동물 실루엣",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 동물 실루엣 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "토끼의 음영 없는 실루엣"
   },
   {
     "id": "SKILL-S02-02",
     "name": "포유류 골격 개요",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 포유류 골격 개요 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "흉곽과 골반을 잇는 척추"
   },
   {
     "id": "SKILL-S02-03",
     "name": "고양이",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 고양이 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "웅크린 고양이의 등과 꼬리"
   },
   {
     "id": "SKILL-S02-04",
     "name": "개",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 개 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "개의 주둥이와 귓바퀴"
   },
   {
     "id": "SKILL-S02-05",
     "name": "말",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 말 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "말의 긴 다리와 발굽"
   },
   {
     "id": "SKILL-S02-06",
     "name": "사슴",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 사슴 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "사슴의 귀와 가지뿔"
   },
   {
     "id": "SKILL-S02-07",
     "name": "큰 고양잇과",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 큰 고양잇과 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "큰 고양잇과의 어깨와 보폭"
   },
   {
     "id": "SKILL-S02-08",
     "name": "새의 몸통",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 새의 몸통 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "횃대 위 새의 균형"
   },
   {
     "id": "SKILL-S02-09",
     "name": "날개와 깃털",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 날개와 깃털 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "날개의 팔과 깃 부채"
   },
   {
     "id": "SKILL-S02-10",
     "name": "물고기",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 물고기 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "물고기의 유선형과 꼬리자루"
   },
   {
     "id": "SKILL-S02-11",
     "name": "파충류",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 파충류 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "도마뱀의 벌어진 다리"
   },
   {
     "id": "SKILL-S02-12",
     "name": "곤충",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 곤충 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "곤충의 세 부분과 여섯 다리"
   },
   {
     "id": "SKILL-S02-13",
     "name": "동물 움직임",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 동물 움직임 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "도약의 압축과 신전"
   },
   {
     "id": "SKILL-S02-14",
     "name": "상상 생물 구조",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 상상 생물 구조 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "상상 생물의 날개 지지대"
   },
   {
     "id": "SKILL-S02-15",
     "name": "동물 창작 종합",
     "category": "동물과 생물",
-    "description": "[동물과 생물] 동물 창작 종합 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "굴을 파는 동물의 형태 설계"
   },
   {
     "id": "SKILL-S03",
