@@ -429,13 +429,13 @@ class CurriculumAndEvaluatorTest {
         }
     }
 
-    @Test
-    fun h03AuthoredFaceExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() {
+    /** Every objective exercise of an authored LINE_SEGMENTS track scores >= 85 when traced and stays on the canvas. */
+    private fun assertLineTrackTracesScoreHigh(trackId: String) {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val bundle = CurriculumLoader(ctx).load()
-        val h03 = bundle.exercises.filter { it.lessonId.startsWith("H03-") }
-        assertThat(h03).hasSize(30)
-        val objective = h03.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
+        val track = bundle.exercises.filter { it.lessonId.startsWith("$trackId-") }
+        assertThat(track).hasSize(30)
+        val objective = track.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
         assertThat(objective.size).isAtLeast(29)
         for (ex in objective) {
             val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
@@ -445,13 +445,19 @@ class CurriculumAndEvaluatorTest {
             val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
             assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
         }
-        // Drawing one's own character in three views and three moods is self-checked (PRODUCT_SPEC §91).
-        h03.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+        // Free creation (own character, own costume design) is self-checked (PRODUCT_SPEC §91).
+        track.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
             val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList())
             assertThat(res.score).isNull()
             assertThat(res.detailsKo.size).isAtLeast(4)
         }
     }
+
+    @Test
+    fun h03AuthoredFaceExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H03")
+
+    @Test
+    fun h05AuthoredHairAndClothExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H05")
 
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
