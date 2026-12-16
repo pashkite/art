@@ -472,6 +472,10 @@ class CurriculumAndEvaluatorTest {
     @Test
     fun a04AuthoredConceptArtExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A04", minObjective = 28)
 
+    // A05: the animation plan (11-I) and the portfolio piece (15-I) are self-checked; 14 is a colour exercise.
+    @Test
+    fun a05AuthoredAnimationExercises_motionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A05", minObjective = 28)
+
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
