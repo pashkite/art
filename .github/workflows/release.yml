@@ -1,0 +1,143 @@
+name: Release build & device smoke test
+
+# Builds the distributable release (R8-minified) and runs it on emulators — an API 36 tablet and an
+# API 36 phone: launch, then fixed-seed monkey runs across the app, failing on any crash or ANR
+# (docs/RELEASE.md, ADR-0014). Runs on demand, on version tags, on main and on pull requests into main
+# (what reaches main must stay releasable), not on every branch push, so the private repository's
+# Actions budget (ADR-0005) lasts.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Release APK/AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Secrets are not passed to pull requests from forks; there the build is unsigned, as without a key.
+      HAS_RELEASE_KEY: ${{ secrets.ARTIUM_RELEASE_KEYSTORE_BASE64 != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode release key (only when the owner has added it as a secret)
+        if: env.HAS_RELEASE_KEY == 'true'
+        run: |
+          echo "${{ secrets.ARTIUM_RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ARTIUM_RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build release APK and AAB (R8, personal-material guard, lint vital)
+        env:
+          ARTIUM_RELEASE_STORE_PASSWORD: ${{ secrets.ARTIUM_RELEASE_STORE_PASSWORD }}
+          ARTIUM_RELEASE_KEY_ALIAS: ${{ secrets.ARTIUM_RELEASE_KEY_ALIAS }}
+          ARTIUM_RELEASE_KEY_PASSWORD: ${{ secrets.ARTIUM_RELEASE_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease :app:bundleRelease
+
+      - name: Prepare an installable APK for the smoke test
+        run: |
+          set -euo pipefail
+          APK_DIR=app/build/outputs/apk/release
+          ls -l "$APK_DIR"
+          if [ -f "$APK_DIR/app-release.apk" ]; then
+            cp "$APK_DIR/app-release.apk" smoke.apk
+          else
+            # No release key yet: sign a copy with the public debug key only so the emulator can install
+            # it. This copy is never published.
+            APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+            "$APKSIGNER" sign --ks app/debug.keystore --ks-pass pass:android --key-pass pass:android \
+              --ks-key-alias androiddebugkey --out smoke.apk "$APK_DIR/app-release-unsigned.apk"
+          fi
+          cp app/build/outputs/mapping/release/mapping.txt mapping.txt
+
+      - name: Upload release outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: artium-release-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Hand the installable APK to the smoke tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-input-${{ github.run_number }}
+          path: |
+            smoke.apk
+            mapping.txt
+          if-no-files-found: error
+          retention-days: 3
+
+  smoke:
+    name: Smoke test (${{ matrix.profile }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [pixel_tablet, pixel_7]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: smoke-input-${{ github.run_number }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch and monkey-test the release build
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/smoke-test.sh smoke.apk mapping.txt
+
+      - name: Upload smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-${{ matrix.profile }}-${{ github.run_number }}
+          path: |
+            smoke-logcat.txt
+            smoke-monkey.txt
+          if-no-files-found: ignore
+          retention-days: 14

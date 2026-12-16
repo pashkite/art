@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Release smoke test (docs/RELEASE.md): install, launch, monkey across the app, fail on crash or ANR.
+set -uo pipefail
+APK="$1"
+MAPPING="${2:-}"
+PKG=com.pashkite.artium
+
+# Release builds are obfuscated by R8: print crash traces with the original names.
+retrace_section() {
+  local tool
+  tool="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/retrace 2>/dev/null | sort -V | tail -1)"
+  if [ -n "$MAPPING" ] && [ -f "$MAPPING" ] && [ -n "$tool" ]; then
+    "$tool" "$MAPPING" || cat
+  else
+    cat
+  fi
+}
+
+adb wait-for-device
+adb install -r "$APK" || exit 1
+adb logcat -c
+
+# Cold launch: the main activity must come up and stay up.
+adb shell am start -W -n "$PKG/.MainActivity" || exit 1
+sleep 8
+if ! adb shell pidof "$PKG" >/dev/null; then
+  echo "::error::Artium exited right after launch"
+  adb logcat -d > smoke-logcat.txt
+  exit 1
+fi
+
+# Fixed-seed random touches, swipes and navigation across the app (no system keys that leave it).
+# Several seeds reach different screens; the run stops at the first crash or ANR.
+SEEDS="${SMOKE_SEEDS:-4242 1717 9090}"
+EVENTS="${SMOKE_EVENTS:-4000}"
+: > smoke-monkey.txt
+MONKEY=0
+for seed in $SEEDS; do
+  echo "== monkey seed $seed, $EVENTS events" | tee -a smoke-monkey.txt
+  adb shell monkey -p "$PKG" -s "$seed" --throttle 60 \
+    --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 \
+    -v -v "$EVENTS" >> smoke-monkey.txt 2>&1
+  MONKEY=$?
+  if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then break; fi
+done
+adb logcat -d > smoke-logcat.txt
+grep -E "== monkey seed|Events injected|Monkey finished|Dropped" smoke-monkey.txt || true
+
+FAIL=0
+if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then
+  echo "::error::Monkey run reported a crash or ANR (exit $MONKEY)"
+  grep -A 30 -E "// (CRASH|NOT RESPONDING)" smoke-monkey.txt | head -80 | sed 's#^// ##' | retrace_section
+  FAIL=1
+fi
+if grep -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | grep -q .; then
+  echo "::error::Logcat shows a crash or ANR in Artium"
+  grep -A 40 -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | head -120 | sed -E 's#^.*AndroidRuntime: ##' | retrace_section
+  FAIL=1
+fi
+[ "$FAIL" -eq 0 ] && echo "Smoke test passed: launch + monkey seeds ($SEEDS) x $EVENTS events without crash or ANR."
+exit "$FAIL"

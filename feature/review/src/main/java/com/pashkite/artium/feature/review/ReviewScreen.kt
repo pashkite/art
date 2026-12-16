@@ -219,7 +219,7 @@ fun ReviewScreen(
                     item {
                         Text("자가 점검 (오프라인)", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "선택형 AI 첨삭 상태: ${if (settings.aiCritiqueEnabled) "활성 (일일 한도 ${settings.aiDailyLimit}회)" else "기본 꺼짐 (100% 오프라인 동작)"}",
+                            "기기 안에서만 점검해요. 그림과 기록은 밖으로 보내지 않아요.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -235,12 +235,7 @@ fun ReviewScreen(
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = viewModel::runLocalCritique) { Text("로컬 루브릭 분석") }
-                            OutlinedButton(
-                                onClick = { viewModel.requestOptionalAiCritique(explicitConsent = true) },
-                                enabled = settings.aiCritiqueEnabled,
-                            ) {
-                                Text("선택형 AI 첨삭")
-                            }
+                            // AI critique is not offered: its remote call was never connected (KNOWN_ISSUES G18).
                             OutlinedButton(onClick = viewModel::buildExternalSharePrompt) { Text("외부 공유 프롬프트") }
                         }
                     }

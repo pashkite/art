@@ -10,15 +10,15 @@ plugins {
 
 android {
     namespace = "com.pashkite.artium"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.pashkite.artium"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.0-rc2"
+        targetSdk = 36
+        versionCode = 3
+        versionName = "1.0.0-rc3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -35,12 +35,29 @@ android {
         }
     }
 
+    // Store release key (docs/RELEASE.md): never in the repository. CI passes it through secrets as
+    // environment variables; without them the release build is produced unsigned (for checks only).
+    val releaseStoreFile = System.getenv("ARTIUM_RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }?.let { file(it) }
+    if (releaseStoreFile != null && releaseStoreFile.exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = System.getenv("ARTIUM_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("ARTIUM_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("ARTIUM_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -118,3 +135,22 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
 }
+
+// ADR-0005: reference images marked personalUseOnly may only live in the private repository's own
+// test builds. A release (distributable) build must not contain any of them.
+val checkNoPersonalUseMaterials by tasks.registering {
+    val manifest = rootProject.file("core/content/src/main/assets/references/images.json")
+    inputs.file(manifest)
+    doLast {
+        @Suppress("UNCHECKED_CAST")
+        val images = groovy.json.JsonSlurper().parse(manifest) as List<Map<String, Any?>>
+        val personal = images.filter { it["personalUseOnly"] == true }.map { it["id"] }
+        if (personal.isNotEmpty()) {
+            throw GradleException(
+                "배포용 빌드에 개인 학습용(personalUseOnly) 자료 ${personal.size}개가 들어 있습니다: $personal. " +
+                    "ADR-0005에 따라 빼고 다시 빌드하세요.",
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkNoPersonalUseMaterials) }

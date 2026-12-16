@@ -117,6 +117,7 @@ object DataProvidesModule {
     @Provides
     @Singleton
     fun provideBackupRepository(
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
         database: ArtiumDatabase,
         storagePaths: ArtiumStoragePaths,
         clockProvider: ClockProvider,
@@ -126,6 +127,9 @@ object DataProvidesModule {
         storagePaths = storagePaths,
         clockProvider = clockProvider,
         diskSpaceProvider = diskSpaceProvider,
+        // Recorded in each backup's manifest: the installed app's real version.
+        appVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull() ?: "unknown",
     )
 }
 
