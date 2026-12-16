@@ -31,7 +31,7 @@ AGENTS.md에 따라 계정 생성·결제·키 입력·공개는 소유자 승�
    - `ARTIUM_RELEASE_STORE_PASSWORD`, `ARTIUM_RELEASE_KEY_ALIAS`(`artium`), `ARTIUM_RELEASE_KEY_PASSWORD`
    - 등록하면 `release.yml`이 서명된 `app-release.apk`와 `app-release.aab`를 만든다.
 3. **Google Play Console 개발자 계정**(등록비 25달러, 본인 확인). 새 개인 계정은 출시 전에 비공개 테스트(테스터 12명 이상, 14일)가 필요할 수 있다.
-4. **개인정보 처리방침 공개 주소**: `docs/PRIVACY_POLICY.md`를 공개 위치에 올리고 그 주소를 Play Console에 입력.
+4. **개인정보 처리방침 공개 주소**: `docs/PRIVACY_POLICY.md`와 같은 내용의 웹 페이지를 만들어 두었다(claude.ai 아티팩트 https://claude.ai/artifact/9g7WP58RGqVwojmFRTEt8C, 현재 소유자만 볼 수 있음). 소유자가 그 페이지의 공유 메뉴에서 "링크가 있는 모든 사람" 공개로 바꾼 뒤, 그 주소를 Play Console에 입력한다. 다른 공개 위치에 올려도 된다.
 5. **실기기 확인**: `docs/KNOWN_ISSUES.md` 1·5절과 G02~G17. 통과 전에는 이름에 `rc`를 유지한다(AGENTS.md).
 6. **성인 누드 참고 자료 기본값 결정**: ADR-0003에 따라 기본 켜짐이다. 일반 공개 시에는 콘텐츠 등급(예술적 맥락의 비성적 노출)이 올라갈 수 있다. 기본값을 끔으로 바꿀지 소유자가 정한다.
 7. **정식 버전 표시**: 5가 끝나면 `versionName`을 `1.0.0`으로 바꾸고 `v1.0.0` 태그를 붙인다(`release.yml`이 태그에서도 실행됨).
