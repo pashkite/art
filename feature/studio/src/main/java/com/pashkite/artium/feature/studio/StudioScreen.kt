@@ -372,6 +372,7 @@ private fun DrawingWorkspaceContent(
                 sPenOnly = ui.sPenOnly,
                 twoFingerUndoEnabled = ui.twoFingerUndoEnabled,
                 threeFingerRedoEnabled = ui.threeFingerRedoEnabled,
+                postCorrection = ui.strokePostCorrection,
                 debugTelemetryEnabled = BuildConfig.DEBUG && ui.showStylusDebugHud,
                 onStylusTelemetry = viewModel::updateStylusTelemetry,
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },

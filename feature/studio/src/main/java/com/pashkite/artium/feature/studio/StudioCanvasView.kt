@@ -36,6 +36,7 @@ import com.pashkite.artium.core.drawing.assist.ShapeAutoCorrector
 import com.pashkite.artium.core.drawing.assist.SymmetryMode
 import com.pashkite.artium.core.drawing.brush.ColorMixer
 import com.pashkite.artium.core.drawing.brush.LiveStrokePreview
+import com.pashkite.artium.core.drawing.layer.LiveStrokeComposite
 import com.pashkite.artium.core.drawing.engine.DrawingEngineController
 import com.pashkite.artium.core.drawing.input.HoverCursorState
 import com.pashkite.artium.core.drawing.input.InputFilterPolicy
@@ -51,6 +52,7 @@ import com.pashkite.artium.core.model.InputMode
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.RawStylusPoint
 import com.pashkite.artium.core.model.StrokeRecord
+import com.pashkite.artium.core.model.StrokeStyle
 import com.pashkite.artium.core.model.StylusToolType
 import com.pashkite.artium.core.model.Vec2
 import kotlin.math.abs
@@ -170,6 +172,11 @@ fun StudioCanvasView(
     twoFingerUndoEnabled: Boolean = true,
     threeFingerRedoEnabled: Boolean = true,
     debugTelemetryEnabled: Boolean = false,
+    /**
+     * "나중에 보정" (ibisPaint's "After" correction): the line is shown as drawn and stabilized only when
+     * the pen is lifted. Off (default): stabilized while drawing, and what is shown is what is kept.
+     */
+    postCorrection: Boolean = false,
     onStylusTelemetry: (com.pashkite.artium.core.drawing.input.StylusDebugTelemetry) -> Unit = {},
     onColorPicked: (Long) -> Unit = {},
     onStrokeCommitted: (StrokeRecord) -> Unit = {},
@@ -198,6 +205,9 @@ fun StudioCanvasView(
     var gestureMoved by remember { mutableStateOf(false) }
 
     val preview = remember(state.widthPx, state.heightPx) { LiveStrokePreview(state.widthPx, state.heightPx) }
+    // The canvas with the stroke in progress inside its layer (under the layers above it, through its
+    // opacity, blend mode, alpha lock, mask and clipping), as it will be once committed.
+    val live = remember(state.widthPx, state.heightPx) { LiveStrokeComposite(state.widthPx, state.heightPx) }
     var previewVersion by remember { mutableLongStateOf(0L) }
 
     val compositeBitmap = remember(state.revision) {
@@ -241,27 +251,48 @@ fun StudioCanvasView(
         )
     }
 
-    fun previewStyleOrNull() = if (activeTool == StudioTool.BRUSH) {
-        state.selectedBrush.toStrokeStyle(
+    /**
+     * The style the stroke will be committed with, if it can be shown while drawing. [inLayer]: stamped
+     * onto the active layer's working copy (erasers can then be shown too, on raster layers).
+     */
+    fun previewStyleOrNull(inLayer: Boolean): StrokeStyle? {
+        val erasing = activeTool == StudioTool.ERASER
+        if (activeTool != StudioTool.BRUSH && !erasing) return null
+        // A vector eraser removes whole or partial vector strokes (EraseStroke), not pixels.
+        if (erasing && state.layers.firstOrNull { it.id == state.activeLayerId }?.type == LayerType.VECTOR) return null
+        return state.selectedBrush.toStrokeStyle(
             colorArgb = state.selectedColorArgb,
             sizePx = state.brushSizePx,
             opacity = state.brushOpacity,
             stabilization = state.stabilization,
-        ).takeIf {
+        ).let { it.copy(isEraser = erasing || it.brushType.name.startsWith("ERASER")) }.takeIf {
             // Strokes that will be re-shaped on commit (auto shapes, rulers, perspective) show their
             // snapped path instead of the raw brush preview.
-            LiveStrokePreview.supports(it) && !state.shapeAutoCorrectionEnabled &&
+            LiveStrokePreview.supports(it, inLayer) && !state.shapeAutoCorrectionEnabled &&
                 state.guides.ruler == null && !state.guides.perspective.enabled
         }
-    } else {
-        null
     }
 
     fun cancelActiveStroke() {
         activePointerId = -1
         activeRawPoints.clear()
         preview.clear()
+        live.end()
         previewVersion = preview.version
+    }
+
+    /** Puts the stamps the preview just drew into the live canvas and asks for a redraw. */
+    fun showPreviewChanges() {
+        if (live.isActive) live.update(preview.dirtyRects)
+        previewVersion = preview.version
+    }
+
+    /** The points to commit: those already drawn, ended at the pen (null when nothing was previewed). */
+    fun finishPreview(): LiveStrokePoints? {
+        if (!preview.isActive) return null
+        preview.finish(finishLine = true)
+        showPreviewChanges()
+        return LiveStrokePoints(preview.strokeId, preview.committedRawPoints, preview.committedRenderedPoints)
     }
 
     fun startNavigation(event: MotionEvent) {
@@ -379,11 +410,29 @@ fun StudioCanvasView(
                             }
                             StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER -> Unit
                             else -> {
-                                val style = previewStyleOrNull()
+                                // Prefer drawing the stroke inside its layer; fall back to an overlay.
+                                val inLayer = previewStyleOrNull(inLayer = true) != null && editing.transform == null &&
+                                    controller.beginLiveStroke(live, compositeBitmap)
+                                val style = previewStyleOrNull(inLayer)
+                                if (style == null) live.end()
                                 if (style != null) {
-                                    preview.begin(style, state.stabilization, editing.selection)
+                                    val guides = state.guides
+                                    preview.begin(
+                                        style = style,
+                                        // With "나중에 보정" the line is shown as drawn and corrected on pen-up.
+                                        stabilization = if (postCorrection) 0 else state.stabilization,
+                                        clipPolygon = editing.selection,
+                                        copies = if (guides.symmetryMode != SymmetryMode.NONE) {
+                                            { s: StrokeRecord -> DrawingGuides.generateSymmetryStrokes(s, guides) }
+                                        } else {
+                                            null
+                                        },
+                                        // Stamped onto the active layer's working copy, as the commit will.
+                                        target = live.strokeTarget,
+                                        alphaLock = live.strokeAlphaLock,
+                                    )
                                     preview.add(pts)
-                                    previewVersion = preview.version
+                                    showPreviewChanges()
                                 }
                             }
                         }
@@ -417,7 +466,7 @@ fun StudioCanvasView(
                                 pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
                                 if (preview.isActive) {
                                     preview.add(pts)
-                                    previewVersion = preview.version
+                                    showPreviewChanges()
                                 }
                             }
                         }
@@ -427,7 +476,7 @@ fun StudioCanvasView(
                         val liftedId = event.getPointerId(event.actionIndex)
                         if (liftedId == activePointerId && activeRawPoints.isNotEmpty() && activeTool !in GEOMETRY_TOOLS) {
                             // The pen left the screen before the resting hand did: finish the stroke now.
-                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection, preview.strokeIdIfActive())
+                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection, finishPreview(), postCorrection)
                             onCanvasEdited()
                             cancelActiveStroke()
                         }
@@ -466,7 +515,8 @@ fun StudioCanvasView(
                                 rawPoints = activeRawPoints.toList(),
                                 onStrokeCommitted = onStrokeCommitted,
                                 selection = editing.selection,
-                                strokeId = preview.strokeIdIfActive(),
+                                livePoints = finishPreview(),
+                                postCorrection = postCorrection,
                             )
                             edited = true
                         }
@@ -506,7 +556,10 @@ fun StudioCanvasView(
                 scale(if (vp.mirrored) -vp.scale else vp.scale, vp.scale, pivot = Offset.Zero)
             }) {
                 val session = editing.transform
-                val base = session?.baseComposite ?: compositeBitmap
+                // While a stroke is drawn, the canvas with that stroke inside its layer (read the version
+                // so each new stamp redraws the frame).
+                val liveOn = previewVersion >= 0L && live.isActive
+                val base = session?.baseComposite ?: if (liveOn) live.bitmap else compositeBitmap
                 drawImage(
                     image = base.asImageBitmap(),
                     srcOffset = IntOffset.Zero,
@@ -532,8 +585,9 @@ fun StudioCanvasView(
                     }
                 }
                 // Stroke in progress, drawn with the real brush (read version so the frame refreshes).
-                if (previewVersion >= 0L && preview.isActive) {
-                    // Shown through the active layer's opacity and blend mode, as the committed stroke will be.
+                if (!liveOn && previewVersion >= 0L && preview.isActive) {
+                    // Fallback when the stroke cannot be shown inside its layer: over the canvas, through the
+                    // active layer's opacity and blend mode.
                     val layerProps = state.layers.firstOrNull { it.id == state.activeLayerId }?.props
                     drawImage(
                         image = preview.bitmap.asImageBitmap(),
@@ -769,8 +823,10 @@ private fun commitActiveStroke(
     rawPoints: List<RawStylusPoint>,
     onStrokeCommitted: (StrokeRecord) -> Unit,
     selection: List<Vec2> = emptyList(),
-    /** The live preview's id, so the committed stroke gets exactly the grain shown while drawing. */
-    strokeId: String? = null,
+    /** What the live preview drew; committed as is, so lifting the pen changes nothing. */
+    livePoints: LiveStrokePoints? = null,
+    /** "나중에 보정": stabilize the line now, after it was shown as drawn. */
+    postCorrection: Boolean = false,
 ) {
     val state = controller.state.value
     val activeLayer = state.layers.firstOrNull { it.id == state.activeLayerId } ?: return
@@ -809,7 +865,14 @@ private fun commitActiveStroke(
         return
     }
 
-    var rendered = StrokeStabilizer.stabilize(rawPoints, state.stabilization)
+    // Real-time correction (default): the stabilized points shown while drawing are the stroke.
+    // "나중에 보정": the line was shown as drawn; it is stabilized now, on pen-up.
+    val strokeRaw = livePoints?.rawPoints ?: rawPoints
+    var rendered = if (livePoints != null && !postCorrection) {
+        livePoints.renderedPoints
+    } else {
+        StrokeStabilizer.stabilize(strokeRaw, state.stabilization)
+    }
     var autoCorrected = false
     if (state.shapeAutoCorrectionEnabled && activeTool == StudioTool.BRUSH) {
         val correction = ShapeAutoCorrector.detectAndCorrect(rawPoints)
@@ -831,9 +894,9 @@ private fun commitActiveStroke(
     ).copy(isEraser = activeTool == StudioTool.ERASER || state.selectedBrush.brushType.name.startsWith("ERASER"))
 
     val baseStroke = StrokeRecord(
-        strokeId = strokeId ?: ArtiumId.newUuid(),
+        strokeId = livePoints?.strokeId ?: ArtiumId.newUuid(),
         layerId = state.activeLayerId,
-        rawPoints = rawPoints, // raw stylus telemetry preserved untouched
+        rawPoints = strokeRaw, // raw stylus telemetry (plus the finish-line end point, if one was drawn)
         renderedPoints = rendered,
         style = style,
         isAutoCorrected = autoCorrected,
@@ -857,7 +920,12 @@ private fun commitActiveStroke(
     onStrokeCommitted(baseStroke)
 }
 
-private fun LiveStrokePreview.strokeIdIfActive(): String? = strokeId.takeIf { isActive && it.isNotEmpty() }
+/** A stroke as the live preview drew it: its id (same grain), stylus points and stabilized path. */
+private class LiveStrokePoints(
+    val strokeId: String,
+    val rawPoints: List<RawStylusPoint>,
+    val renderedPoints: List<Vec2>,
+)
 
 
 private fun previewBlendMode(mode: com.pashkite.artium.core.model.BlendModeType?): androidx.compose.ui.graphics.BlendMode = when (mode) {

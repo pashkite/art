@@ -804,6 +804,20 @@ class DrawingEngineController(
         )
     }
 
+    /**
+     * Starts showing a stroke in progress inside the active layer ([LiveStrokeComposite]), starting
+     * from [current], the composite the view shows now. False if it cannot (e.g. a text layer).
+     */
+    fun beginLiveStroke(live: com.pashkite.artium.core.drawing.layer.LiveStrokeComposite, current: Bitmap): Boolean {
+        val s = _state.value
+        return live.begin(
+            layers = s.layers,
+            activeLayerId = s.activeLayerId,
+            current = current,
+            vectorCache = vectorCache,
+        )
+    }
+
     fun exportThumbnail(targetFile: File, maxDimPx: Int = 360) {
         targetFile.parentFile?.mkdirs()
         val full = renderComposite(excludePrivateAndRef = true, transparentBackground = false)
