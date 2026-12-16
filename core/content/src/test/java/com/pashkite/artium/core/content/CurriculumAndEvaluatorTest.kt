@@ -430,15 +430,17 @@ class CurriculumAndEvaluatorTest {
     }
 
     /** Every objective exercise of an authored LINE_SEGMENTS track scores >= 85 when traced and stays on the canvas. */
-    private fun assertLineTrackTracesScoreHigh(trackId: String) {
+    private fun assertLineTrackTracesScoreHigh(trackId: String, minObjective: Int = 29) {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val bundle = CurriculumLoader(ctx).load()
         val track = bundle.exercises.filter { it.lessonId.startsWith("$trackId-") }
         assertThat(track).hasSize(30)
         val objective = track.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
-        assertThat(objective.size).isAtLeast(29)
+        assertThat(objective.size).isAtLeast(minObjective)
         for (ex in objective) {
             val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            // Colour exercises are checked by the generator (the example answer must score >= 95).
+            if (spec["targetType"]!!.jsonPrimitive.content == "COLOR_REGIONS") continue
             assertWithMessage(ex.id).that(spec["targetType"]!!.jsonPrimitive.content).isEqualTo("LINE_SEGMENTS")
             spec["segments"]!!.jsonArray.flatMap { s -> listOf("x1", "y1", "x2", "y2").map { num(s.jsonObject, it) } }
                 .forEach { assertWithMessage(ex.id).that(it).isIn(com.google.common.collect.Range.closed(-5f, 1085f)) }
@@ -458,6 +460,29 @@ class CurriculumAndEvaluatorTest {
 
     @Test
     fun h05AuthoredHairAndClothExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H05")
+
+    // A02: the story, open skyline design, single-scene and full-episode lessons are self-checked in their independent exercise.
+    @Test
+    fun a02AuthoredWebtoonExercises_layoutLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A02", minObjective = 26)
+
+    @Test
+    fun a03AuthoredPortraitExercises_shadingAndMeasuringLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A03")
+
+    // A04: the design brief and the final concept sheet are self-checked in their independent exercise.
+    @Test
+    fun a04AuthoredConceptArtExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A04", minObjective = 28)
+
+    // A05: the animation plan (11-I) and the portfolio piece (15-I) are self-checked; 14 is a colour exercise.
+    @Test
+    fun a05AuthoredAnimationExercises_motionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A05", minObjective = 28)
+
+    // H02: only the full-figure anatomy study from life (15-I) is self-checked.
+    @Test
+    fun h02AuthoredAnatomyExercises_landmarkAndMuscleLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H02")
+
+    // H04: only the hand and foot master copy from life (15-I) is self-checked.
+    @Test
+    fun h04AuthoredHandAndFootExercises_jointLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H04")
 
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
