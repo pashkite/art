@@ -430,6 +430,30 @@ class CurriculumAndEvaluatorTest {
     }
 
     @Test
+    fun h03AuthoredFaceExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = CurriculumLoader(ctx).load()
+        val h03 = bundle.exercises.filter { it.lessonId.startsWith("H03-") }
+        assertThat(h03).hasSize(30)
+        val objective = h03.filter { it.evaluationPolicy == EvaluationPolicy.OBJECTIVE }
+        assertThat(objective.size).isAtLeast(29)
+        for (ex in objective) {
+            val spec = ArtiumJson.parseToJsonElement(ex.guideSpecJson).jsonObject
+            assertWithMessage(ex.id).that(spec["targetType"]!!.jsonPrimitive.content).isEqualTo("LINE_SEGMENTS")
+            spec["segments"]!!.jsonArray.flatMap { s -> listOf("x1", "y1", "x2", "y2").map { num(s.jsonObject, it) } }
+                .forEach { assertWithMessage(ex.id).that(it).isIn(com.google.common.collect.Range.closed(-5f, 1085f)) }
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.OBJECTIVE, ex.guideSpecJson, traceSpec(spec))
+            assertWithMessage("${ex.id}: ${res.rubricSummaryKo}").that(res.score).isAtLeast(85)
+        }
+        // Drawing one's own character in three views and three moods is self-checked (PRODUCT_SPEC §91).
+        h03.filter { it.evaluationPolicy == EvaluationPolicy.RUBRIC_ONLY }.forEach { ex ->
+            val res = ObjectiveEvaluator.evaluate(EvaluationPolicy.RUBRIC_ONLY, ex.guideSpecJson, emptyList())
+            assertThat(res.score).isNull()
+            assertThat(res.detailsKo.size).isAtLeast(4)
+        }
+    }
+
+    @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
             [{"x":140,"y":620},{"x":420,"y":60},{"x":660,"y":1020},{"x":940,"y":460}],
