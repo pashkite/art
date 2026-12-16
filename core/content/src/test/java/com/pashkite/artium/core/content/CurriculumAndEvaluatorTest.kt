@@ -480,6 +480,10 @@ class CurriculumAndEvaluatorTest {
     @Test
     fun h02AuthoredAnatomyExercises_landmarkAndMuscleLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H02")
 
+    // H04: only the hand and foot master copy from life (15-I) is self-checked.
+    @Test
+    fun h04AuthoredHandAndFootExercises_jointLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H04")
+
     @Test
     fun curvePath_cubicAndMultiCurve_offPathAndPartialTracesScoreLower() {
         val spec = """{"targetType":"CURVE_PATH","curves":[
