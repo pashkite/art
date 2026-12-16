@@ -1353,91 +1353,91 @@
     "id": "SKILL-S03-01",
     "name": "간단한 실내",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 간단한 실내 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "방 모서리와 눈높이"
   },
   {
     "id": "SKILL-S03-02",
     "name": "가구 배치",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 가구 배치 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "가구의 바닥 면적과 통로"
   },
   {
     "id": "SKILL-S03-03",
     "name": "창문과 문",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 창문과 문 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "옆벽의 창턱과 문틀"
   },
   {
     "id": "SKILL-S03-04",
     "name": "거리 원근",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 거리 원근 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "거리의 등간격 표시"
   },
   {
     "id": "SKILL-S03-05",
     "name": "건물 외관",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 건물 외관 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "건물 정면과 옆면의 분리"
   },
   {
     "id": "SKILL-S03-06",
     "name": "산과 언덕",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 산과 언덕 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "산등성이의 겹침"
   },
   {
     "id": "SKILL-S03-07",
     "name": "나무와 숲",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 나무와 숲 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "숲의 덩어리와 가지 틈"
   },
   {
     "id": "SKILL-S03-08",
     "name": "바위와 절벽",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 바위와 절벽 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "절벽의 층리와 절리"
   },
   {
     "id": "SKILL-S03-09",
     "name": "구름과 하늘",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 구름과 하늘 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "적운의 밑면과 상승부"
   },
   {
     "id": "SKILL-S03-10",
     "name": "물과 반사",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 물과 반사 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "고요한 물의 반영과 잔물결"
   },
   {
     "id": "SKILL-S03-11",
     "name": "비와 눈",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 비와 눈 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "비의 궤적과 눈의 쌓임"
   },
   {
     "id": "SKILL-S03-12",
     "name": "야간 조명",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 야간 조명 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "가로등의 광원과 빛 웅덩이"
   },
   {
     "id": "SKILL-S03-13",
     "name": "실내 조명",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 실내 조명 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "창을 통과한 평행광의 단면"
   },
   {
     "id": "SKILL-S03-14",
     "name": "환경 분위기",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 환경 분위기 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "안개 속 경계의 소실"
   },
   {
     "id": "SKILL-S03-15",
     "name": "완성 배경 일러스트",
     "category": "환경과 배경",
-    "description": "[환경과 배경] 완성 배경 일러스트 단원의 핵심 원리를 이해하고 실제 드로잉에 적용하는 역량입니다."
+    "description": "길 끝 초점과 배경의 완성"
   },
   {
     "id": "SKILL-A01",

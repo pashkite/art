@@ -485,6 +485,9 @@ class CurriculumAndEvaluatorTest {
     fun h04AuthoredHandAndFootExercises_jointLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H04")
 
     @Test
+    fun s03GuidedLinesScoreHighAndFreeStudiesUseRubrics() = assertLineTrackTracesScoreHigh("S03", minObjective = 15)
+
+    @Test
     fun s02GuidedLinesScoreHighAndFreeStudiesUseRubrics() = assertLineTrackTracesScoreHigh("S02", minObjective = 15)
 
     @Test
