@@ -566,7 +566,6 @@ _frame11 = rect(80, 80, 1000, 1000)
 _sky11 = R1([(80, 560), (200, 560), (200, 380), (320, 380), (320, 470), (430, 470), (430, 300), (560, 300), (560, 520), (690, 520), (690, 420), (820, 420), (820, 560), (1000, 560)])
 _ground11 = R1([(80, 820), (1000, 760)])
 _win11 = [rect(250, 420, 280, 460), rect(470, 340, 500, 380), rect(740, 460, 770, 500)]
-_sky11i = R1([(80, 640), (150, 640), (150, 520), (260, 520), (260, 360), (380, 360), (380, 600), (520, 600), (520, 460), (640, 460), (640, 340), (760, 340), (760, 560), (900, 560), (900, 640), (1000, 640)])
 LESSONS["A02-11"] = {
     "summary": "흑백 만화는 회색을 줄이고 검정(먹)과 흰색의 큰 덩어리로 대비를 만듭니다. 실루엣 경계를 먼저 정하고, 검게 칠할 곳(먹칠)을 크게 묶으면 칸이 한눈에 읽힙니다.",
     "skill": "흑백 대비를 위해 검정과 흰색 덩어리의 경계를 설계하는 능력",
@@ -600,9 +599,16 @@ LESSONS["A02-11"] = {
         "spec": spec([_sky11, _ground11], [_frame11], tol=22.0),
     },
     "I": {
-        "policy": "OBJECTIVE",
-        "instructions": "가이드 없이, 더 높은 건물들이 있는 밤 장면의 지붕선 실루엣을 그리세요. 회색은 칸 틀입니다. " + LINE_NOTE,
-        "spec": spec([_sky11i], [_frame11], tol=24.0),
+        # An open-ended skyline has no single right answer, so it is self-checked rather than scored
+        # against hidden coordinates (PRODUCT_SPEC: no automatic score for a free drawing).
+        "policy": "RUBRIC_ONLY",
+        "instructions": "가이드 없이, 더 높은 건물들이 있는 밤 장면 한 칸을 흑백 덩어리로 설계하세요. 체크리스트로 스스로 점검합니다.",
+        "spec": rubric([
+            "검정 건물 덩어리가 칸의 큰 부분을 차지하고 지붕선 실루엣이 한눈에 읽히는가",
+            "건물 높이가 서로 달라 지붕선에 리듬이 있는가",
+            "땅(또는 아래 경계)이 분명히 나뉘는가",
+            "흰 창문이나 빛을 몇 군데만 남겨 시선이 모이는 곳이 있는가",
+        ]),
     },
     "demo": ["지붕선 실루엣", "땅의 경계"],
 }
@@ -647,15 +653,32 @@ LESSONS["A02-12"] = {
 }
 
 # ============================================================================================= A02-13 배경 간소화
+_FR13 = ((80, 80), (1000, 80), (1000, 1000), (80, 1000))   # panel corners: TL, TR, BR, BL
+
+
+def one_point_room(vp, k=0.72):
+    """One-point room: each back-wall corner lies on the line from a panel corner to the single vanishing
+    point, at the same fraction k of the way, so all four depth edges meet at vp and the back wall stays a
+    rectangle parallel to the panel."""
+    back = [(c[0] + (vp[0] - c[0]) * k, c[1] + (vp[1] - c[1]) * k) for c in _FR13]
+    edges = [R1([c, q]) for c, q in zip(_FR13, back)]
+    return rect(back[0][0], back[0][1], back[2][0], back[2][1]), edges, back
+
+
+def _on_line(p, q, x):
+    t = (x - p[0]) / (q[0] - p[0])
+    return (x, p[1] + (q[1] - p[1]) * t)
+
+
 _vp13 = (560, 470)
-_room13 = [R1([(80, 1000), _vp13]), R1([(1000, 1000), _vp13]), R1([(80, 80), _vp13]), R1([(1000, 80), _vp13])]
-_back13 = rect(430, 360, 690, 580)
-_room13 = [R1([(80, 1000), (430, 580)]), R1([(1000, 1000), (690, 580)]), R1([(80, 80), (430, 360)]), R1([(1000, 80), (690, 360)])]
-# A door on the left wall, inside the wall's top and floor lines (floor at x=200: y~856, at x=320: y~712)
-_door13 = R1([(200, 850), (200, 380), (320, 440), (320, 706)])
+_back13, _room13, _bk13 = one_point_room(_vp13)
+# A door on the left wall: its bottom on the floor edge, its top edge also running to the vanishing point
+_fl200, _fl320 = _on_line(_FR13[3], _bk13[3], 200), _on_line(_FR13[3], _bk13[3], 320)
+_tp200 = (200, _fl200[1] - 0.62 * (_fl200[1] - _on_line(_FR13[0], _bk13[0], 200)[1]))
+_tp320 = _on_line(_tp200, _vp13, 320)
+_door13 = R1([(_fl200[0], _fl200[1] - 6), _tp200, _tp320, (_fl320[0], _fl320[1] - 6)])
 _vp13i = (380, 520)
-_back13i = rect(260, 420, 500, 620)
-_room13i = [R1([(80, 1000), (260, 620)]), R1([(1000, 1000), (500, 620)]), R1([(80, 80), (260, 420)]), R1([(1000, 80), (500, 420)])]
+_back13i, _room13i, _ = one_point_room(_vp13i)
 LESSONS["A02-13"] = {
     "summary": "만화 배경은 모든 것을 그리지 않습니다. 소실점 하나와 공간의 큰 선 몇 개, 장소를 알려 주는 핵심 소품 두세 개만으로 공간을 보여 주고, 같은 장소가 반복되면 더 줄입니다.",
     "skill": "투시 구조와 핵심 소품만으로 배경을 간소화하는 능력",
@@ -809,6 +832,8 @@ for _ray in _rays10:
     (x1, y1), (x2, y2) = _ray[0], _ray[-1]
     cross = (x2 - x1) * (_focus10[1] - y1) - (y2 - y1) * (_focus10[0] - x1)
     assert abs(cross) / math.hypot(x2 - x1, y2 - y1) < 2.0, "focus lines converge on one point"
+for _vp, (_c, _q) in ((_vp13, (_FR13[0], _bk13[0])), (_vp13, (_FR13[2], _bk13[2])), (_vp13, (_tp200, _tp320))):
+    assert abs((_q[0] - _c[0]) * (_vp[1] - _c[1]) - (_q[1] - _c[1]) * (_vp[0] - _c[0])) < 1.0, "room edges and the door top run to the vanishing point"
 for _lesson in LESSONS.values():
     for _kind in ("G", "I"):
         for _seg in _lesson[_kind]["spec"].get("segments", []):

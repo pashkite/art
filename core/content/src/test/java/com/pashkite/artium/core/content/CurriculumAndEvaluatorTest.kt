@@ -461,9 +461,9 @@ class CurriculumAndEvaluatorTest {
     @Test
     fun h05AuthoredHairAndClothExercises_constructionLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("H05")
 
-    // A02: the story, single-scene and full-episode lessons are self-checked in their independent exercise.
+    // A02: the story, open skyline design, single-scene and full-episode lessons are self-checked in their independent exercise.
     @Test
-    fun a02AuthoredWebtoonExercises_layoutLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A02", minObjective = 27)
+    fun a02AuthoredWebtoonExercises_layoutLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A02", minObjective = 26)
 
     @Test
     fun a03AuthoredPortraitExercises_shadingAndMeasuringLinesScoreHighWhenTraced_andStayOnCanvas() = assertLineTrackTracesScoreHigh("A03")
