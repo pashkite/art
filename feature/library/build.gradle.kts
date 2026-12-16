@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "com.pashkite.artium.feature.library"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
 
     defaultConfig {

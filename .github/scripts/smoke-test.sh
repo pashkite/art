@@ -23,6 +23,7 @@ adb shell monkey -p "$PKG" -s 4242 --throttle 60 \
   -v -v 4000 > smoke-monkey.txt 2>&1
 MONKEY=$?
 adb logcat -d > smoke-logcat.txt
+grep -E "Events injected|Monkey finished|Dropped" smoke-monkey.txt || true
 
 FAIL=0
 if [ "$MONKEY" -ne 0 ] || grep -qE "// (CRASH|NOT RESPONDING)" smoke-monkey.txt; then

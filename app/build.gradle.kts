@@ -10,13 +10,13 @@ plugins {
 
 android {
     namespace = "com.pashkite.artium"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.pashkite.artium"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 3
         versionName = "1.0.0-rc3"
 
