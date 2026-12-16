@@ -89,7 +89,7 @@ jobs:
           profile: pixel_tablet
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/smoke-test.sh smoke.apk
+          script: bash .github/scripts/smoke-test.sh smoke.apk app/build/outputs/mapping/release/mapping.txt
 
       - name: Upload release outputs
         if: always()

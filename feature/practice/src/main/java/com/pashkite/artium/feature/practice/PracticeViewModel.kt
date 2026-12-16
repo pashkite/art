@@ -89,6 +89,13 @@ class PracticeViewModel @Inject constructor(
     private var paperPreviewJob: Job? = null
     private var tickJob: Job? = null
 
+    // Declared before init: init starts a coroutine on Main.immediate that can run to its end at once
+    // and read the state (it crashed with a NullPointerException when this came after init).
+    private val _uiState = MutableStateFlow(PracticeUiState())
+    val uiState: StateFlow<PracticeUiState> = _uiState.asStateFlow()
+
+    private var timer = MonotonicCroquisTimer(_uiState.value.croquisSteps)
+
     init {
         refreshSavedPoses()
         refreshPaperSketches()
@@ -133,10 +140,6 @@ class PracticeViewModel @Inject constructor(
         tickCroquis()
     }
 
-    private val _uiState = MutableStateFlow(PracticeUiState())
-    val uiState: StateFlow<PracticeUiState> = _uiState.asStateFlow()
-
-    private var timer = MonotonicCroquisTimer(_uiState.value.croquisSteps)
 
     fun selectTab(tab: PracticeHubTab) {
         _uiState.value = _uiState.value.copy(activeTab = tab)

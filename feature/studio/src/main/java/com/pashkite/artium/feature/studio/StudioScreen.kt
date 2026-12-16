@@ -1021,7 +1021,7 @@ private fun GalleryWorkspaceContent(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (proj.id == currentProjectId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
-                            Text("${proj.type.name} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall)
+                            Text("${projectTypeKo(proj.type)} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall)
                             Text("수정: ${dateFmt.format(Date(proj.updatedAtMs))}", style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -1451,4 +1451,15 @@ internal fun formatMinutesKo(ms: Long): String {
     val m = totalSec / 60
     val sec = totalSec % 60
     return if (m == 0L) "${sec}초" else if (sec == 0L) "${m}분" else "${m}분 ${sec}초"
+}
+
+/** Korean name of a project type for the artwork list (enum names are not shown to users). */
+internal fun projectTypeKo(type: com.pashkite.artium.core.model.ProjectType): String = when (type) {
+    com.pashkite.artium.core.model.ProjectType.FREE_DRAWING -> "자유 그리기"
+    com.pashkite.artium.core.model.ProjectType.LEARNING_EXERCISE -> "학습 실습"
+    com.pashkite.artium.core.model.ProjectType.CROQUIS -> "크로키"
+    com.pashkite.artium.core.model.ProjectType.COPY_STUDY -> "모작"
+    com.pashkite.artium.core.model.ProjectType.SKETCHBOARD -> "스케치보드"
+    com.pashkite.artium.core.model.ProjectType.WEBTOON -> "웹툰"
+    com.pashkite.artium.core.model.ProjectType.ANIMATION -> "애니메이션"
 }

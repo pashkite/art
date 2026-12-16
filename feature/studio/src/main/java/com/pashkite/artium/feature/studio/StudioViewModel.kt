@@ -204,6 +204,8 @@ class StudioViewModel(
     private val saveMutex = Mutex()
     private var autoSaveDebounceJob: Job? = null
     private var timelapseExportJob: Job? = null
+    /** Encoded animation frames by id (declared before init, which can save documents). */
+    private val framePngCache = HashMap<String, Pair<Int, ByteArray>>()
     private val timelapseCancelFlag = AtomicBoolean(false)
 
     // T01: only edits made while recording are replayed. Null = no recording session (export whole process).
@@ -1993,7 +1995,6 @@ class StudioViewModel(
 
     // ---- animation frames and webtoon layout saved inside the .artium file ----
 
-    private val framePngCache = HashMap<String, Pair<Int, ByteArray>>()
 
     /**
      * Puts the animation frames and webtoon layout into the document's extra parts so they are saved

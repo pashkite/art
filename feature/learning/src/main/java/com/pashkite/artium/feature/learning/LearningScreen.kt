@@ -450,7 +450,12 @@ private fun LessonDetailView(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${ex.id} · ${ex.title}", style = MaterialTheme.typography.titleSmall)
                     Text(ex.instructions, style = MaterialTheme.typography.bodySmall)
-                    Text("평가 방식: ${ex.evaluationPolicy.name}", style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        "평가 방식: " + when (ex.evaluationPolicy) {
+                            com.pashkite.artium.core.model.EvaluationPolicy.OBJECTIVE -> "자동 측정"
+                            com.pashkite.artium.core.model.EvaluationPolicy.RUBRIC_ONLY -> "스스로 점검"
+                        },
+                        style = MaterialTheme.typography.labelSmall)
                     Button(onClick = { viewModel.startExercise(ex) }) {
                         Text("실습 시작")
                     }

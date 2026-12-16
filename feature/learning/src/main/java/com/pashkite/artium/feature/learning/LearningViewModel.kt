@@ -100,6 +100,9 @@ class LearningViewModel @Inject constructor(
     val allSkillProgress: StateFlow<List<SkillProgress>> = curriculumRepository.observeAllSkillProgress()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Mirrors UserSettings.showAdultNudeReferences (default on, ADR-0003). */
+    @Volatile
+    private var showAdultNudeReferences: Boolean = com.pashkite.artium.core.model.UserSettings().showAdultNudeReferences
     private val _uiState = MutableStateFlow(LearningUiState())
     val uiState: StateFlow<LearningUiState> = _uiState.asStateFlow()
 
@@ -179,9 +182,6 @@ class LearningViewModel @Inject constructor(
     fun getReferencesForLesson(lessonId: String): List<com.pashkite.artium.core.content.LessonReference> =
         bundle?.referencesByLessonId?.get(lessonId).orEmpty().filter { showAdultNudeReferences || !it.adultNudity }
 
-    /** Mirrors UserSettings.showAdultNudeReferences (default on, ADR-0003). */
-    @Volatile
-    private var showAdultNudeReferences: Boolean = com.pashkite.artium.core.model.UserSettings().showAdultNudeReferences
 
     fun selectTrack(trackId: String) {
         _uiState.value = _uiState.value.copy(selectedTrackId = trackId, subScreen = LearningSubScreen.TRACK_MAP)
