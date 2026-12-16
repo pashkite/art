@@ -112,6 +112,8 @@ object LayerCompositor {
         backgroundColorArgb: Int = Color.WHITE,
         excludePrivateAndRef: Boolean = false,
         vectorCache: VectorLayerCache? = null,
+        /** Only layers before this index are drawn (the canvas under a layer, for live strokes). */
+        untilIndex: Int = layers.size,
     ): Bitmap {
         val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         if (backgroundColorArgb != Color.TRANSPARENT) {
@@ -121,33 +123,14 @@ object LayerCompositor {
 
         val groupMap = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
 
-        fun isEffectivelyVisible(layer: DrawingLayer): Boolean {
-            if (!layer.props.visible) return false
-            if (excludePrivateAndRef && layer.isExcludedFromTimelapse()) return false
-            var parentId = layer.props.parentGroupId
-            while (parentId != null) {
-                val parent = groupMap[parentId] ?: break
-                if (!parent.props.visible) return false
-                if (excludePrivateAndRef && parent.isExcludedFromTimelapse()) return false
-                parentId = parent.props.parentGroupId
-            }
-            return true
-        }
+        fun isEffectivelyVisible(layer: DrawingLayer): Boolean = LayerCompositor.isEffectivelyVisible(layer, groupMap, excludePrivateAndRef)
 
-        fun effectiveOpacity(layer: DrawingLayer): Float {
-            var op = layer.props.opacity
-            var parentId = layer.props.parentGroupId
-            while (parentId != null) {
-                val parent = groupMap[parentId] ?: break
-                op *= parent.props.opacity
-                parentId = parent.props.parentGroupId
-            }
-            return op.coerceIn(0f, 1f)
-        }
+        fun effectiveOpacity(layer: DrawingLayer): Float = LayerCompositor.effectiveOpacity(layer, groupMap)
 
         var lastBaseBitmap: Bitmap? = null
 
-        for (layer in layers) {
+        for ((index, layer) in layers.withIndex()) {
+            if (index >= untilIndex) break
             if (layer.type == LayerType.GROUP) continue
             if (!isEffectivelyVisible(layer)) continue
 
@@ -184,6 +167,34 @@ object LayerCompositor {
         }
 
         return out
+    }
+
+    internal fun isEffectivelyVisible(
+        layer: DrawingLayer,
+        groupMap: Map<String, DrawingLayer>,
+        excludePrivateAndRef: Boolean = false,
+    ): Boolean {
+        if (!layer.props.visible) return false
+        if (excludePrivateAndRef && layer.isExcludedFromTimelapse()) return false
+        var parentId = layer.props.parentGroupId
+        while (parentId != null) {
+            val parent = groupMap[parentId] ?: break
+            if (!parent.props.visible) return false
+            if (excludePrivateAndRef && parent.isExcludedFromTimelapse()) return false
+            parentId = parent.props.parentGroupId
+        }
+        return true
+    }
+
+    internal fun effectiveOpacity(layer: DrawingLayer, groupMap: Map<String, DrawingLayer>): Float {
+        var op = layer.props.opacity
+        var parentId = layer.props.parentGroupId
+        while (parentId != null) {
+            val parent = groupMap[parentId] ?: break
+            op *= parent.props.opacity
+            parentId = parent.props.parentGroupId
+        }
+        return op.coerceIn(0f, 1f)
     }
 
     fun renderLayerToBitmap(widthPx: Int, heightPx: Int, layer: DrawingLayer): Bitmap? {
@@ -242,7 +253,7 @@ object LayerCompositor {
         return result
     }
 
-    private fun toAndroidBlendMode(mode: BlendModeType): BlendMode = when (mode) {
+    internal fun toAndroidBlendMode(mode: BlendModeType): BlendMode = when (mode) {
         BlendModeType.NORMAL -> BlendMode.SRC_OVER
         BlendModeType.MULTIPLY -> BlendMode.MULTIPLY
         BlendModeType.SCREEN -> BlendMode.SCREEN

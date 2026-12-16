@@ -108,6 +108,8 @@ data class StudioUiState(
     val sPenOnly: Boolean = false,
     val twoFingerUndoEnabled: Boolean = true,
     val threeFingerRedoEnabled: Boolean = true,
+    /** "나중에 보정": smooth the line on pen-up instead of while drawing (UserSettings.strokePostCorrection). */
+    val strokePostCorrection: Boolean = false,
     val activeTool: StudioTool = StudioTool.BRUSH,
     val brushes: List<BrushPreset> = DefaultBrushes.ALL,
     /** Brushes the user saved from adjusted settings (stored in app files). */
@@ -222,6 +224,7 @@ class StudioViewModel(
                     sPenOnly = settings.sPenOnly,
                     twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
                     threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
+                    strokePostCorrection = settings.strokePostCorrection,
                 )
             }
         }
@@ -259,6 +262,12 @@ class StudioViewModel(
     fun setMobileLayout(layout: com.pashkite.artium.core.model.MobileStudioLayout) {
         _uiState.value = _uiState.value.copy(mobileLayout = layout)
         viewModelScope.launch { settingsRepository.update { it.copy(mobileStudioLayout = layout) } }
+    }
+
+    /** "나중에 보정" on or off; saved, so it stays as chosen. */
+    fun setStrokePostCorrection(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(strokePostCorrection = enabled)
+        viewModelScope.launch { settingsRepository.update { it.copy(strokePostCorrection = enabled) } }
     }
 
     fun toggleStudioMode() {

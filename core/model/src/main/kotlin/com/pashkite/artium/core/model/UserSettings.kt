@@ -65,4 +65,10 @@ data class UserSettings(
      */
     val showAdultNudeReferences: Boolean = true,
     val mobileStudioLayout: MobileStudioLayout = MobileStudioLayout.FULL,
+    /**
+     * "나중에 보정" (ADR-0013): show the line as drawn and smooth it when the pen is lifted, like
+     * ibisPaint's "After" correction. Off by default: the line is smoothed while drawing and what is
+     * shown is what is kept, as in Clip Studio Paint, Krita, ibisPaint (real time) and MediBang.
+     */
+    val strokePostCorrection: Boolean = false,
 )
