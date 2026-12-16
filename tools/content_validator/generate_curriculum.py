@@ -312,7 +312,7 @@ def build_diagrams_for_lesson(lesson_id: str, track_id: str, title: str, order: 
 # ---------------------------------------------------------------------------
 # Authored content (replaces the generic template per track, see docs/KNOWN_ISSUES G01)
 # ---------------------------------------------------------------------------
-AUTHORED_TRACKS = ("F01", "F02", "F03", "F04", "F05", "F06", "F07", "H01", "H03", "H05", "A01", "A02", "A03", "A04", "A05", "H02", "H04", "S01")
+AUTHORED_TRACKS = ("F01", "F02", "F03", "F04", "F05", "F06", "F07", "H01", "H03", "H05", "A01", "A02", "A03", "A04", "A05", "H02", "H04", "S01", "S02")
 
 
 def load_authored() -> dict:
