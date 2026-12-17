@@ -396,8 +396,9 @@ class StudioViewModel(
         val isPen = telemetry.isStylus
         _uiState.value = s.copy(
             stylusTelemetry = telemetry,
-            diagMaxPressure = if (isPen) maxOf(s.diagMaxPressure, telemetry.pressure) else s.diagMaxPressure,
-            diagMaxTiltDegrees = if (isPen) maxOf(s.diagMaxTiltDegrees, telemetry.tiltDegrees) else s.diagMaxTiltDegrees,
+            // Peaks can fall on a batched (historical) sample rather than the event's last one.
+            diagMaxPressure = if (isPen) maxOf(s.diagMaxPressure, telemetry.pressure, telemetry.batchMaxPressure) else s.diagMaxPressure,
+            diagMaxTiltDegrees = if (isPen) maxOf(s.diagMaxTiltDegrees, telemetry.tiltDegrees, telemetry.batchMaxTiltDegrees) else s.diagMaxTiltDegrees,
         )
     }
 

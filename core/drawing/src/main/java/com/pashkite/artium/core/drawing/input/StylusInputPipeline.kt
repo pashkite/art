@@ -242,6 +242,9 @@ data class StylusDebugTelemetry(
     val brushTiltEnabled: Boolean = false,
     val effectiveMajorPx: Float = 0f,
     val effectiveMinorPx: Float = 0f,
+    /** Largest pressure and tilt among all samples of the event (Android batches several pen samples per event). */
+    val batchMaxPressure: Float = 0f,
+    val batchMaxTiltDegrees: Float = 0f,
 )
 
 /**

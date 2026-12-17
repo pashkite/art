@@ -1,6 +1,7 @@
 package com.pashkite.artium.feature.studio
 
 import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Category
@@ -156,6 +157,15 @@ internal fun StudioTopBar(
             }
         }
         Spacer(Modifier.width(6.dp))
+        if (ui.penDiagnosticsAvailable) {
+            IconButton(onClick = viewModel::toggleStylusDebugHud) {
+                Icon(
+                    Icons.Filled.BugReport,
+                    contentDescription = "펜 진단",
+                    tint = if (ui.showStylusDebugHud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         IconButton(onClick = viewModel::cycleGridGuide) { Icon(Icons.Filled.GridOn, contentDescription = "격자 전환") }
         IconButton(onClick = viewModel::toggleFocusMode) { Icon(Icons.Filled.Fullscreen, contentDescription = "집중 모드") }
         Surface(onClick = viewModel::toggleFilePanel, shape = RoundedCornerShape(8.dp), color = Color(0xFF3D6FD8)) {
