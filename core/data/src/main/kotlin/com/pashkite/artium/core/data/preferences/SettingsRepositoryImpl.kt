@@ -42,6 +42,7 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[KEY_SPEN_ONLY] = updated.sPenOnly
             prefs[KEY_TWO_FINGER_UNDO] = updated.twoFingerUndoEnabled
             prefs[KEY_THREE_FINGER_REDO] = updated.threeFingerRedoEnabled
+            prefs[KEY_PEN_DIAGNOSTICS] = updated.penDiagnosticsEnabled
             prefs[KEY_TIMELAPSE_FREE_DRAWING_DEFAULT] = updated.timelapseFreeDrawingDefaultOn
             prefs[KEY_TIMELAPSE_LEARNING_DEFAULT] = updated.timelapseLearningDefaultOn
             prefs[KEY_TIMELAPSE_BUDGET_MB] = updated.timelapseStorageBudgetMb
@@ -74,6 +75,7 @@ class SettingsRepositoryImpl @Inject constructor(
             sPenOnly = this[KEY_SPEN_ONLY] ?: defaults.sPenOnly,
             twoFingerUndoEnabled = this[KEY_TWO_FINGER_UNDO] ?: defaults.twoFingerUndoEnabled,
             threeFingerRedoEnabled = this[KEY_THREE_FINGER_REDO] ?: defaults.threeFingerRedoEnabled,
+            penDiagnosticsEnabled = this[KEY_PEN_DIAGNOSTICS] ?: defaults.penDiagnosticsEnabled,
             timelapseFreeDrawingDefaultOn = this[KEY_TIMELAPSE_FREE_DRAWING_DEFAULT]
                 ?: defaults.timelapseFreeDrawingDefaultOn,
             timelapseLearningDefaultOn = this[KEY_TIMELAPSE_LEARNING_DEFAULT]
@@ -100,6 +102,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private val KEY_SPEN_ONLY = booleanPreferencesKey("spen_only")
         private val KEY_TWO_FINGER_UNDO = booleanPreferencesKey("two_finger_undo_enabled")
         private val KEY_THREE_FINGER_REDO = booleanPreferencesKey("three_finger_redo_enabled")
+        private val KEY_PEN_DIAGNOSTICS = booleanPreferencesKey("pen_diagnostics_enabled")
         private val KEY_TIMELAPSE_FREE_DRAWING_DEFAULT =
             booleanPreferencesKey("timelapse_free_drawing_default_on")
         private val KEY_TIMELAPSE_LEARNING_DEFAULT =

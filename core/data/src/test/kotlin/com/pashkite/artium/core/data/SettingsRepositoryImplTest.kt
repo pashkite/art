@@ -51,6 +51,7 @@ class SettingsRepositoryImplTest {
         assertThat(initial.studioMode).isEqualTo(StudioMode.BEGINNER)
         assertThat(initial.themeMode).isEqualTo(ThemeMode.DARK)
         assertThat(initial.selectedGoalTracks).isEmpty()
+        assertThat(initial.penDiagnosticsEnabled).isFalse()
 
         repo.update { current ->
             current.copy(
@@ -64,6 +65,7 @@ class SettingsRepositoryImplTest {
                 themeMode = ThemeMode.LIGHT,
                 onboardingCompleted = true,
                 selectedGoalTracks = setOf("F01", "H01"),
+                penDiagnosticsEnabled = true,
             )
         }
 
@@ -78,6 +80,7 @@ class SettingsRepositoryImplTest {
         assertThat(updated.themeMode).isEqualTo(ThemeMode.LIGHT)
         assertThat(updated.onboardingCompleted).isTrue()
         assertThat(updated.selectedGoalTracks).containsExactly("F01", "H01")
+        assertThat(updated.penDiagnosticsEnabled).isTrue()
 
         repo.resetToDefaults()
         assertThat(repo.settings.first()).isEqualTo(UserSettings())

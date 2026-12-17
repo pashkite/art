@@ -325,6 +325,17 @@ fun SettingsScreen(
                         Switch(checked = s.threeFingerRedoEnabled, onCheckedChange = { c -> viewModel.updateSettings { it.copy(threeFingerRedoEnabled = c) } })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("펜 진단 표시")
+                            Text(
+                                "스튜디오 위쪽에 진단 버튼이 생깁니다. 이 기기의 펜이 보내는 필압·기울기·방향 값을 그리면서 확인할 수 있습니다.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = s.penDiagnosticsEnabled, onCheckedChange = { c -> viewModel.updateSettings { it.copy(penDiagnosticsEnabled = c) } })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("새 자유 그림·웹툰 타임랩스 자동 녹화")
                         Switch(
                             checked = s.timelapseFreeDrawingDefaultOn,

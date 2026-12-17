@@ -223,7 +223,7 @@ fun StudioCanvasView(
         }
     }
 
-    fun emitTelemetryIfEnabled(event: MotionEvent, lastPt: RawStylusPoint) {
+    fun emitTelemetryIfEnabled(event: MotionEvent, lastPt: RawStylusPoint, batch: List<RawStylusPoint>) {
         if (!debugTelemetryEnabled) return
         val baseRadius = (state.brushSizePx * 0.5f).coerceAtLeast(0.5f)
         val fp = com.pashkite.artium.core.drawing.brush.BrushTiltDynamics.computeFootprint(
@@ -247,6 +247,8 @@ fun StudioCanvasView(
                 brushTiltEnabled = state.selectedBrush.tiltSupported,
                 effectiveMajorPx = fp.majorRadiusPx * 2f,
                 effectiveMinorPx = fp.minorRadiusPx * 2f,
+                batchMaxPressure = batch.maxOfOrNull { it.pressure } ?: lastPt.pressure,
+                batchMaxTiltDegrees = Math.toDegrees((batch.maxOfOrNull { it.tilt } ?: lastPt.tilt).toDouble()).toFloat(),
             ),
         )
     }
@@ -373,7 +375,7 @@ fun StudioCanvasView(
                         activeRawPoints.clear()
                         val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, 0, viewport)
                         activeRawPoints.addAll(pts)
-                        pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
+                        pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it, pts) }
 
                         val docPt = Vec2(pts.last().x, pts.last().y)
                         when (activeTool) {
@@ -463,7 +465,7 @@ fun StudioCanvasView(
                                     editing.onTransformDrag(pts.last().x - prev.x, pts.last().y - prev.y)
                                 }
                                 activeRawPoints.addAll(pts)
-                                pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it) }
+                                pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it, pts) }
                                 if (preview.isActive) {
                                     preview.add(pts)
                                     showPreviewChanges()
