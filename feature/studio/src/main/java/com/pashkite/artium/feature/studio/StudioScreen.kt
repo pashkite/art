@@ -5,6 +5,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -107,6 +108,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.pashkite.artium.core.model.StylusToolType
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -336,11 +338,11 @@ private fun DrawingWorkspaceContent(
                                 tint = if (ui.timelapseState == TimelapseRecordingState.RECORDING) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        if (BuildConfig.DEBUG) {
+                        if (ui.penDiagnosticsAvailable) {
                             IconButton(onClick = viewModel::toggleStylusDebugHud) {
                                 Icon(
                                     Icons.Filled.BugReport,
-                                    contentDescription = "S펜 기울기 진단",
+                                    contentDescription = "펜 진단",
                                     tint = if (ui.showStylusDebugHud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
@@ -373,7 +375,7 @@ private fun DrawingWorkspaceContent(
                 twoFingerUndoEnabled = ui.twoFingerUndoEnabled,
                 threeFingerRedoEnabled = ui.threeFingerRedoEnabled,
                 postCorrection = ui.strokePostCorrection,
-                debugTelemetryEnabled = BuildConfig.DEBUG && ui.showStylusDebugHud,
+                debugTelemetryEnabled = ui.penDiagnosticsAvailable && ui.showStylusDebugHud,
                 onStylusTelemetry = viewModel::updateStylusTelemetry,
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
                 onCanvasEdited = viewModel::notifyCanvasEdited,
@@ -401,30 +403,9 @@ private fun DrawingWorkspaceContent(
             }
             ui.textDraftAt?.let { TextEntryDialog(viewModel) }
 
-            // Debug-only S-Pen Tilt & Orientation Diagnostic HUD (BuildConfig.DEBUG)
-            if (BuildConfig.DEBUG && ui.showStylusDebugHud) {
-                val t = ui.stylusTelemetry
-                Surface(
-                    color = Color(0xDD111827),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        text = buildString {
-                            appendLine("[S-Pen 진단 · DEBUG]")
-                            appendLine("도구: ${t.toolType.name} (스타일러스=${t.isStylus})")
-                            appendLine("필압: ${"%.3f".format(t.pressure)} | 히스토리: ${t.historySize}")
-                            appendLine("기울기: ${"%.3f".format(t.tiltRadians)} rad (${"%.1f".format(t.tiltDegrees)}°) [축지원=${t.tiltAxisSupported}]")
-                            appendLine("방향: ${"%.3f".format(t.orientationRadians)} rad [축지원=${t.orientationAxisSupported}]")
-                            append("브러시 기울기: ${t.brushTiltEnabled} | 자국: ${"%.1f".format(t.effectiveMajorPx)}×${"%.1f".format(t.effectiveMinorPx)}px")
-                        },
-                        color = Color(0xFFF8FAFC),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
+            // Pen diagnostics panel: debug builds, or release builds when the user turns it on in settings.
+            if (ui.penDiagnosticsAvailable && ui.showStylusDebugHud) {
+                PenDiagnosticsPanel(ui, canvasState.selectedBrush, Modifier.align(Alignment.TopStart).padding(12.dp))
             }
 
             if (ui.focusMode) {
@@ -1462,4 +1443,50 @@ internal fun projectTypeKo(type: com.pashkite.artium.core.model.ProjectType): St
     com.pashkite.artium.core.model.ProjectType.SKETCHBOARD -> "스케치보드"
     com.pashkite.artium.core.model.ProjectType.WEBTOON -> "웹툰"
     com.pashkite.artium.core.model.ProjectType.ANIMATION -> "애니메이션"
+}
+
+
+/**
+ * Live pen readings as the device reports them, with the largest pressure and tilt seen since the panel
+ * opened and a plain-language verdict, so a user can tell whether their pen sends tilt at all and whether
+ * the current brush uses it.
+ */
+@Composable
+private fun PenDiagnosticsPanel(
+    ui: StudioUiState,
+    brush: com.pashkite.artium.core.drawing.brush.BrushPreset,
+    modifier: Modifier = Modifier,
+) {
+    val t = ui.stylusTelemetry
+    val toolKo = when (t.toolType) {
+        StylusToolType.STYLUS -> "펜"
+        StylusToolType.ERASER -> "펜 지우개 끝"
+        StylusToolType.FINGER -> "손가락"
+        StylusToolType.MOUSE -> "마우스"
+        else -> "아직 입력 없음"
+    }
+    val verdict = when {
+        t.toolType == StylusToolType.UNKNOWN -> "펜으로 화면에 그어 보세요. 펜을 눕혀서도 그어 보세요."
+        !t.isStylus -> "손가락 입력에는 필압과 기울기 값이 없습니다. 펜으로 그어 보세요."
+        !t.tiltAxisSupported -> "이 기기는 펜 기울기 값을 보내지 않습니다. 기울기 표현은 이 기기에서 쓸 수 없습니다."
+        ui.diagMaxTiltDegrees < 1f -> "기울기 값이 계속 0입니다. 펜을 눕혀서 그어 보세요. 그래도 0이면 이 기기는 기울기를 보내지 않는 것입니다."
+        !brush.tiltSupported -> "기울기 값은 들어옵니다. 지금 브러시(${brush.nameKo})는 기울기를 쓰지 않으니 연필·붓·목탄 등으로 바꿔 보세요."
+        else -> "기울기 값이 들어오고, 지금 브러시도 기울기를 씁니다."
+    }
+    Surface(color = Color(0xDD111827), shape = RoundedCornerShape(10.dp), modifier = modifier.widthIn(max = 360.dp)) {
+        Text(
+            text = buildString {
+                appendLine("[펜 진단]")
+                appendLine("입력: $toolKo")
+                appendLine("필압: ${"%.2f".format(t.pressure)} (최대 ${"%.2f".format(ui.diagMaxPressure)})")
+                appendLine("기울기: ${"%.0f".format(t.tiltDegrees)}° (최대 ${"%.0f".format(ui.diagMaxTiltDegrees)}°) · 기기 지원: ${if (t.tiltAxisSupported) "예" else "아니오"}")
+                appendLine("방향: ${"%.0f".format(Math.toDegrees(t.orientationRadians.toDouble()))}° · 기기 지원: ${if (t.orientationAxisSupported) "예" else "아니오"}")
+                appendLine("브러시: ${brush.nameKo} · 기울기 사용: ${if (brush.tiltSupported) "예" else "아니오"}")
+                append(verdict)
+            },
+            color = Color(0xFFF8FAFC),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(10.dp),
+        )
+    }
 }

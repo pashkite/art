@@ -154,7 +154,12 @@ data class StudioUiState(
     val lastExportedPsd: GalleryExportResult? = null,
     val psdBusy: Boolean = false,
     val showStylusDebugHud: Boolean = false,
+    /** The pen diagnostics button is shown in debug builds, or when the user turns it on in settings. */
+    val penDiagnosticsAvailable: Boolean = BuildConfig.DEBUG,
     val stylusTelemetry: StylusDebugTelemetry = StylusDebugTelemetry(),
+    /** Largest pen pressure and tilt seen since the diagnostics panel was opened: one reading is too brief to read. */
+    val diagMaxPressure: Float = 0f,
+    val diagMaxTiltDegrees: Float = 0f,
     /** Panel layout; starts empty and is sized to the open canvas when panels are added. */
     val webtoonDoc: WebtoonDocument = WebtoonDocument(),
     val statusBannerKo: String? = null,
@@ -227,6 +232,8 @@ class StudioViewModel(
                     twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
                     threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
                     strokePostCorrection = settings.strokePostCorrection,
+                    penDiagnosticsAvailable = BuildConfig.DEBUG || settings.penDiagnosticsEnabled,
+                    showStylusDebugHud = _uiState.value.showStylusDebugHud && (BuildConfig.DEBUG || settings.penDiagnosticsEnabled),
                 )
             }
         }
@@ -372,13 +379,26 @@ class StudioViewModel(
     }
 
     fun toggleStylusDebugHud() {
-        if (!BuildConfig.DEBUG) return
-        _uiState.value = _uiState.value.copy(showStylusDebugHud = !_uiState.value.showStylusDebugHud)
+        val s = _uiState.value
+        if (!s.penDiagnosticsAvailable) return
+        val show = !s.showStylusDebugHud
+        _uiState.value = s.copy(
+            showStylusDebugHud = show,
+            stylusTelemetry = if (show) StylusDebugTelemetry() else s.stylusTelemetry,
+            diagMaxPressure = 0f,
+            diagMaxTiltDegrees = 0f,
+        )
     }
 
     fun updateStylusTelemetry(telemetry: StylusDebugTelemetry) {
-        if (!_uiState.value.showStylusDebugHud) return
-        _uiState.value = _uiState.value.copy(stylusTelemetry = telemetry)
+        val s = _uiState.value
+        if (!s.showStylusDebugHud) return
+        val isPen = telemetry.isStylus
+        _uiState.value = s.copy(
+            stylusTelemetry = telemetry,
+            diagMaxPressure = if (isPen) maxOf(s.diagMaxPressure, telemetry.pressure) else s.diagMaxPressure,
+            diagMaxTiltDegrees = if (isPen) maxOf(s.diagMaxTiltDegrees, telemetry.tiltDegrees) else s.diagMaxTiltDegrees,
+        )
     }
 
     // ==================== SAVE / AUTO-SAVE / LOAD / RENAME / SAVE AS ====================

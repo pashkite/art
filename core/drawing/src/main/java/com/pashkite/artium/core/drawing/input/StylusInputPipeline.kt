@@ -270,17 +270,20 @@ object StylusMotionExtractor {
         return rawPressure.coerceIn(0f, 1f)
     }
 
-    fun isTiltAxisSupported(event: MotionEvent, toolType: StylusToolType): Boolean {
-        val deviceRange = event.device?.getMotionRange(MotionEvent.AXIS_TILT, event.source)
-        if (deviceRange != null) return true
-        // Synthetic MotionEvents in tests may not attach an InputDevice; stylus/eraser tool types support tilt
-        return toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
-    }
+    fun isTiltAxisSupported(event: MotionEvent, toolType: StylusToolType): Boolean =
+        axisSupported(event, MotionEvent.AXIS_TILT, toolType)
 
-    fun isOrientationAxisSupported(event: MotionEvent, toolType: StylusToolType): Boolean {
-        val deviceRange = event.device?.getMotionRange(MotionEvent.AXIS_ORIENTATION, event.source)
-        if (deviceRange != null) return true
-        return toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
+    fun isOrientationAxisSupported(event: MotionEvent, toolType: StylusToolType): Boolean =
+        axisSupported(event, MotionEvent.AXIS_ORIENTATION, toolType)
+
+    /**
+     * A real input device declares the axes it reports: trust that, so a pen that sends no tilt (some phone
+     * pens) is not treated as tilt-capable and the diagnostics say so. Only an event with no InputDevice at
+     * all (synthetic events in tests) falls back to assuming a stylus or eraser reports the axis.
+     */
+    private fun axisSupported(event: MotionEvent, axis: Int, toolType: StylusToolType): Boolean {
+        val device = event.device ?: return toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
+        return device.getMotionRange(axis, event.source) != null
     }
 
     fun extractHistoricalAndCurrent(
