@@ -83,6 +83,7 @@ def main():
                 adb("shell", "input", "swipe", "540", "1600", "540", "700", "400")
                 time.sleep(1.5)
                 shot(out_dir, f"1{i}_tab_{tab}_scrolled")
+    tap("홈", exact=True, wait=2)  # the settings button sits in the home tab's top bar
     if tap("설정", wait=3):
         shot(out_dir, "20_settings")
         adb("shell", "input", "swipe", "540", "1600", "540", "500", "400")
