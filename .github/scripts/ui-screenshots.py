@@ -206,9 +206,15 @@ def main():
             shot(out_dir, "39_after_leaving_studio")
             if tap("학습", exact=True, wait=3, prefer_bottom=True):
                 shot(out_dir, "39b_learning_tab")
-                if not tap_scrolling("선과 도형"):
-                    print("  on screen:", visible_texts())
-                if not tap_scrolling("F01-01"):
+                # The lesson list is long and keeps its scroll position: find the lesson with the
+                # topic search instead of scrolling.
+                if tap("주제 검색", wait=1.5):
+                    adb("shell", "input", "text", "F01-01")
+                    time.sleep(2)
+                    adb("shell", "input", "keyevent", "111")  # close the keyboard (Escape)
+                    time.sleep(1.5)
+                # The search field itself now reads "F01-01": take the lowest match (the result row).
+                if not tap("F01-01", exact=True, wait=3, prefer_bottom=True):
                     print("  on screen:", visible_texts())
                 if tap_scrolling("스튜디오에서 열기 (도해·참고 자료와 함께)", tries=3, wait=5):
                     shot(out_dir, "42_lesson_in_studio")
