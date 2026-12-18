@@ -497,18 +497,9 @@ internal fun StudioMoreSheet(
             SheetAction(Icons.Filled.Fullscreen, "집중 모드", "도구를 숨기고 캔버스만", onClick = act(viewModel::toggleFocusMode))
 
             Spacer(Modifier.height(8.dp))
-            SheetChoice(
-                "스튜디오 모드",
-                listOf("초보자" to (ui.studioMode == StudioMode.BEGINNER), "전문가" to (ui.studioMode == StudioMode.ADVANCED)),
-            ) { index ->
-                val want = if (index == 0) StudioMode.BEGINNER else StudioMode.ADVANCED
-                if (ui.studioMode != want) viewModel.toggleStudioMode()
-            }
-            SheetChoice(
-                "손잡이",
-                listOf("오른손" to (ui.handMode == HandMode.RIGHT), "왼손 (미러)" to (ui.handMode == HandMode.LEFT)),
-            ) { index -> viewModel.setHandMode(if (index == 0) HandMode.RIGHT else HandMode.LEFT) }
+            StudioPreferenceControls(ui, viewModel, compact = false)
             if (!wide) {
+                Box(Modifier.padding(horizontal = 20.dp)) {
                 SheetChoice(
                     "폰 도구 배치",
                     listOf(
@@ -516,6 +507,7 @@ internal fun StudioMoreSheet(
                         "전체 도구" to (ui.mobileLayout == MobileStudioLayout.FULL),
                     ),
                 ) { index -> viewModel.setMobileLayout(if (index == 0) MobileStudioLayout.SIMPLE else MobileStudioLayout.FULL) }
+                }
             }
         }
     }
@@ -542,13 +534,54 @@ private fun SheetAction(icon: ImageVector, title: String, detail: String?, tint:
     }
 }
 
+/**
+ * The studio preferences that phones and tablets both reach in the same words and order: "나중에 보정",
+ * studio mode and hand. Used in the "더보기" sheet and in the brush settings (phone brush picker, tablet
+ * sub tool panel), so neither screen size lacks one of them.
+ */
 @Composable
-private fun SheetChoice(title: String, options: List<Pair<String, Boolean>>, onSelect: (Int) -> Unit) {
+internal fun StudioPreferenceControls(ui: StudioUiState, viewModel: StudioViewModel, compact: Boolean) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (compact) 0.dp else 20.dp)
+            .testTag("studio_preferences"),
+    ) {
+        PostCorrectionToggle(ui, viewModel, labelColor = if (compact) Color(0xFFA9A9B0) else Color.Unspecified)
+        SheetChoice(
+            "스튜디오 모드",
+            listOf("초보자" to (ui.studioMode == StudioMode.BEGINNER), "전문가" to (ui.studioMode == StudioMode.ADVANCED)),
+            compact = compact,
+        ) { index ->
+            val want = if (index == 0) StudioMode.BEGINNER else StudioMode.ADVANCED
+            if (ui.studioMode != want) viewModel.toggleStudioMode()
+        }
+        SheetChoice(
+            "손잡이",
+            listOf("오른손" to (ui.handMode == HandMode.RIGHT), "왼손 (미러)" to (ui.handMode == HandMode.LEFT)),
+            compact = compact,
+        ) { index -> viewModel.setHandMode(if (index == 0) HandMode.RIGHT else HandMode.LEFT) }
+    }
+}
+
+@Composable
+private fun SheetChoice(title: String, options: List<Pair<String, Boolean>>, compact: Boolean = false, onSelect: (Int) -> Unit) {
+    if (compact) {
+        // Narrow panels: the title above its choices.
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall, color = Color(0xFFA9A9B0))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.forEachIndexed { i, (label, selected) ->
+                    FilterChip(selected = selected, onClick = { onSelect(i) }, label = { Text(label) })
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp),
+            .heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

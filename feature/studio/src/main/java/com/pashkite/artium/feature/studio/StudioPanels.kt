@@ -204,7 +204,7 @@ internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: Stu
             PropertySlider("브러시 크기", "${canvas.brushSizePx.toInt()} px", canvas.brushSizePx, 1f..400f) { viewModel.drawingController.setBrushSize(it) }
             PropertySlider("불투명도", "${(canvas.brushOpacity * 100).toInt()}%", canvas.brushOpacity, 0.05f..1f) { viewModel.drawingController.setBrushOpacity(it) }
             PropertySlider("손떨림 보정", "${canvas.stabilization}", canvas.stabilization.toFloat(), 0f..100f) { viewModel.drawingController.setStabilization(it.toInt()) }
-            PostCorrectionToggle(ui, viewModel, labelColor = Color(0xFFA9A9B0))
+            StudioPreferenceControls(ui, viewModel, compact = true)
             Text(
                 "필압 → 크기 ${(canvas.selectedBrush.pressureSizeInfluence * 100).toInt()}% · 농도 ${(canvas.selectedBrush.pressureOpacityInfluence * 100).toInt()}%" +
                     if (canvas.selectedBrush.tiltSupported) " · 기울기 반영" else "",
@@ -538,7 +538,7 @@ internal fun BrushPickerWindow(
             PropertySlider("브러시 크기", "${canvas.brushSizePx.toInt()} px", canvas.brushSizePx, 1f..400f) { viewModel.drawingController.setBrushSize(it) }
             PropertySlider("불투명도", "${(canvas.brushOpacity * 100).toInt()}%", canvas.brushOpacity, 0.05f..1f) { viewModel.drawingController.setBrushOpacity(it) }
             PropertySlider("손떨림 보정", "${canvas.stabilization}", canvas.stabilization.toFloat(), 0f..100f) { viewModel.drawingController.setStabilization(it.toInt()) }
-            PostCorrectionToggle(ui, viewModel)
+            StudioPreferenceControls(ui, viewModel, compact = true)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("도형 자동 보정", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 androidx.compose.material3.Switch(
