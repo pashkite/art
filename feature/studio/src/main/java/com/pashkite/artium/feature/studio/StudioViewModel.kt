@@ -171,6 +171,8 @@ class StudioViewModel(
     private val projectRepository: ProjectRepository,
     private val settingsRepository: SettingsRepository,
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    /** Survives the system ending the process while the app is in the background (see [StudioRestoreState]). */
+    private val savedState: androidx.lifecycle.SavedStateHandle = androidx.lifecycle.SavedStateHandle(),
 ) : ViewModel() {
 
     @Inject
@@ -178,7 +180,8 @@ class StudioViewModel(
         @ApplicationContext appContext: Context,
         projectRepository: ProjectRepository,
         settingsRepository: SettingsRepository,
-    ) : this(appContext, projectRepository, settingsRepository, Dispatchers.IO)
+        savedState: androidx.lifecycle.SavedStateHandle,
+    ) : this(appContext, projectRepository, settingsRepository, Dispatchers.IO, savedState)
 
     val drawingController = DrawingEngineController(
         projectId = ArtiumId.newUuid(),
@@ -246,15 +249,47 @@ class StudioViewModel(
                 .collect { (_, dirty) -> if (dirty) notifyCanvasEdited() }
         }
         beginAutoRecording(enabled = true) // fresh canvas = free drawing (T01)
-        // Automatically restore the most recently saved project on startup if available
+        // Read what was saved before the system ended the process, before anything below overwrites it.
+        val restore = StudioRestoreState.read(savedState)
+        // On startup reopen the artwork that was open when the system ended the process, or else the most
+        // recently saved one, then bring back the tab and the brush, colour, size, opacity and stabilization.
         viewModelScope.launch {
-            val latest = projectRepository.observeActiveProjects().firstOrNull()
+            val wanted = restore?.projectId
+                ?.let { projectRepository.getById(it) }
+                ?.takeIf { it.deletedAtMs == null && File(it.filePath).exists() }
+            val target = wanted ?: projectRepository.observeActiveProjects().firstOrNull()
                 ?.maxByOrNull { it.updatedAtMs }
-            if (latest != null && File(latest.filePath).exists()) {
+            if (target != null && File(target.filePath).exists()) {
                 // Only restore into a pristine canvas: if the user already started drawing
                 // before the repository emitted, their strokes must not be replaced.
-                openProjectInternal(latest, onlyIfPristine = true)
+                openProjectInternal(target, onlyIfPristine = true)
             }
+            if (restore != null) applyRestoredTools(restore)
+            keepRestoreStateCurrent()
+        }
+    }
+
+    private fun applyRestoredTools(r: StudioRestoreState) {
+        val brush = (com.pashkite.artium.core.drawing.brush.DefaultBrushes.ALL + _uiState.value.customBrushes)
+            .firstOrNull { it.id == r.brushId }
+        if (brush != null) drawingController.selectBrush(brush)
+        r.colorArgb?.let { drawingController.setBrushColor(it) }
+        r.brushSizePx?.let { drawingController.setBrushSize(it) }
+        r.brushOpacity?.let { drawingController.setBrushOpacity(it) }
+        r.stabilization?.let { drawingController.setStabilization(it) }
+        r.workspaceTab?.let { _uiState.value = _uiState.value.copy(workspaceTab = it) }
+    }
+
+    /** Mirrors the open artwork, tab and tool settings into [savedState] so a restart can bring them back. */
+    private fun keepRestoreStateCurrent() {
+        viewModelScope.launch {
+            drawingController.state
+                .map { StudioRestoreState.Tools(it.projectId, it.selectedBrush.id, it.selectedColorArgb, it.brushSizePx, it.brushOpacity, it.stabilization) }
+                .distinctUntilChanged()
+                .collect { StudioRestoreState.writeTools(savedState, it) }
+        }
+        viewModelScope.launch {
+            uiState.map { it.workspaceTab }.distinctUntilChanged().collect { StudioRestoreState.writeTab(savedState, it) }
         }
     }
 
@@ -2175,4 +2210,67 @@ class StudioViewModel(
         finalHoldSeconds = 1.5f,
         includeWatermark = false,
     )
+}
+
+
+/**
+ * What the studio puts back after Android ends the app's process in the background (low memory, a long
+ * time away): the open artwork, the workspace tab, and the brush, colour, size, opacity and stabilization.
+ * Kept in the ViewModel's SavedStateHandle, which the system saves with the task; the artwork itself is
+ * already on disk (saved on every stop and by autosave).
+ */
+internal data class StudioRestoreState(
+    val projectId: String?,
+    val workspaceTab: StudioWorkspaceTab?,
+    val brushId: String?,
+    val colorArgb: Long?,
+    val brushSizePx: Float?,
+    val brushOpacity: Float?,
+    val stabilization: Int?,
+) {
+    data class Tools(
+        val projectId: String,
+        val brushId: String,
+        val colorArgb: Long,
+        val brushSizePx: Float,
+        val brushOpacity: Float,
+        val stabilization: Int,
+    )
+
+    companion object {
+        private const val PROJECT = "studio_project_id"
+        private const val TAB = "studio_tab"
+        private const val BRUSH = "studio_brush_id"
+        private const val COLOR = "studio_color"
+        private const val SIZE = "studio_size"
+        private const val OPACITY = "studio_opacity"
+        private const val STAB = "studio_stabilization"
+
+        /** Null on a fresh start (nothing was saved). */
+        fun read(h: androidx.lifecycle.SavedStateHandle): StudioRestoreState? {
+            if (!h.contains(PROJECT) && !h.contains(TAB)) return null
+            return StudioRestoreState(
+                projectId = h.get<String>(PROJECT),
+                workspaceTab = h.get<String>(TAB)?.let { runCatching { StudioWorkspaceTab.valueOf(it) }.getOrNull() },
+                brushId = h.get<String>(BRUSH),
+                colorArgb = h.get<Long>(COLOR),
+                brushSizePx = h.get<Float>(SIZE),
+                brushOpacity = h.get<Float>(OPACITY),
+                stabilization = h.get<Int>(STAB),
+            )
+        }
+
+        fun writeTools(h: androidx.lifecycle.SavedStateHandle, t: Tools) {
+            h[PROJECT] = t.projectId
+            h[BRUSH] = t.brushId
+            h[COLOR] = t.colorArgb
+            h[SIZE] = t.brushSizePx
+            h[OPACITY] = t.brushOpacity
+            h[STAB] = t.stabilization
+        }
+
+        fun writeTab(h: androidx.lifecycle.SavedStateHandle, tab: StudioWorkspaceTab) {
+            h[TAB] = tab.name
+        }
+    }
 }
