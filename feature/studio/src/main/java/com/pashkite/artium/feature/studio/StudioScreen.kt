@@ -113,6 +113,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -248,6 +249,9 @@ fun StudioScreen(
     }
 }
 
+/** Opacity of the floating pills over the canvas: faded while a stroke is drawn, full otherwise. */
+internal fun floatingPillAlpha(drawing: Boolean): Float = if (drawing) 0.18f else 1f
+
 /** Tablet widths below this start with the sub tool panel closed. */
 internal val SUB_TOOL_AUTO_COLLAPSE_BELOW = 1100.dp
 
@@ -299,6 +303,14 @@ private fun DrawingWorkspaceContent(
             if (subToolOpen) SubToolPanel(ui, canvasState, viewModel, onCollapse = toggleSubTool)
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // While a stroke is drawn the floating pills over the canvas fade back so they do not block the view.
+            var drawingActive by remember { mutableStateOf(false) }
+            var quickMenuAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+            val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = floatingPillAlpha(drawingActive),
+                animationSpec = androidx.compose.animation.core.tween(if (drawingActive) 120 else 280),
+                label = "pill-dim",
+            )
             StudioCanvasView(
                 controller = viewModel.drawingController,
                 activeTool = ui.activeTool,
@@ -312,6 +324,8 @@ private fun DrawingWorkspaceContent(
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
                 onCanvasEdited = viewModel::notifyCanvasEdited,
                 onColorPicked = viewModel::commitBrushColor,
+                onDrawingActiveChanged = { drawingActive = it },
+                onQuickMenu = { quickMenuAt = it },
                 viewState = canvasView,
                 editing = CanvasEditing(
                     selection = ui.selection,
@@ -326,7 +340,7 @@ private fun DrawingWorkspaceContent(
                 ),
                 modifier = Modifier.fillMaxSize(),
             )
-            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp))
+            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp).alpha(pillAlpha))
             ui.transform?.let { t ->
                 TransformBar(t, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
@@ -346,7 +360,8 @@ private fun DrawingWorkspaceContent(
                     tonalElevation = 4.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(12.dp),
+                        .padding(12.dp)
+                        .alpha(pillAlpha),
                 ) {
                     IconButton(onClick = viewModel::toggleFocusMode) {
                         Icon(Icons.Filled.FullscreenExit, contentDescription = "집중 모드 종료")
@@ -361,7 +376,8 @@ private fun DrawingWorkspaceContent(
                     tonalElevation = 4.dp,
                     modifier = Modifier
                         .align(railAlignment)
-                        .padding(8.dp),
+                        .padding(8.dp)
+                        .alpha(pillAlpha),
                 ) {
                     Column(
                         modifier = Modifier.padding(4.dp),
@@ -810,6 +826,21 @@ private fun DrawingWorkspaceContent(
                     geometry = ui.referenceWindowGeometry,
                     onGeometryChanged = viewModel::updateReferenceWindowGeometry,
                     onClose = viewModel::closeReferenceWindow,
+                )
+            }
+            quickMenuAt?.let { at ->
+                RadialQuickMenu(
+                    center = at,
+                    items = quickMenuItems(
+                        canUndo = canvasState.canUndo,
+                        canRedo = canvasState.canRedo,
+                        onUndo = { viewModel.drawingController.undo(); viewModel.notifyCanvasEdited() },
+                        onRedo = { viewModel.drawingController.redo(); viewModel.notifyCanvasEdited() },
+                        onEyedropper = { viewModel.selectTool(StudioTool.EYEDROPPER) },
+                        onFlipView = canvasView::toggleMirror,
+                        onClearLayer = { viewModel.clearLayer(canvasState.activeLayerId) },
+                    ),
+                    onDismiss = { quickMenuAt = null },
                 )
             }
         }
