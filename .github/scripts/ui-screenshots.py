@@ -52,6 +52,25 @@ def tap(label, exact=False, wait=2.0):
     return True
 
 
+def dismiss_system_tips():
+    """Closes one-time system tips (e.g. the tablet taskbar tutorial) that can cover the app."""
+    for label in ("Done", "Got it", "OK"):
+        if find(label, exact=True):
+            tap(label, exact=True, wait=1.0)
+
+
+def size():
+    m = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+    return (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
+
+
+def scroll_up():
+    """Scrolls content up from the middle of the screen (never from the bottom edge, which opens the taskbar)."""
+    w, h = size()
+    adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.7)), str(w // 2), str(int(h * 0.35)), "400")
+    time.sleep(1.5)
+
+
 def shot(out_dir, name):
     path = os.path.join(out_dir, f"{name}.png")
     with open(path, "wb") as f:
@@ -77,17 +96,16 @@ def main():
         if not moved:
             break
     for i, tab in enumerate(("홈", "학습", "연습", "자료", "기록")):
+        dismiss_system_tips()
         if tap(tab, exact=True, wait=3):
             shot(out_dir, f"1{i}_tab_{tab}")
             if tab == "학습":
-                adb("shell", "input", "swipe", "540", "1600", "540", "700", "400")
-                time.sleep(1.5)
+                scroll_up()
                 shot(out_dir, f"1{i}_tab_{tab}_scrolled")
     tap("홈", exact=True, wait=2)  # the settings button sits in the home tab's top bar
     if tap("설정", wait=3):
         shot(out_dir, "20_settings")
-        adb("shell", "input", "swipe", "540", "1600", "540", "500", "400")
-        time.sleep(1.5)
+        scroll_up()
         shot(out_dir, "21_settings_scrolled")
         adb("shell", "input", "keyevent", "4")
         time.sleep(2)
@@ -99,7 +117,8 @@ def main():
                 if tap(label, exact=True, wait=4):
                     break
             shot(out_dir, "32_studio_canvas")
-            adb("shell", "input", "swipe", "300", "900", "800", "1200", "300")
+            w, h = size()
+            adb("shell", "input", "swipe", str(int(w * 0.3)), str(int(h * 0.45)), str(int(w * 0.7)), str(int(h * 0.55)), "300")
             time.sleep(1)
             shot(out_dir, "33_studio_after_stroke")
 

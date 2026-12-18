@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Artium" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+      The window behind the app before Compose draws: the same dark grey as the studio (the default theme),
+      so launching shows no white flash before the dark screens.
+    -->
+    <style name="Theme.Artium" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/artium_launch_background</item>
+    </style>
 </resources>

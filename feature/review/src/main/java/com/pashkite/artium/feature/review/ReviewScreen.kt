@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 
 enum class ReviewTab(val labelKo: String) {
     RECORDS("학습 기록·통계"),
-    CRITIQUE("자가 점검·선택형 AI"),
+    CRITIQUE("자가 점검"),
 }
 
 data class ReviewUiState(

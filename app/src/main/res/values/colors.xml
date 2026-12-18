@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- StudioDarkBackground in ui/theme/Color.kt -->
+    <color name="artium_launch_background">#1E1F22</color>
+</resources>

@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 enum class LibraryTab(val labelKo: String) {
     CURATED("큐레이션 자료실"),
     COURSES("외부 강좌"),
-    REF_BOARD("멀티 레퍼런스 보드"),
+    REF_BOARD("레퍼런스 보드"),
 }
 
 data class LibraryUiState(
