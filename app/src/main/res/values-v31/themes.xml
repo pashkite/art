@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ launch screen: the app icon on the studio's dark grey instead of a white screen. -->
+    <style name="Theme.Artium" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/artium_launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/artium_launch_background</item>
+    </style>
+</resources>

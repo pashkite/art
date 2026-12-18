@@ -98,6 +98,68 @@ class StudioViewModelTest {
         assertThat(fakeSettings.settings.first().mobileStudioLayout).isEqualTo(com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE)
     }
 
+    /**
+     * Android can end the process while the app is in the background. The new ViewModel gets the same
+     * SavedStateHandle back and must reopen the artwork that was open (not just the newest one) and bring
+     * back the tab, brush, colour, size, opacity and stabilization.
+     */
+    @Test
+    fun afterProcessDeath_reopensTheSameArtwork_andRestoresTabAndTools() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val fakeSettings = FakeSettingsRepository()
+        val fakeProjects = FakeProjectRepository()
+        val handle = androidx.lifecycle.SavedStateHandle()
+        val vm = StudioViewModel(ctx, fakeProjects, fakeSettings, testDispatcher, handle)
+        advanceUntilIdle()
+
+        vm.createNewProjectEntry("먼저 만든 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val first = fakeProjects.allProjects().first { it.name == "먼저 만든 작품" }
+        vm.createNewProjectEntry("나중에 만든 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        // Go back to the older artwork: after a restart the app must reopen this one, not the newest.
+        vm.openProject(first)
+        advanceUntilIdle()
+        val charcoal = DefaultBrushes.byType(BrushType.TEXTURE)
+        vm.drawingController.selectBrush(charcoal)
+        vm.drawingController.setBrushColor(0xFF3366CCL)
+        vm.drawingController.setBrushSize(42f)
+        vm.drawingController.setBrushOpacity(0.6f)
+        vm.drawingController.setStabilization(70)
+        advanceUntilIdle()
+        val openId = vm.drawingController.state.value.projectId
+
+        // The process ends; a new ViewModel is created with the same saved state.
+        val restored = StudioViewModel(ctx, fakeProjects, fakeSettings, testDispatcher, handle)
+        advanceUntilIdle()
+        val st = restored.drawingController.state.value
+        assertThat(st.projectId).isEqualTo(openId)
+        assertThat(st.projectName).isEqualTo("먼저 만든 작품")
+        assertThat(restored.uiState.value.workspaceTab).isEqualTo(StudioWorkspaceTab.CANVAS)
+        assertThat(st.selectedBrush.id).isEqualTo(charcoal.id)
+        assertThat(st.selectedColorArgb).isEqualTo(0xFF3366CCL)
+        assertThat(st.brushSizePx).isEqualTo(42f)
+        assertThat(st.brushOpacity).isWithin(0.001f).of(0.6f)
+        assertThat(st.stabilization).isEqualTo(70)
+    }
+
+    /** A fresh start (nothing saved) keeps the default tools and opens the most recently saved artwork. */
+    @Test
+    fun freshStart_withoutSavedState_opensTheNewestArtwork_withDefaultTools() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val fakeSettings = FakeSettingsRepository()
+        val fakeProjects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, fakeProjects, fakeSettings, testDispatcher)
+        advanceUntilIdle()
+        vm.createNewProjectEntry("최신 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+
+        val fresh = StudioViewModel(ctx, fakeProjects, fakeSettings, testDispatcher, androidx.lifecycle.SavedStateHandle())
+        advanceUntilIdle()
+        assertThat(fresh.drawingController.state.value.projectName).isEqualTo("최신 작품")
+        assertThat(fresh.drawingController.state.value.selectedBrush.id).isEqualTo(DefaultBrushes.ALL.first().id)
+    }
+
     @Test
     fun saveLoadSaveAsRename_and_timelapseStateMachine_workEndToEnd() = runTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Walks the main Artium screens on a booted emulator and saves a screenshot of each.
+
+Finds buttons by their visible text or accessibility description (uiautomator dump), so it does not
+depend on screen coordinates. Usage: python3 ui-screenshots.py <apk> <out_dir>
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "com.pashkite.artium"
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], check=check, capture_output=True, text=True).stdout
+
+
+def dump():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    xml = adb("shell", "cat", "/sdcard/ui.xml", check=False)
+    try:
+        return ET.fromstring(xml[xml.find("<"):])
+    except ET.ParseError:
+        return None
+
+
+def find(label, exact=False):
+    root = dump()
+    if root is None:
+        return None
+    for node in root.iter("node"):
+        for key in ("text", "content-desc"):
+            v = node.get(key) or ""
+            if (v == label) if exact else (label in v):
+                m = re.findall(r"\d+", node.get("bounds", ""))
+                if len(m) == 4:
+                    x1, y1, x2, y2 = map(int, m)
+                    return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def tap(label, exact=False, wait=2.0):
+    pos = find(label, exact)
+    if pos is None:
+        print(f"  (not found: {label})")
+        return False
+    adb("shell", "input", "tap", str(pos[0]), str(pos[1]))
+    time.sleep(wait)
+    return True
+
+
+def dismiss_system_tips():
+    """Closes one-time system tips (e.g. the tablet taskbar tutorial) that can cover the app."""
+    for label in ("Done", "Got it", "OK"):
+        if find(label, exact=True):
+            tap(label, exact=True, wait=1.0)
+
+
+def size():
+    m = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+    return (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
+
+
+def scroll_up():
+    """Scrolls content up from the middle of the screen (never from the bottom edge, which opens the taskbar)."""
+    w, h = size()
+    adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.7)), str(w // 2), str(int(h * 0.35)), "400")
+    time.sleep(1.5)
+
+
+def shot(out_dir, name):
+    path = os.path.join(out_dir, f"{name}.png")
+    with open(path, "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, capture_output=True).stdout)
+    print(f"saved {path}")
+
+
+def main():
+    apk, out_dir = sys.argv[1], sys.argv[2]
+    os.makedirs(out_dir, exist_ok=True)
+    adb("install", "-r", "-g", apk)
+    adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+    time.sleep(6)
+    shot(out_dir, "01_first_launch")
+    # Get past any first-run screens by pressing the usual forward buttons, recording each.
+    for i in range(6):
+        moved = False
+        for label in ("시작하기", "다음", "건너뛰기", "나중에", "확인", "완료"):
+            if tap(label, exact=True):
+                shot(out_dir, f"02_first_run_{i}_{label}")
+                moved = True
+                break
+        if not moved:
+            break
+    for i, tab in enumerate(("홈", "학습", "연습", "자료", "기록")):
+        dismiss_system_tips()
+        if tap(tab, exact=True, wait=3):
+            shot(out_dir, f"1{i}_tab_{tab}")
+            if tab == "학습":
+                scroll_up()
+                shot(out_dir, f"1{i}_tab_{tab}_scrolled")
+    tap("홈", exact=True, wait=2)  # the settings button sits in the home tab's top bar
+    if tap("설정", wait=3):
+        shot(out_dir, "20_settings")
+        scroll_up()
+        shot(out_dir, "21_settings_scrolled")
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(2)
+    if tap("드로잉 스튜디오", wait=4):
+        shot(out_dir, "30_studio")
+        if tap("새 작품", wait=3) or tap("새 캔버스", wait=3):
+            shot(out_dir, "31_studio_new")
+            for label in ("만들기", "시작", "확인", "생성"):
+                if tap(label, exact=True, wait=4):
+                    break
+            shot(out_dir, "32_studio_canvas")
+            w, h = size()
+            adb("shell", "input", "swipe", str(int(w * 0.3)), str(int(h * 0.45)), str(int(w * 0.7)), str(int(h * 0.55)), "300")
+            time.sleep(1)
+            shot(out_dir, "33_studio_after_stroke")
+
+
+if __name__ == "__main__":
+    main()

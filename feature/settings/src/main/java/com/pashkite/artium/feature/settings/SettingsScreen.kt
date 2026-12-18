@@ -17,10 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -374,11 +374,19 @@ fun SettingsScreen(
                         }
                     }
                     Text("일일 학습 목표: ${s.dailyStudyMinutes}분")
-                    Slider(
-                        value = s.dailyStudyMinutes.toFloat(),
-                        onValueChange = { m -> viewModel.updateSettings { it.copy(dailyStudyMinutes = m.toInt()) } },
-                        valueRange = 5f..120f,
-                    )
+                    // Preset chips read and tap more easily than a long slider whose track is hard to see on dark.
+                    Row(
+                        modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (m in listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)) {
+                            FilterChip(
+                                selected = s.dailyStudyMinutes == m,
+                                onClick = { viewModel.updateSettings { it.copy(dailyStudyMinutes = m) } },
+                                label = { Text("${m}분") },
+                            )
+                        }
+                    }
                 }
             }
         }

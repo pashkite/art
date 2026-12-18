@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
@@ -160,10 +161,10 @@ fun HomeDashboardScreen(
             val practicingCount = progress.count { it.level.name == "PRACTICING" }
             Text("숙달 ${proficientCount} · 연습 중 ${practicingCount} · 전체 300단원", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        item { Text("오늘 추천 단원", style = MaterialTheme.typography.titleMedium) }
+        if (recommended.size > 1) {
+            item { Text("오늘 추천 단원", style = MaterialTheme.typography.titleMedium) }
+        }
         items(recommended.drop(1), key = { it.id }) { lesson ->
-            val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
-            val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -177,11 +178,7 @@ fun HomeDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
-                    thumb?.let {
-                        androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    }
-                }
+                LessonThumbnail(lesson, viewModel, images, 64.dp)
                 Column(Modifier.weight(1f)) {
                     Text("${lesson.id} · ${lesson.title}", style = MaterialTheme.typography.titleSmall)
                     Text(lesson.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -210,7 +207,17 @@ private fun HomeImageCard(
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
+        val cover = if (bmp != null) {
+            Modifier.background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))
+        } else {
+            // No picture (the studio card): a quiet accent gradient with a large brush icon, not an empty paper box.
+            Modifier.background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant),
+                ),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(170.dp).then(cover)) {
             if (bmp != null) {
                 androidx.compose.foundation.Image(
                     bmp.asImageBitmap(),
@@ -219,7 +226,12 @@ private fun HomeImageCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Text("✒", style = MaterialTheme.typography.displaySmall, color = androidx.compose.ui.graphics.Color(0xFF2B2B33), modifier = Modifier.align(Alignment.Center))
+                Icon(
+                    Icons.Filled.Brush,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(56.dp).align(Alignment.Center),
+                )
             }
         }
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -330,8 +342,6 @@ private fun TrackMapView(
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(lessons, key = { it.id }) { lesson ->
-                        val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
-                        val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -342,11 +352,7 @@ private fun TrackMapView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Box(Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
-                                thumb?.let {
-                                    androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                            }
+                            LessonThumbnail(lesson, viewModel, images, 72.dp)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lesson.id, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(lesson.title, style = MaterialTheme.typography.titleSmall)
@@ -596,78 +602,115 @@ private fun VectorDiagramCard(diagram: DiagramSpec) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(diagram.captionKo, style = MaterialTheme.typography.bodySmall)
-            Canvas(
-                modifier = Modifier
+            DiagramCanvas(
+                diagram,
+                Modifier
                     .fillMaxWidth()
                     .aspectRatio(800f / 640f)
-                    .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp))
-                    .clipToBounds(),
-            ) {
-                // Uniform scale so circles stay circles (diagram space is 800 x 640).
-                val k = minOf(size.width / 800f, size.height / 640f)
-                val ox = (size.width - 800f * k) / 2f
-                val oy = (size.height - 640f * k) / 2f
-                fun pt(x: Float, y: Float) = Offset(ox + x * k, oy + y * k)
-                for (p in diagram.primitives) {
-                    val c = runCatching { Color(android.graphics.Color.parseColor(p.color)) }.getOrDefault(Color(0xFF4F46E5))
-                    val w = (p.width * k * 1.6f).coerceAtLeast(1.5f)
-                    val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
-                    val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
-                    val fill = p.fill?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                    if (fill != null) {
-                        when (p.shape) {
-                            "RECT" -> drawRect(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
-                            "OVAL" -> drawOval(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
-                            "POLYLINE" -> if (p.points.size >= 6) {
-                                drawPath(
-                                    Path().apply {
-                                        val s0 = pt(p.points[0], p.points[1])
-                                        moveTo(s0.x, s0.y)
-                                        var i = 2
-                                        while (i + 1 < p.points.size) {
-                                            val q = pt(p.points[i], p.points[i + 1]); lineTo(q.x, q.y); i += 2
-                                        }
-                                        close()
-                                    },
-                                    fill,
-                                )
-                            }
-                        }
-                    }
-                    when (p.shape) {
-                        "LINE" -> drawLine(c, pt(p.x1, p.y1), pt(p.x2, p.y2), strokeWidth = w, cap = StrokeCap.Round, pathEffect = effect)
-                        "ARROW" -> {
-                            val a = pt(p.x1, p.y1)
-                            val b = pt(p.x2, p.y2)
-                            drawLine(c, a, b, strokeWidth = w, cap = StrokeCap.Round)
-                            val ang = kotlin.math.atan2(b.y - a.y, b.x - a.x)
-                            val head = 14f * k * 1.6f
-                            for (spread in floatArrayOf(2.6f, -2.6f)) {
-                                drawLine(
-                                    c, b,
-                                    Offset(b.x + head * kotlin.math.cos(ang + spread), b.y + head * kotlin.math.sin(ang + spread)),
-                                    strokeWidth = w, cap = StrokeCap.Round,
-                                )
-                            }
-                        }
-                        "RECT" -> drawRect(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
-                        "OVAL" -> drawOval(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
-                        "DOT" -> drawCircle(c, radius = (p.x2 * k * 1.6f).coerceAtLeast(2f), center = pt(p.x1, p.y1))
-                        "POLYLINE" -> if (p.points.size >= 4) {
-                            val path = Path().apply {
-                                val s = pt(p.points[0], p.points[1])
-                                moveTo(s.x, s.y)
+                    .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
+/** Draws a lesson diagram (800 x 640 diagram space) scaled uniformly into [modifier]'s bounds. */
+@Composable
+internal fun DiagramCanvas(diagram: DiagramSpec, modifier: Modifier = Modifier, strokeScale: Float = 1f) {
+    Canvas(modifier = modifier.clipToBounds()) {
+        // Uniform scale so circles stay circles (diagram space is 800 x 640).
+        val k = minOf(size.width / 800f, size.height / 640f)
+        val ox = (size.width - 800f * k) / 2f
+        val oy = (size.height - 640f * k) / 2f
+        fun pt(x: Float, y: Float) = Offset(ox + x * k, oy + y * k)
+        for (p in diagram.primitives) {
+            val c = runCatching { Color(android.graphics.Color.parseColor(p.color)) }.getOrDefault(Color(0xFF4F46E5))
+            val w = (p.width * k * 1.6f * strokeScale).coerceAtLeast(1.5f)
+            val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
+            val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
+            val fill = p.fill?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+            if (fill != null) {
+                when (p.shape) {
+                    "RECT" -> drawRect(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
+                    "OVAL" -> drawOval(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
+                    "POLYLINE" -> if (p.points.size >= 6) {
+                        drawPath(
+                            Path().apply {
+                                val s0 = pt(p.points[0], p.points[1])
+                                moveTo(s0.x, s0.y)
                                 var i = 2
                                 while (i + 1 < p.points.size) {
-                                    val q = pt(p.points[i], p.points[i + 1])
-                                    lineTo(q.x, q.y)
-                                    i += 2
+                                    val q = pt(p.points[i], p.points[i + 1]); lineTo(q.x, q.y); i += 2
                                 }
-                            }
-                            drawPath(path, c, style = stroke)
-                        }
+                                close()
+                            },
+                            fill,
+                        )
                     }
                 }
+            }
+            when (p.shape) {
+                "LINE" -> drawLine(c, pt(p.x1, p.y1), pt(p.x2, p.y2), strokeWidth = w, cap = StrokeCap.Round, pathEffect = effect)
+                "ARROW" -> {
+                    val a = pt(p.x1, p.y1)
+                    val b = pt(p.x2, p.y2)
+                    drawLine(c, a, b, strokeWidth = w, cap = StrokeCap.Round)
+                    val ang = kotlin.math.atan2(b.y - a.y, b.x - a.x)
+                    val head = 14f * k * 1.6f
+                    for (spread in floatArrayOf(2.6f, -2.6f)) {
+                        drawLine(
+                            c, b,
+                            Offset(b.x + head * kotlin.math.cos(ang + spread), b.y + head * kotlin.math.sin(ang + spread)),
+                            strokeWidth = w, cap = StrokeCap.Round,
+                        )
+                    }
+                }
+                "RECT" -> drawRect(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
+                "OVAL" -> drawOval(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
+                "DOT" -> drawCircle(c, radius = (p.x2 * k * 1.6f).coerceAtLeast(2f), center = pt(p.x1, p.y1))
+                "POLYLINE" -> if (p.points.size >= 4) {
+                    val path = Path().apply {
+                        val s = pt(p.points[0], p.points[1])
+                        moveTo(s.x, s.y)
+                        var i = 2
+                        while (i + 1 < p.points.size) {
+                            val q = pt(p.points[i], p.points[i + 1])
+                            lineTo(q.x, q.y)
+                            i += 2
+                        }
+                    }
+                    drawPath(path, c, style = stroke)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A lesson's thumbnail: its own finished construction diagram on paper, so the list shows what the lesson
+ * teaches. Falls back to a matching reference picture when a lesson has no diagram.
+ */
+@Composable
+internal fun LessonThumbnail(
+    lesson: com.pashkite.artium.core.model.Lesson,
+    viewModel: LearningViewModel,
+    images: com.pashkite.artium.core.content.ReferenceImageLibrary,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    val diagram = remember(lesson.id) { viewModel.thumbnailDiagram(lesson) }
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFF7F4EE)),
+    ) {
+        if (diagram != null) {
+            // Small thumbnails need heavier lines than the full-size diagram to stay readable.
+            DiagramCanvas(diagram, Modifier.fillMaxSize().padding(4.dp), strokeScale = 2.4f)
+        } else {
+            val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
+            val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
+            thumb?.let {
+                androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
     }

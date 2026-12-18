@@ -164,6 +164,10 @@ class LearningViewModel @Inject constructor(
             bundle?.diagramsByAssetId?.get(it)
         }
 
+    /** The lesson's last step diagram (the finished construction), used as its list thumbnail. */
+    fun thumbnailDiagram(lesson: Lesson): DiagramSpec? =
+        lesson.stepDiagramAssetIds.lastOrNull()?.let { bundle?.diagramsByAssetId?.get(it) }
+
     fun getDailyRecommendedLessons(): List<Lesson> {
         val b = bundle ?: return emptyList()
         val now = System.currentTimeMillis()
