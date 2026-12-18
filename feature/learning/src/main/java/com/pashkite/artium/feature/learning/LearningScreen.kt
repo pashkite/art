@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
@@ -206,7 +207,17 @@ private fun HomeImageCard(
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Box(Modifier.fillMaxWidth().height(170.dp).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
+        val cover = if (bmp != null) {
+            Modifier.background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))
+        } else {
+            // No picture (the studio card): a quiet accent gradient with a large brush icon, not an empty paper box.
+            Modifier.background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant),
+                ),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(170.dp).then(cover)) {
             if (bmp != null) {
                 androidx.compose.foundation.Image(
                     bmp.asImageBitmap(),
@@ -215,7 +226,12 @@ private fun HomeImageCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Text("✒", style = MaterialTheme.typography.displaySmall, color = androidx.compose.ui.graphics.Color(0xFF2B2B33), modifier = Modifier.align(Alignment.Center))
+                Icon(
+                    Icons.Filled.Brush,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(56.dp).align(Alignment.Center),
+                )
             }
         }
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -599,7 +615,7 @@ private fun VectorDiagramCard(diagram: DiagramSpec) {
 
 /** Draws a lesson diagram (800 x 640 diagram space) scaled uniformly into [modifier]'s bounds. */
 @Composable
-internal fun DiagramCanvas(diagram: DiagramSpec, modifier: Modifier = Modifier) {
+internal fun DiagramCanvas(diagram: DiagramSpec, modifier: Modifier = Modifier, strokeScale: Float = 1f) {
     Canvas(modifier = modifier.clipToBounds()) {
         // Uniform scale so circles stay circles (diagram space is 800 x 640).
         val k = minOf(size.width / 800f, size.height / 640f)
@@ -608,7 +624,7 @@ internal fun DiagramCanvas(diagram: DiagramSpec, modifier: Modifier = Modifier) 
         fun pt(x: Float, y: Float) = Offset(ox + x * k, oy + y * k)
         for (p in diagram.primitives) {
             val c = runCatching { Color(android.graphics.Color.parseColor(p.color)) }.getOrDefault(Color(0xFF4F46E5))
-            val w = (p.width * k * 1.6f).coerceAtLeast(1.5f)
+            val w = (p.width * k * 1.6f * strokeScale).coerceAtLeast(1.5f)
             val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
             val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
             val fill = p.fill?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
@@ -688,7 +704,8 @@ internal fun LessonThumbnail(
             .background(Color(0xFFF7F4EE)),
     ) {
         if (diagram != null) {
-            DiagramCanvas(diagram, Modifier.fillMaxSize().padding(4.dp))
+            // Small thumbnails need heavier lines than the full-size diagram to stay readable.
+            DiagramCanvas(diagram, Modifier.fillMaxSize().padding(4.dp), strokeScale = 2.4f)
         } else {
             val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
             val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
