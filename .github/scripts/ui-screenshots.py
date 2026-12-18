@@ -82,6 +82,12 @@ def shot(out_dir, name):
 def main():
     apk, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
+    # Galaxy-class display (S26 Ultra / Tab S9 Ultra) on the emulator, when the workflow asks for it.
+    if os.environ.get("DISPLAY_SIZE"):
+        adb("shell", "wm", "size", os.environ["DISPLAY_SIZE"], check=False)
+    if os.environ.get("DISPLAY_DENSITY"):
+        adb("shell", "wm", "density", os.environ["DISPLAY_DENSITY"], check=False)
+    time.sleep(2)
     adb("install", "-r", "-g", apk)
     adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(6)
@@ -149,6 +155,28 @@ def main():
                 if tap("작업 공간 전환", wait=1.5):
                     tap("작품함", wait=3)
             shot(out_dir, "38_gallery_grid")
+            # Phase 3, phones: 간단 and 전문가 layouts (the toggle is only in the phone bar).
+            if tap("드로잉", exact=True, wait=2) or (tap("작업 공간 전환", wait=1.5) and tap("드로잉", exact=True, wait=2)):
+                pass
+            if tap("간단 모드", exact=True, wait=2):
+                shot(out_dir, "40_phone_simple")
+                if tap("전문가 모드", exact=True, wait=2):
+                    shot(out_dir, "41_phone_pro")
+                    tap("간단 모드", exact=True, wait=1.5)
+            # Lesson loop: leave the studio, open lesson F01-01 and send it to the studio.
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(3)
+            dismiss_system_tips()
+            if tap("학습", exact=True, wait=3):
+                for label in ("선과 도형", "F01-01"):
+                    tap(label, wait=2.5)
+                if tap("스튜디오에서 열기", wait=5):
+                    shot(out_dir, "42_lesson_in_studio")
+                    if tap("캔버스 가이드로 보내기", wait=3) or tap("send_guide_to_canvas", wait=3):
+                        shot(out_dir, "43_lesson_guide_on_canvas")
+                    adb("shell", "input", "keyevent", "4")
+                    time.sleep(3)
+                    shot(out_dir, "44_back_to_lesson")
 
 
 if __name__ == "__main__":

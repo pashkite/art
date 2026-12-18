@@ -1029,7 +1029,7 @@ private fun WebtoonWorkspaceContent(
         }
         item {
             Text("컷 나누기", style = MaterialTheme.typography.titleSmall)
-            Text("새 컷 높이 ${panelHeight.roundToInt()} px · 컷 사이 간격 ${gutter.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+            Text("새 컷 높이 ${panelHeight.roundToInt()} px · 컷 사이 간격 ${gutter.roundToInt()} px", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = panelHeight, onValueChange = { panelHeight = it }, valueRange = 160f..1600f)
             Slider(value = gutter, onValueChange = { gutter = it }, valueRange = 0f..400f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1083,7 +1083,7 @@ private fun WebtoonWorkspaceContent(
                 TextButton(onClick = { viewModel.deleteSpeechBubble(b.id) }) { Text("삭제") }
             }
         }
-        item { Text("미리보기 · 컷 ${ui.webtoonDoc.panels.size}개 · 말풍선 ${ui.webtoonDoc.bubbles.size}개 · 점선은 ${ui.webtoonDoc.sliceHeightPx}px 분할 위치", style = MaterialTheme.typography.titleSmall) }
+        item { Text("미리보기 · 컷 ${ui.webtoonDoc.panels.size}개 · 말풍선 ${ui.webtoonDoc.bubbles.size}개 · 점선은 ${ui.webtoonDoc.sliceHeightPx}px 분할 위치", style = MaterialTheme.typography.titleSmall.tnum()) }
         item {
             val doc = ui.webtoonDoc
             val measurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -1142,7 +1142,7 @@ private fun WebtoonWorkspaceContent(
         }
         item {
             Text("내보내기", style = MaterialTheme.typography.titleSmall)
-            Text("${sliceHeight.roundToInt()} px 단위로 잘라 갤러리에 저장 (약 ${(canvasHeight / sliceHeight).let { kotlin.math.ceil(it).toInt() }}장)", style = MaterialTheme.typography.labelSmall)
+            Text("${sliceHeight.roundToInt()} px 단위로 잘라 갤러리에 저장 (약 ${(canvasHeight / sliceHeight).let { kotlin.math.ceil(it).toInt() }}장)", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = sliceHeight, onValueChange = { sliceHeight = it }, valueRange = 400f..4000f)
             OutlinedButton(onClick = { viewModel.exportWebtoonSlices(sliceHeight.roundToInt()) }) { Text("잘라서 갤러리에 저장") }
         }

@@ -39,6 +39,8 @@ internal val StudioDarkColors = darkColorScheme(
     surfaceContainerHighest = StudioRaised,
     outline = Color(0xFF3A3A42),
     outlineVariant = StudioRaised,
+    // Elevated surfaces keep the OLED token greys instead of being lifted with a blue tint.
+    surfaceTint = Color.Transparent,
 )
 
 internal val PanelBg = StudioPanel

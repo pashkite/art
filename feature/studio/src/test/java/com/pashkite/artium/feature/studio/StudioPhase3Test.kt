@@ -117,6 +117,17 @@ class StudioPhase3Test {
     }
 
     @Test
+    fun oledTokens_areTheAgreedValues_andElevationAddsNoTint() {
+        fun hex(c: androidx.compose.ui.graphics.Color) = Integer.toHexString(androidx.compose.ui.graphics.toArgb(c)).uppercase()
+        assertThat(hex(StudioDarkColors.background)).isEqualTo("FF000000")
+        assertThat(hex(StudioDarkColors.surface)).isEqualTo("FF0E0E10")
+        assertThat(hex(StudioDarkColors.surfaceVariant)).isEqualTo("FF16161A")
+        assertThat(hex(StudioDarkColors.secondaryContainer)).isEqualTo("FF1F1F24")
+        assertThat(StudioDarkColors.surfaceTint.alpha).isEqualTo(0f)
+        assertThat(StudioTouchTarget.value).isAtLeast(48f)
+    }
+
+    @Test
     fun lessonGuide_isBuiltFromTheBundledCurriculum() {
         val bundle = CurriculumLoader(ctx).load()
         val guide = buildLessonGuide(bundle, "F01-01", showAdultNude = false)

@@ -195,7 +195,8 @@ private fun LessonStepView(guide: LessonGuide, step: Int, onStep: (Int) -> Unit,
                 onClick = onSend,
                 modifier = Modifier.fillMaxWidth().heightIn(min = StudioTouchTarget).testTag("send_guide_to_canvas"),
             ) {
-                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                // Icon-only on the small phone card, so it carries the label for TalkBack.
+                Icon(Icons.Filled.Download, contentDescription = if (compact) "캔버스 가이드로 보내기" else null, modifier = Modifier.size(18.dp))
                 if (!compact) {
                     Spacer(Modifier.width(6.dp))
                     Text("캔버스 가이드로 보내기")
