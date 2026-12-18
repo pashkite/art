@@ -197,7 +197,8 @@ internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: Stu
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
         Column(
-            modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
+            // Capped so the brush list above keeps room for several brushes; the properties scroll.
+            modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text("도구 속성", style = MaterialTheme.typography.labelMedium, color = Color(0xFFA9A9B0))
