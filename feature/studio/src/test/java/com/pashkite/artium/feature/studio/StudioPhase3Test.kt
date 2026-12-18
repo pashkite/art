@@ -139,6 +139,18 @@ class StudioPhase3Test {
     }
 
     @Test
+    fun phoneLessonCard_sitsAwayFromTheSlidersAndTheToolRail() {
+        val right = com.pashkite.artium.core.model.HandMode.RIGHT
+        val left = com.pashkite.artium.core.model.HandMode.LEFT
+        // 간단: sliders on the thumb side (right for right hand) → card on the left.
+        assertThat(lessonPipAtStart(StudioMode.BEGINNER, right)).isTrue()
+        assertThat(lessonPipAtStart(StudioMode.BEGINNER, left)).isFalse()
+        // 전문가: tool rail on the other side (left for right hand) → card on the right.
+        assertThat(lessonPipAtStart(StudioMode.ADVANCED, right)).isFalse()
+        assertThat(lessonPipAtStart(StudioMode.ADVANCED, left)).isTrue()
+    }
+
+    @Test
     fun splitPaneWidth_staysBetween320And380() {
         assertThat(clampLessonPaneWidth(200.dp)).isEqualTo(320.dp)
         assertThat(clampLessonPaneWidth(350.dp)).isEqualTo(350.dp)
