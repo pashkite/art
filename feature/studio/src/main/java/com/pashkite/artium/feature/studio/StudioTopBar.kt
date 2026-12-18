@@ -315,6 +315,7 @@ private fun WorkspaceMenuTitle(ui: StudioUiState, canvas: CanvasState, projectCo
     Row(
         modifier = Modifier
             .heightIn(min = StudioTouchTarget)
+            .widthIn(min = StudioTouchTarget)
             .clip(RoundedCornerShape(8.dp))
             .clickable { open = true }
             .semantics { contentDescription = "작업 공간 전환 · $title · ${dot.labelKo}" + if (rec) " · 타임랩스 녹화 중" else "" }

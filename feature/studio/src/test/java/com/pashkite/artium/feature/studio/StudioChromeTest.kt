@@ -43,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The studio's single top bar, its "더보기" sheet and the tablet panel rules: what each screen width shows,
@@ -100,7 +101,9 @@ class StudioChromeTest {
         return this
     }
 
+    // Robolectric's default screen is 320 × 470dp; give each test the screen it describes.
     @Test
+    @Config(qualifiers = PHONE)
     fun phoneBar_isOne48dpRow_withFourCoreButtonsAndMore() {
         setBar(wide = false, roomy = false)
 
@@ -124,6 +127,7 @@ class StudioChromeTest {
     }
 
     @Test
+    @Config(qualifiers = PHONE)
     fun phoneMoreSheet_holdsSaveTimelapseGridFocusModeAndHand_andHandIsSaved() {
         setBar(wide = false, roomy = false)
         composeRule.onNodeWithTag("studio_more_button").performClick()
@@ -144,6 +148,7 @@ class StudioChromeTest {
     }
 
     @Test
+    @Config(qualifiers = TABLET)
     fun tabletBar_showsWorkspaceTabsAndTools_andTabsSwitchWorkspace() {
         setBar(wide = true, roomy = true)
 
@@ -182,6 +187,10 @@ class StudioChromeTest {
 
     private fun hasAnyAncestorTag(tag: String) = androidx.compose.ui.test.hasAnyAncestor(hasTestTag(tag))
 }
+
+/** Pixel 7-class phone and Pixel Tablet in landscape. */
+private const val PHONE = "w411dp-h891dp-port"
+private const val TABLET = "w1280dp-h800dp-land"
 
 private class ChromeFakeSettings : SettingsRepository {
     private val flow = MutableStateFlow(UserSettings())
