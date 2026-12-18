@@ -274,6 +274,13 @@ internal data class LessonGuideState(
     val onClose: () -> Unit,
 )
 
+/**
+ * Which top corner the phone lesson card takes: the side away from the 간단 size/opacity sliders (thumb
+ * side) or from the 전문가 tool rail (the other side).
+ */
+internal fun lessonPipAtStart(mode: StudioMode, hand: HandMode): Boolean =
+    (mode == StudioMode.BEGINNER) != (hand == HandMode.LEFT)
+
 /** Opacity of the floating pills over the canvas: faded while a stroke is drawn, full otherwise. */
 internal fun floatingPillAlpha(drawing: Boolean): Float = if (drawing) 0.18f else 1f
 
@@ -706,7 +713,10 @@ private fun DrawingWorkspaceContent(
                     onStep = lesson.onStep,
                     onClose = lesson.onClose,
                     viewModel = viewModel,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    // Opposite the 간단 sliders / 전문가 tool rail, so the card never covers them.
+                    modifier = Modifier
+                        .align(if (lessonPipAtStart(ui.studioMode, ui.handMode)) Alignment.TopStart else Alignment.TopEnd)
+                        .padding(8.dp),
                 )
             }
             quickMenuAt?.let { at ->
