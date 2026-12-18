@@ -185,6 +185,12 @@ data class HoverCursorState(
     val documentPosition: Vec2 = Vec2(0f, 0f),
     val toolType: StylusToolType = StylusToolType.STYLUS,
     val distancePx: Float = 0f,
+    /** Pen tilt from upright, radians (0..π/2); 0 when the device does not report tilt. */
+    val tiltRadians: Float = 0f,
+    /** Pen orientation in screen space, radians (0 = pointing up, π/2 = right), as Android reports it. */
+    val screenOrientationRadians: Float = 0f,
+    /** Whether the device declares the tilt axis (same check as strokes, see StylusMotionExtractor). */
+    val tiltSupported: Boolean = false,
 )
 
 /**
@@ -287,6 +293,26 @@ object StylusMotionExtractor {
     private fun axisSupported(event: MotionEvent, axis: Int, toolType: StylusToolType): Boolean {
         val device = event.device ?: return toolType == StylusToolType.STYLUS || toolType == StylusToolType.ERASER
         return device.getMotionRange(axis, event.source) != null
+    }
+
+    /**
+     * Hover cursor for a hovering pen: position in document space, and tilt and screen orientation when
+     * the device declares those axes (the same declared-axis check strokes use).
+     */
+    fun hoverCursor(event: MotionEvent, viewport: ViewportTransform): HoverCursorState {
+        val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
+        val tiltOk = isTiltAxisSupported(event, tool)
+        val orientationOk = isOrientationAxisSupported(event, tool)
+        val rawOrientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, 0)
+        return HoverCursorState(
+            visible = true,
+            documentPosition = viewport.screenToDocument(event.x, event.y),
+            toolType = tool,
+            distancePx = event.getAxisValue(MotionEvent.AXIS_DISTANCE),
+            tiltRadians = if (tiltOk) sanitizeTilt(event.getAxisValue(MotionEvent.AXIS_TILT, 0)) else 0f,
+            screenOrientationRadians = if (orientationOk && rawOrientation.isFinite()) rawOrientation else 0f,
+            tiltSupported = tiltOk,
+        )
     }
 
     fun extractHistoricalAndCurrent(

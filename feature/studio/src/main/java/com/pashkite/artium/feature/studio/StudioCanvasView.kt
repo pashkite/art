@@ -14,6 +14,10 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -25,6 +29,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.setFrom
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
@@ -151,6 +156,10 @@ class CanvasEditing(
     val onRuler: (Vec2, Vec2) -> Unit = { _, _ -> },
 )
 
+/** Hold time and travel (px) for a finger long press to open the quick menu. */
+internal const val QUICK_MENU_HOLD_MS = 500L
+private const val QUICK_MENU_SLOP_PX = 24f
+
 /** Finger travel (px) or twist below which a two/three-finger touch still counts as a tap (undo/redo). */
 private const val TAP_SLOP_PX = 24f
 private const val TAP_TWIST_RAD = 0.08f
@@ -181,6 +190,13 @@ fun StudioCanvasView(
     onColorPicked: (Long) -> Unit = {},
     onStrokeCommitted: (StrokeRecord) -> Unit = {},
     onCanvasEdited: () -> Unit = {},
+    /** True while a stroke (or other drag) is being drawn; the studio dims its floating pills meanwhile. */
+    onDrawingActiveChanged: (Boolean) -> Unit = {},
+    /**
+     * Opens the radial quick menu at a screen point: a finger held still for [QUICK_MENU_HOLD_MS], or a
+     * pen touch with the side button held.
+     */
+    onQuickMenu: (Offset) -> Unit = {},
     viewState: CanvasViewState = rememberCanvasViewState(),
     editing: CanvasEditing = CanvasEditing(),
     modifier: Modifier = Modifier,
@@ -275,7 +291,25 @@ fun StudioCanvasView(
         }
     }
 
+    var drawingActive by remember { mutableStateOf(false) }
+    fun setDrawingActive(active: Boolean) {
+        if (drawingActive != active) {
+            drawingActive = active
+            onDrawingActiveChanged(active)
+        }
+    }
+
+    // Long press → quick menu: a finger that stays within the slop for the hold time.
+    val scope = rememberCoroutineScope()
+    var longPressJob by remember { mutableStateOf<Job?>(null) }
+    val longPressStart = remember { FloatArray(2) }
+    fun cancelLongPress() {
+        longPressJob?.cancel()
+        longPressJob = null
+    }
+
     fun cancelActiveStroke() {
+        setDrawingActive(false)
         activePointerId = -1
         activeRawPoints.clear()
         preview.clear()
@@ -344,15 +378,9 @@ fun StudioCanvasView(
                 val viewport = viewState.viewport
                 when (event.actionMasked) {
                     MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-                        val tool = InputFilterPolicy.fromMotionToolType(event.getToolType(0))
-                        val doc = viewport.screenToDocument(event.x, event.y)
-                        isStylusActive = tool == StylusToolType.STYLUS || tool == StylusToolType.ERASER
-                        hoverCursor = HoverCursorState(
-                            visible = true,
-                            documentPosition = doc,
-                            toolType = tool,
-                            distancePx = event.getAxisValue(MotionEvent.AXIS_DISTANCE),
-                        )
+                        val cursor = StylusMotionExtractor.hoverCursor(event, viewport)
+                        isStylusActive = cursor.toolType == StylusToolType.STYLUS || cursor.toolType == StylusToolType.ERASER
+                        hoverCursor = cursor
                         true
                     }
                     MotionEvent.ACTION_HOVER_EXIT -> {
@@ -368,11 +396,31 @@ fun StudioCanvasView(
                         if (tool == StylusToolType.STYLUS || tool == StylusToolType.ERASER) {
                             isStylusActive = true
                         }
+                        // Pen side button held while touching: open the quick menu instead of drawing.
+                        if (tool == StylusToolType.STYLUS && event.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY)) {
+                            activePointerId = -1
+                            onQuickMenu(Offset(event.x, event.y))
+                            return@pointerInteropFilter true
+                        }
+                        // A finger held still opens the quick menu (also in S Pen-only mode, where fingers
+                        // do not draw); any stroke the finger had started is discarded then.
+                        cancelLongPress()
+                        if (tool == StylusToolType.FINGER) {
+                            longPressStart[0] = event.x
+                            longPressStart[1] = event.y
+                            longPressJob = scope.launch {
+                                delay(QUICK_MENU_HOLD_MS)
+                                cancelActiveStroke()
+                                longPressJob = null
+                                onQuickMenu(Offset(longPressStart[0], longPressStart[1]))
+                            }
+                        }
                         if (!policy.shouldAcceptPointer(tool, event.getTouchMajor(0), isStylusActive && tool == StylusToolType.FINGER)) {
                             return@pointerInteropFilter true
                         }
                         activePointerId = event.getPointerId(0)
                         activeRawPoints.clear()
+                        setDrawingActive(true)
                         val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, 0, viewport)
                         activeRawPoints.addAll(pts)
                         pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it, pts) }
@@ -447,6 +495,7 @@ fun StudioCanvasView(
                             // A hand resting on the screen while the S Pen draws must not stop the stroke.
                             return@pointerInteropFilter true
                         }
+                        cancelLongPress()
                         maxPointersInGesture = maxOf(maxPointersInGesture, event.pointerCount)
                         // A second finger turns the touch into navigation (or an undo/redo tap): the
                         // finger stroke that had just started is discarded, as before.
@@ -454,6 +503,11 @@ fun StudioCanvasView(
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        if (longPressJob != null &&
+                            hypot(event.x - longPressStart[0], event.y - longPressStart[1]) > QUICK_MENU_SLOP_PX
+                        ) {
+                            cancelLongPress()
+                        }
                         if (event.pointerCount >= 2 && gestureIds[0] != -1) {
                             continueNavigation(event)
                         } else if (activePointerId != -1) {
@@ -490,6 +544,7 @@ fun StudioCanvasView(
                         true
                     }
                     MotionEvent.ACTION_UP -> {
+                        cancelLongPress()
                         val tapDuration = event.eventTime - gestureStartTimeMs
                         val wasTap = !gestureMoved
                         var edited = false
@@ -534,6 +589,7 @@ fun StudioCanvasView(
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
+                        cancelLongPress()
                         // Cleanly discard cancelled strokes (e.g., palm rejection / OS interrupt)
                         cancelActiveStroke()
                         gestureIds[0] = -1
@@ -804,19 +860,64 @@ fun StudioCanvasView(
                 }
             }
 
-            // S-Pen hover cursor ring
+            // S Pen hover cursor: the brush's footprint at the pen's current tilt (an ellipse for tilt brushes
+            // when the pen reports tilt), plus a tick showing which way the pen leans.
             val hover = hoverCursor
             if (hover.visible) {
                 val hp = vp.documentToScreen(hover.documentPosition.x, hover.documentPosition.y)
-                drawCircle(
-                    color = Color(0xAA4F46E5),
-                    radius = (state.brushSizePx * 0.5f * vp.scale).coerceIn(4f, 80f),
-                    center = Offset(hp.x, hp.y),
-                    style = Stroke(width = 1.5f),
-                )
+                val shape = hoverCursorShape(hover, state.brushSizePx, vp.scale, state.selectedBrush)
+                val center = Offset(hp.x, hp.y)
+                rotate(degrees = shape.rotationDegrees, pivot = center) {
+                    val outline = androidx.compose.ui.geometry.Size(shape.majorRadius * 2f, shape.minorRadius * 2f)
+                    val topLeft = Offset(center.x - shape.majorRadius, center.y - shape.minorRadius)
+                    drawOval(Color(0x99000000), topLeft, outline, style = Stroke(width = 3f))
+                    drawOval(Color(0xFFE6E6E8), topLeft, outline, style = Stroke(width = 1.5f))
+                }
+                if (shape.leanLength > 0f) {
+                    val end = Offset(
+                        center.x + shape.leanLength * kotlin.math.sin(hover.screenOrientationRadians),
+                        center.y - shape.leanLength * kotlin.math.cos(hover.screenOrientationRadians),
+                    )
+                    drawLine(Color(0xFF5B8DEF), center, end, strokeWidth = 2f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+                drawCircle(Color(0xFFE6E6E8), radius = 1.5f, center = center)
             }
         }
     }
+}
+
+/** Screen-space shape of the hover cursor. */
+internal data class HoverCursorShape(
+    val majorRadius: Float,
+    val minorRadius: Float,
+    val rotationDegrees: Float,
+    /** Length of the lean tick (0 when the pen reports no tilt or stands upright). */
+    val leanLength: Float,
+)
+
+/**
+ * The brush footprint for a hovering pen, in screen pixels: the brush radius at the current zoom, widened
+ * into an ellipse by the same tilt dynamics the strokes use (only for tilt brushes, and only when the pen
+ * declares the tilt axis). The lean tick grows with tilt, in the pen's screen orientation.
+ */
+internal fun hoverCursorShape(
+    hover: HoverCursorState,
+    brushSizePx: Float,
+    viewScale: Float,
+    preset: com.pashkite.artium.core.drawing.brush.BrushPreset,
+): HoverCursorShape {
+    val fp = com.pashkite.artium.core.drawing.brush.BrushTiltDynamics.computeFootprint(
+        baseRadiusPx = (brushSizePx * 0.5f).coerceAtLeast(0.5f),
+        tiltRad = hover.tiltRadians,
+        orientationRad = hover.screenOrientationRadians,
+        tiltAxisSupported = hover.tiltSupported,
+        preset = preset,
+    )
+    val major = (fp.majorRadiusPx * viewScale).coerceIn(4f, 160f)
+    val minor = (fp.minorRadiusPx * viewScale).coerceIn(3f, major)
+    val tiltFraction = if (hover.tiltSupported) (hover.tiltRadians / (Math.PI.toFloat() / 2f)).coerceIn(0f, 1f) else 0f
+    val lean = if (tiltFraction > 0.05f) major + 6f + 18f * tiltFraction else 0f
+    return HoverCursorShape(major, minor, fp.rotationDegrees, lean)
 }
 
 private fun commitActiveStroke(

@@ -71,17 +71,14 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -93,7 +90,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -113,6 +109,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -127,7 +127,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import com.pashkite.artium.core.drawing.media.ScreentonePattern
-import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
 import com.pashkite.artium.core.model.HandMode
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.Project
@@ -142,13 +141,25 @@ import java.util.Locale
 fun StudioScreen(
     modifier: Modifier = Modifier,
     onExit: (() -> Unit)? = null,
+    /** Lesson opened from 학습 ("스튜디오에서 열기"): its diagrams and references dock beside the canvas. */
+    lessonId: String? = null,
     viewModel: StudioViewModel = hiltViewModel(),
+    lessonGuideViewModel: LessonGuideViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.uiState.collectAsState()
     val canvasState by viewModel.drawingController.state.collectAsState()
     val animState by viewModel.animationController.state.collectAsState()
     val activeProjects by viewModel.activeProjects.collectAsState()
     val trashedProjects by viewModel.trashedProjects.collectAsState()
+    val lessonGuide by lessonGuideViewModel.guide.collectAsState()
+    val lessonStep by lessonGuideViewModel.step.collectAsState()
+    LaunchedEffect(lessonId) {
+        if (lessonId != null) {
+            lessonGuideViewModel.load(lessonId)
+            // A lesson is drawn on the canvas: open the drawing workspace.
+            viewModel.selectWorkspaceTab(StudioWorkspaceTab.CANVAS)
+        }
+    }
 
     // Flush auto-save safely when app transitions to background
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -218,6 +229,9 @@ fun StudioScreen(
             StudioWorkspaceTab.CANVAS -> DrawingWorkspaceContent(
                 ui = ui,
                 viewModel = viewModel,
+                lesson = lessonGuide?.let { g ->
+                    LessonGuideState(g, lessonStep, lessonGuideViewModel::setStep, lessonGuideViewModel::close)
+                },
             )
             StudioWorkspaceTab.GALLERY -> GalleryWorkspaceContent(
                 activeProjects = activeProjects,
@@ -228,6 +242,10 @@ fun StudioScreen(
                 onRenameProject = viewModel::renameProject,
                 onTrash = viewModel::moveProjectToTrash,
                 onRestore = viewModel::restoreProjectFromTrash,
+                onDuplicate = viewModel::duplicateProject,
+                onExportPng = viewModel::exportProjectPng,
+                onExportPsd = viewModel::exportProjectPsd,
+                layerCount = viewModel::layerCountOf,
             )
             StudioWorkspaceTab.WEBTOON -> WebtoonWorkspaceContent(
                 ui = ui,
@@ -248,6 +266,17 @@ fun StudioScreen(
     }
 }
 
+/** A lesson docked in the studio, with its shown diagram and actions. */
+internal data class LessonGuideState(
+    val guide: LessonGuide,
+    val step: Int,
+    val onStep: (Int) -> Unit,
+    val onClose: () -> Unit,
+)
+
+/** Opacity of the floating pills over the canvas: faded while a stroke is drawn, full otherwise. */
+internal fun floatingPillAlpha(drawing: Boolean): Float = if (drawing) 0.18f else 1f
+
 /** Tablet widths below this start with the sub tool panel closed. */
 internal val SUB_TOOL_AUTO_COLLAPSE_BELOW = 1100.dp
 
@@ -262,6 +291,7 @@ internal fun subToolPanelOpen(width: androidx.compose.ui.unit.Dp, saved: Boolean
 private fun DrawingWorkspaceContent(
     ui: StudioUiState,
     viewModel: StudioViewModel,
+    lesson: LessonGuideState? = null,
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
@@ -299,6 +329,14 @@ private fun DrawingWorkspaceContent(
             if (subToolOpen) SubToolPanel(ui, canvasState, viewModel, onCollapse = toggleSubTool)
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // While a stroke is drawn the floating pills over the canvas fade back so they do not block the view.
+            var drawingActive by remember { mutableStateOf(false) }
+            var quickMenuAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+            val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = floatingPillAlpha(drawingActive),
+                animationSpec = androidx.compose.animation.core.tween(if (drawingActive) 120 else 280),
+                label = "pill-dim",
+            )
             StudioCanvasView(
                 controller = viewModel.drawingController,
                 activeTool = ui.activeTool,
@@ -312,6 +350,8 @@ private fun DrawingWorkspaceContent(
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
                 onCanvasEdited = viewModel::notifyCanvasEdited,
                 onColorPicked = viewModel::commitBrushColor,
+                onDrawingActiveChanged = { drawingActive = it },
+                onQuickMenu = { quickMenuAt = it },
                 viewState = canvasView,
                 editing = CanvasEditing(
                     selection = ui.selection,
@@ -326,7 +366,7 @@ private fun DrawingWorkspaceContent(
                 ),
                 modifier = Modifier.fillMaxSize(),
             )
-            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp))
+            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp).alpha(pillAlpha))
             ui.transform?.let { t ->
                 TransformBar(t, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
@@ -346,7 +386,8 @@ private fun DrawingWorkspaceContent(
                     tonalElevation = 4.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(12.dp),
+                        .padding(12.dp)
+                        .alpha(pillAlpha),
                 ) {
                     IconButton(onClick = viewModel::toggleFocusMode) {
                         Icon(Icons.Filled.FullscreenExit, contentDescription = "집중 모드 종료")
@@ -354,61 +395,27 @@ private fun DrawingWorkspaceContent(
                 }
             }
 
-            if (!ui.focusMode && !wide && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE) {
-                val railAlignment = if (ui.handMode == HandMode.LEFT) Alignment.CenterEnd else Alignment.CenterStart
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(railAlignment)
-                        .padding(8.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.BRUSH) }) {
-                            Icon(
-                                Icons.Filled.Brush,
-                                contentDescription = "브러시 도구",
-                                tint = if (ui.activeTool == StudioTool.BRUSH) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.ERASER) }) {
-                            Icon(
-                                Icons.Filled.AutoFixHigh,
-                                contentDescription = "지우개 도구",
-                                tint = if (ui.activeTool == StudioTool.ERASER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.SMART_FILL) }) {
-                            Icon(
-                                Icons.Filled.FormatColorFill,
-                                contentDescription = "스마트 채색",
-                                tint = if (ui.activeTool == StudioTool.SMART_FILL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.EYEDROPPER) }) {
-                            Icon(
-                                Icons.Filled.Colorize,
-                                contentDescription = "스포이트",
-                                tint = if (ui.activeTool == StudioTool.EYEDROPPER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        if (ui.studioMode == StudioMode.ADVANCED) {
-                            IconButton(onClick = { viewModel.selectTool(StudioTool.LIQUIFY) }) {
-                                Icon(
-                                    Icons.Filled.Tune,
-                                    contentDescription = "리퀴파이",
-                                    tint = if (ui.activeTool == StudioTool.LIQUIFY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            IconButton(onClick = viewModel::cycleGridGuide) {
-                                Icon(Icons.Filled.GridOn, contentDescription = "격자 전환")
-                            }
-                        }
-                        EditingToolButtons(ui, viewModel)
-                    }
+            // Phone modes (top bar 간단 | 전문가): 간단 floats size/opacity on the thumb side's edge; 전문가 shows the
+            // micro tool rail on the other edge. Both fade while a stroke is drawn.
+            if (!ui.focusMode && !wide) {
+                val leftHanded = ui.handMode == HandMode.LEFT
+                if (ui.studioMode == StudioMode.BEGINNER) {
+                    FloatingSizeOpacitySliders(
+                        canvasState,
+                        viewModel,
+                        Modifier
+                            .align(if (leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
+                            .padding(6.dp)
+                            .alpha(pillAlpha),
+                    )
+                } else {
+                    ProMicroToolRail(
+                        ui,
+                        viewModel,
+                        Modifier
+                            .align(if (leftHanded) Alignment.CenterEnd else Alignment.CenterStart)
+                            .alpha(pillAlpha),
+                    )
                 }
             }
 
@@ -665,132 +672,12 @@ private fun DrawingWorkspaceContent(
             }
 
             if (ui.showTimelapsePanel) {
-                Surface(
-                    tonalElevation = 6.dp,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .align(panelAlignment)
-                        .padding(12.dp)
-                        .width(300.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("타임랩스 녹화 · MP4 내보내기", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "상태: ${ui.timelapseState.labelKo} · 편집 명령 ${canvasState.commandCount}건\n" +
-                                "새 그림은 녹화가 자동으로 켜집니다. 영상 파일은 아래 'MP4 저장'을 눌러야 만들어지며, 갤러리의 Movies/Artium 폴더에 저장됩니다.\n" +
-                                "참고/비공개 레이어·UI는 자동 제외 (무워터마크)",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (ui.timelapseState == TimelapseRecordingState.ENCODING) {
-                            LinearProgressIndicator(
-                                progress = { ui.timelapseProgress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text("인코딩 진행률: ${(ui.timelapseProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
-                        }
-                        TimelapseResolution.entries.forEach { res ->
-                            FilterChip(
-                                selected = ui.timelapseResolution == res,
-                                onClick = { viewModel.selectTimelapseResolution(res) },
-                                label = { Text(res.labelKo) },
-                                enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        // Playback speed for the saved video (owner request 2026-12-06).
-                        val drawingMs = remember(canvasState.commandCount, ui.timelapseState) { viewModel.timelapseDrawingMs() }
-                        Text(
-                            "재생 속도 · 그린 시간 약 ${formatMinutesKo(drawingMs)} → 영상 약 " +
-                                "${com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.durationSeconds(drawingMs, ui.timelapseSpeed)}초 (+끝 화면 1.5초)",
-                            style = MaterialTheme.typography.labelMedium.tnum(),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
-                            com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.OPTIONS.forEach { speed ->
-                                FilterChip(
-                                    selected = ui.timelapseSpeed == speed,
-                                    onClick = { viewModel.selectTimelapseSpeed(speed) },
-                                    label = { Text(com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.label(speed)) },
-                                    enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (ui.timelapseState != TimelapseRecordingState.RECORDING && ui.timelapseState != TimelapseRecordingState.PAUSED) {
-                                Button(
-                                    onClick = viewModel::startTimelapseRecording,
-                                    enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.FiberManualRecord, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("녹화 시작")
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = viewModel::toggleTimelapsePause,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(if (ui.timelapseState == TimelapseRecordingState.PAUSED) "재개" else "일시정지")
-                                }
-                            }
-                            if (ui.timelapseState == TimelapseRecordingState.RECORDING ||
-                                ui.timelapseState == TimelapseRecordingState.PAUSED ||
-                                ui.timelapseState == TimelapseRecordingState.ENCODING
-                            ) {
-                                OutlinedButton(
-                                    onClick = viewModel::cancelTimelapseRecording,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("취소")
-                                }
-                            }
-                        }
-                        Button(
-                            onClick = { viewModel.stopAndExportTimelapseMp4() },
-                            enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("MP4 저장 (갤러리 Movies/Artium)")
-                        }
-                        ui.lastExportedMp4?.let { mp4 ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                GalleryMediaStoreExporter.createViewIntent(mp4.uri, "video/mp4"),
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("영상 재생")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                GalleryMediaStoreExporter.createShareIntent(mp4.uri, "video/mp4", "타임랩스 MP4 공유"),
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("공유")
-                                }
-                            }
-                        }
-                    }
-                }
+                TimelapseSheet(
+                    ui = ui,
+                    commandCount = canvasState.commandCount,
+                    viewModel = viewModel,
+                    onDismiss = viewModel::toggleTimelapsePanel,
+                )
             }
             if (ui.showEditPanel) {
                 EditPanel(
@@ -812,6 +699,34 @@ private fun DrawingWorkspaceContent(
                     onClose = viewModel::closeReferenceWindow,
                 )
             }
+            if (lesson != null && !wide && !ui.focusMode) {
+                LessonPipCard(
+                    guide = lesson.guide,
+                    step = lesson.step,
+                    onStep = lesson.onStep,
+                    onClose = lesson.onClose,
+                    viewModel = viewModel,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                )
+            }
+            quickMenuAt?.let { at ->
+                RadialQuickMenu(
+                    center = at,
+                    items = quickMenuItems(
+                        canUndo = canvasState.canUndo,
+                        canRedo = canvasState.canRedo,
+                        onUndo = { viewModel.drawingController.undo(); viewModel.notifyCanvasEdited() },
+                        onRedo = { viewModel.drawingController.redo(); viewModel.notifyCanvasEdited() },
+                        onEyedropper = { viewModel.selectTool(StudioTool.EYEDROPPER) },
+                        onFlipView = canvasView::toggleMirror,
+                        onClearLayer = { viewModel.clearLayer(canvasState.activeLayerId) },
+                    ),
+                    onDismiss = { quickMenuAt = null },
+                )
+            }
+        }
+        if (lesson != null && wide && !ui.focusMode) {
+            LessonSplitPane(lesson.guide, lesson.step, lesson.onStep, lesson.onClose, viewModel)
         }
         if (wide && !ui.focusMode) {
             if (ui.colorLayerPanelExpanded) {
@@ -821,8 +736,12 @@ private fun DrawingWorkspaceContent(
             }
         }
         }
-        if (!wide && !ui.focusMode && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.FULL) {
-            MobileToolBars(ui, canvasState, viewModel, onOpenBrushPicker = viewModel::toggleBrushPanel)
+        if (!wide && !ui.focusMode) {
+            if (ui.studioMode == StudioMode.BEGINNER) {
+                SimpleThumbDock(ui, canvasState, viewModel)
+            } else {
+                ProBottomPanel(ui, canvasState, viewModel)
+            }
         }
     }
     }
@@ -839,6 +758,10 @@ private fun GalleryWorkspaceContent(
     onRenameProject: (Project, String) -> Unit,
     onTrash: (String) -> Unit,
     onRestore: (String) -> Unit,
+    onDuplicate: (Project) -> Unit = {},
+    onExportPng: (Project) -> Unit = {},
+    onExportPsd: (Project) -> Unit = {},
+    layerCount: suspend (Project) -> Int? = { null },
 ) {
     var newTitle by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<Project?>(null) }
@@ -887,12 +810,18 @@ private fun GalleryWorkspaceContent(
         )
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val columns = galleryColumns(maxWidth)
+    val fullSpan: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan =
+        { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
+        modifier = Modifier.fillMaxSize().testTag("gallery_grid"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(span = fullSpan) {
             NewCanvasSection(
                 title = newTitle,
                 onTitleChange = { newTitle = it },
@@ -902,63 +831,33 @@ private fun GalleryWorkspaceContent(
                 },
             )
         }
-        item { Text("저장된 내 작품 (${activeProjects.size}) · 탭하여 열기", style = MaterialTheme.typography.titleMedium) }
-        items(activeProjects, key = { it.id }) { proj ->
-            val thumbBitmap = remember(proj.thumbnailPath, proj.updatedAtMs) {
-                proj.thumbnailPath?.let { path ->
-                    val f = File(path)
-                    if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
-                }
-            }
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenProject(proj) },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        if (thumbBitmap != null) {
-                            Image(
-                                bitmap = thumbBitmap.asImageBitmap(),
-                                contentDescription = "${proj.name} 썸네일",
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        Column {
-                            Text(
-                                text = if (proj.id == currentProjectId) "${proj.name} (편집 중)" else proj.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (proj.id == currentProjectId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text("${projectTypeKo(proj.type)} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall.tnum())
-                            Text("수정: ${dateFmt.format(Date(proj.updatedAtMs))}", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Row {
-                        IconButton(onClick = {
-                            renameInput = proj.name
-                            renameTarget = proj
-                        }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "이름 변경")
-                        }
-                        IconButton(onClick = { deleteConfirmTarget = proj }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "휴지통으로 이동")
-                        }
-                    }
-                }
-            }
+        item(span = fullSpan) {
+            Text("저장된 내 작품 (${activeProjects.size}) · 탭하여 열기", style = MaterialTheme.typography.titleMedium.tnum())
+        }
+        items(activeProjects.size, key = { activeProjects[it].id }) { index ->
+            val proj = activeProjects[index]
+            GalleryCard(
+                project = proj,
+                editing = proj.id == currentProjectId,
+                dateText = dateFmt.format(Date(proj.updatedAtMs)),
+                layerCount = layerCount,
+                onOpen = { onOpenProject(proj) },
+                onExportPng = { onExportPng(proj) },
+                onExportPsd = { onExportPsd(proj) },
+                onDuplicate = { onDuplicate(proj) },
+                onRename = {
+                    renameInput = proj.name
+                    renameTarget = proj
+                },
+                onTrash = { deleteConfirmTarget = proj },
+            )
         }
         if (trashedProjects.isNotEmpty()) {
-            item { Text("휴지통 (30일 보관 · ${trashedProjects.size})", style = MaterialTheme.typography.titleMedium) }
-            items(trashedProjects, key = { it.id }) { proj ->
+            item(span = fullSpan) {
+                Text("휴지통 (30일 보관 · ${trashedProjects.size})", style = MaterialTheme.typography.titleMedium.tnum())
+            }
+            items(trashedProjects.size, key = { trashedProjects[it].id }, span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { index ->
+                val proj = trashedProjects[index]
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -969,6 +868,123 @@ private fun GalleryWorkspaceContent(
                         IconButton(onClick = { onRestore(proj.id) }) {
                             Icon(Icons.Filled.Restore, contentDescription = "복원")
                         }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+/** Gallery columns: two on phones, four from 600dp (tablets, foldables open). */
+internal fun galleryColumns(width: androidx.compose.ui.unit.Dp): Int = if (width >= 600.dp) 4 else 2
+
+/** "4096² · 4L" for a square canvas, "800×6400 · 2L" otherwise; layers left out while unknown. */
+internal fun resolutionBadge(widthPx: Int, heightPx: Int, layers: Int?): String {
+    val size = if (widthPx == heightPx) "$widthPx²" else "$widthPx×$heightPx"
+    return if (layers != null) "$size · ${layers}L" else size
+}
+
+/**
+ * One artwork in the gallery grid: a square tile with the thumbnail fitted inside (its proportions kept),
+ * resolution and layer badge, and a menu with quick PNG/PSD export, duplicate, rename and trash.
+ */
+@Composable
+private fun GalleryCard(
+    project: Project,
+    editing: Boolean,
+    dateText: String,
+    layerCount: suspend (Project) -> Int?,
+    onOpen: () -> Unit,
+    onExportPng: () -> Unit,
+    onExportPsd: () -> Unit,
+    onDuplicate: () -> Unit,
+    onRename: () -> Unit,
+    onTrash: () -> Unit,
+) {
+    val thumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, project.thumbnailPath, project.updatedAtMs) {
+        value = withContext(Dispatchers.IO) {
+            project.thumbnailPath?.let { path ->
+                val f = File(path)
+                if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+            }
+        }
+    }
+    val layers by androidx.compose.runtime.produceState<Int?>(null, project.id, project.updatedAtMs) {
+        value = runCatching { layerCount(project) }.getOrNull()
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .testTag("gallery_card_${project.id}"),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = StudioPanel),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(StudioBlack),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumb
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "${project.name} 썸네일",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(6.dp),
+                )
+            } else {
+                Icon(Icons.Filled.Brush, contentDescription = null, tint = Color(0xFF6A6A72))
+            }
+            Surface(
+                color = Color(0xCC000000),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+            ) {
+                Text(
+                    resolutionBadge(project.widthPx, project.heightPx, layers),
+                    style = MaterialTheme.typography.labelSmall.tnum(),
+                    color = Color(0xFFE6E6E8),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            if (editing) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                ) {
+                    Text("편집 중", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(project.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(dateText, style = MaterialTheme.typography.labelSmall.tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "${project.name} 메뉴")
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    listOf(
+                        "PNG로 내보내기 (갤러리)" to onExportPng,
+                        "PSD로 내보내기 (다운로드)" to onExportPsd,
+                        "복제" to onDuplicate,
+                        "이름 변경" to onRename,
+                        "휴지통으로 이동" to onTrash,
+                    ).forEach { (label, action) ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                menuOpen = false
+                                action()
+                            },
+                        )
                     }
                 }
             }
@@ -1013,7 +1029,7 @@ private fun WebtoonWorkspaceContent(
         }
         item {
             Text("컷 나누기", style = MaterialTheme.typography.titleSmall)
-            Text("새 컷 높이 ${panelHeight.roundToInt()} px · 컷 사이 간격 ${gutter.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+            Text("새 컷 높이 ${panelHeight.roundToInt()} px · 컷 사이 간격 ${gutter.roundToInt()} px", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = panelHeight, onValueChange = { panelHeight = it }, valueRange = 160f..1600f)
             Slider(value = gutter, onValueChange = { gutter = it }, valueRange = 0f..400f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1067,7 +1083,7 @@ private fun WebtoonWorkspaceContent(
                 TextButton(onClick = { viewModel.deleteSpeechBubble(b.id) }) { Text("삭제") }
             }
         }
-        item { Text("미리보기 · 컷 ${ui.webtoonDoc.panels.size}개 · 말풍선 ${ui.webtoonDoc.bubbles.size}개 · 점선은 ${ui.webtoonDoc.sliceHeightPx}px 분할 위치", style = MaterialTheme.typography.titleSmall) }
+        item { Text("미리보기 · 컷 ${ui.webtoonDoc.panels.size}개 · 말풍선 ${ui.webtoonDoc.bubbles.size}개 · 점선은 ${ui.webtoonDoc.sliceHeightPx}px 분할 위치", style = MaterialTheme.typography.titleSmall.tnum()) }
         item {
             val doc = ui.webtoonDoc
             val measurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -1126,7 +1142,7 @@ private fun WebtoonWorkspaceContent(
         }
         item {
             Text("내보내기", style = MaterialTheme.typography.titleSmall)
-            Text("${sliceHeight.roundToInt()} px 단위로 잘라 갤러리에 저장 (약 ${(canvasHeight / sliceHeight).let { kotlin.math.ceil(it).toInt() }}장)", style = MaterialTheme.typography.labelSmall)
+            Text("${sliceHeight.roundToInt()} px 단위로 잘라 갤러리에 저장 (약 ${(canvasHeight / sliceHeight).let { kotlin.math.ceil(it).toInt() }}장)", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = sliceHeight, onValueChange = { sliceHeight = it }, valueRange = 400f..4000f)
             OutlinedButton(onClick = { viewModel.exportWebtoonSlices(sliceHeight.roundToInt()) }) { Text("잘라서 갤러리에 저장") }
         }

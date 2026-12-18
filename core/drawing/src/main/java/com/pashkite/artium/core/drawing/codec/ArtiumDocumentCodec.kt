@@ -175,6 +175,17 @@ object ArtiumDocumentCodec {
         }
     }
 
+    /**
+     * Number of layers in an `.artium` archive, read from the zip directory only (no image is decoded),
+     * for the gallery's "4L" badge. Null if the file is missing or unreadable.
+     */
+    fun layerCount(sourceFile: File): Int? = runCatching {
+        if (!sourceFile.exists()) return null
+        java.util.zip.ZipFile(sourceFile).use { zip ->
+            zip.entries().asSequence().count { it.name.startsWith("layers/layer_") && it.name.endsWith(".png") }
+        }
+    }.getOrNull()
+
     fun load(sourceFile: File): ArtiumDocumentData {
         require(sourceFile.exists()) { "Artium archive not found: ${sourceFile.absolutePath}" }
         // One streaming pass. Small entries (JSON, the command log, extras) are kept as bytes; layer and

@@ -61,3 +61,12 @@ enum class ArtiumTab(
 
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_STUDIO = "studio"
+
+/** Studio argument: the lesson whose diagrams and references are docked beside the canvas (optional). */
+const val ARG_LESSON_ID = "lessonId"
+
+/** Studio destination pattern; plain [ROUTE_STUDIO] still navigates here (the lesson is optional). */
+const val ROUTE_STUDIO_PATTERN = "$ROUTE_STUDIO?$ARG_LESSON_ID={$ARG_LESSON_ID}"
+
+/** Route that opens the studio with [lessonId] attached. */
+fun studioRouteForLesson(lessonId: String): String = "$ROUTE_STUDIO?$ARG_LESSON_ID=${android.net.Uri.encode(lessonId)}"

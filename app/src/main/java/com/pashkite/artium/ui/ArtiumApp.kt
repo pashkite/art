@@ -45,6 +45,9 @@ import com.pashkite.artium.feature.studio.StudioScreen
 import com.pashkite.artium.ui.navigation.ArtiumTab
 import com.pashkite.artium.ui.navigation.ROUTE_SETTINGS
 import com.pashkite.artium.ui.navigation.ROUTE_STUDIO
+import com.pashkite.artium.ui.navigation.ROUTE_STUDIO_PATTERN
+import com.pashkite.artium.ui.navigation.ARG_LESSON_ID
+import com.pashkite.artium.ui.navigation.studioRouteForLesson
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,15 +61,18 @@ fun ArtiumApp(
             onOpenPractice = onPractice,
         )
     },
-    learningContent: @Composable () -> Unit = { LearningHubScreen() },
+    learningContent: @Composable (onOpenInStudio: (String) -> Unit) -> Unit = { open -> LearningHubScreen(onOpenInStudio = open) },
     practiceContent: @Composable () -> Unit = { PracticeHubScreen() },
     libraryContent: @Composable () -> Unit = { LibraryScreen() },
     reviewContent: @Composable () -> Unit = { ReviewScreen() },
-    studioContent: @Composable (onExit: () -> Unit) -> Unit = { onExit -> StudioScreen(onExit = onExit) },
+    studioContent: @Composable (lessonId: String?, onExit: () -> Unit) -> Unit = { lessonId, onExit ->
+        StudioScreen(onExit = onExit, lessonId = lessonId)
+    },
     settingsContent: @Composable () -> Unit = { SettingsScreen() },
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: ArtiumTab.HOME.route
+    // The studio destination carries an optional "?lessonId=" pattern; compare by the bare route.
+    val currentRoute = navBackStackEntry?.destination?.route?.substringBefore('?') ?: ArtiumTab.HOME.route
     val isSubRoute = currentRoute == ROUTE_SETTINGS || currentRoute == ROUTE_STUDIO
     val useNavRail = windowWidthSizeClass != WindowWidthSizeClass.Compact
 
@@ -216,7 +222,7 @@ fun ArtiumApp(
                 }
                 composable(ArtiumTab.LEARNING.route) {
                     Box(modifier = Modifier.fillMaxSize().testTag("screen_${ArtiumTab.LEARNING.route}")) {
-                        learningContent()
+                        learningContent { lessonId -> navController.navigate(studioRouteForLesson(lessonId)) }
                     }
                 }
                 composable(ArtiumTab.PRACTICE.route) {
@@ -234,9 +240,19 @@ fun ArtiumApp(
                         reviewContent()
                     }
                 }
-                composable(ROUTE_STUDIO) {
+                composable(
+                    ROUTE_STUDIO_PATTERN,
+                    arguments = listOf(
+                        androidx.navigation.navArgument(ARG_LESSON_ID) {
+                            type = androidx.navigation.NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { entry ->
                     Box(modifier = Modifier.fillMaxSize().testTag("screen_$ROUTE_STUDIO")) {
-                        studioContent { navController.popBackStack() }
+                        // Back pops only the studio, so a lesson opened from 학습 is shown again where it was.
+                        studioContent(entry.arguments?.getString(ARG_LESSON_ID)) { navController.popBackStack() }
                     }
                 }
                 composable(ROUTE_SETTINGS) {

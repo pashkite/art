@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.platform.testTag
+import com.google.common.truth.Truth.assertThat
 import com.pashkite.artium.ui.ArtiumApp
 import com.pashkite.artium.ui.navigation.ArtiumTab
 import com.pashkite.artium.ui.navigation.ROUTE_SETTINGS
@@ -28,11 +30,11 @@ class ArtiumShellTest {
                 ArtiumApp(
                     windowWidthSizeClass = widthSizeClass,
                     homeContent = { _, _, _ -> Text("home") },
-                    learningContent = { Text("learning") },
+                    learningContent = { _ -> Text("learning") },
                     practiceContent = { Text("practice") },
                     libraryContent = { Text("library") },
                     reviewContent = { Text("review") },
-                    studioContent = { _ -> Text("studio") },
+                    studioContent = { _, _ -> Text("studio") },
                     settingsContent = { Text("settings") },
                 )
             }
@@ -59,6 +61,43 @@ class ArtiumShellTest {
 
         composeRule.onNodeWithTag("nav_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_nav_bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun lessonOpensInStudioWithItsId_andBackReturnsToTheLesson() {
+        var studioLesson: String? = "unset"
+        composeRule.setContent {
+            ArtiumTheme {
+                ArtiumApp(
+                    windowWidthSizeClass = WindowWidthSizeClass.Compact,
+                    homeContent = { _, _, _ -> Text("home") },
+                    learningContent = { open ->
+                        androidx.compose.material3.Button(
+                            onClick = { open("F01-01") },
+                            modifier = androidx.compose.ui.Modifier.testTag("open_in_studio"),
+                        ) { Text("스튜디오에서 열기") }
+                    },
+                    practiceContent = { Text("practice") },
+                    libraryContent = { Text("library") },
+                    reviewContent = { Text("review") },
+                    studioContent = { lessonId, onExit ->
+                        studioLesson = lessonId
+                        androidx.compose.material3.Button(onClick = onExit, modifier = androidx.compose.ui.Modifier.testTag("studio_exit")) { Text("나가기") }
+                    },
+                    settingsContent = { Text("settings") },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("tab_${ArtiumTab.LEARNING.route}").performClick()
+        composeRule.onNodeWithTag("open_in_studio").performClick()
+        composeRule.onNodeWithTag("screen_$ROUTE_STUDIO").assertIsDisplayed()
+        assertThat(studioLesson).isEqualTo("F01-01")
+        // The studio draws its own bar: no app bar above it.
+        composeRule.onNodeWithTag("settings_back_button").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("studio_exit").performClick()
+        composeRule.onNodeWithTag("screen_${ArtiumTab.LEARNING.route}").assertIsDisplayed()
+        composeRule.onNodeWithTag("open_in_studio").assertIsDisplayed()
     }
 
     @Test

@@ -39,6 +39,8 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHighest = StudioDarkSurfaceRaised,
     surfaceContainerLow = StudioDarkSurface,
     surfaceContainerLowest = StudioDarkBackground,
+    // Elevated surfaces keep the OLED token greys (no primary tint).
+    surfaceTint = androidx.compose.ui.graphics.Color.Transparent,
 )
 
 @Composable

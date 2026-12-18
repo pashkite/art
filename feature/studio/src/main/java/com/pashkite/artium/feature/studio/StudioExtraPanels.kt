@@ -346,7 +346,7 @@ internal fun EditingToolButtons(ui: StudioUiState, viewModel: StudioViewModel) {
     }
 }
 
-private fun blendLabelKo(mode: BlendModeType): String = when (mode) {
+internal fun blendLabelKo(mode: BlendModeType): String = when (mode) {
     BlendModeType.NORMAL -> "표준"
     BlendModeType.MULTIPLY -> "곱하기"
     BlendModeType.SCREEN -> "스크린"
@@ -364,19 +364,19 @@ internal fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.
             Text(if (expanded) "브러시 세부 설정 접기" else "브러시 세부 설정 (${brush.nameKo})")
         }
         if (expanded) {
-            Text("간격: ${(brush.spacingRatio * 100).roundToInt()}% (작을수록 매끈)", style = MaterialTheme.typography.labelSmall)
+            Text("간격: ${(brush.spacingRatio * 100).roundToInt()}% (작을수록 매끈)", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(
                 value = brush.spacingRatio,
                 onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(spacingRatio = v) } },
                 valueRange = 0.08f..0.5f,
             )
-            Text("필압 → 굵기: ${(brush.pressureSizeInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Text("필압 → 굵기: ${(brush.pressureSizeInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(
                 value = brush.pressureSizeInfluence,
                 onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureSizeInfluence = v) } },
                 valueRange = 0f..1f,
             )
-            Text("필압 → 농도: ${(brush.pressureOpacityInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Text("필압 → 농도: ${(brush.pressureOpacityInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(
                 value = brush.pressureOpacityInfluence,
                 onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(pressureOpacityInfluence = v) } },
@@ -394,7 +394,7 @@ internal fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.
                 valueRange = 0.4f..2.5f,
             )
             if (brush.tiltSupported) {
-                Text("기울기 → 굵기: ${(brush.tiltWidthInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Text("기울기 → 굵기: ${(brush.tiltWidthInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
                 Slider(
                     value = brush.tiltWidthInfluence,
                     onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(tiltWidthInfluence = v) } },
@@ -473,9 +473,9 @@ internal fun TransformBar(t: TransformSession, viewModel: StudioViewModel, modif
                 if (t.selection.size >= 3) "선택 영역 이동·변형 — 캔버스를 끌어 이동" else "레이어 전체 이동·변형 — 캔버스를 끌어 이동",
                 style = MaterialTheme.typography.labelLarge,
             )
-            Text("크기 ${(t.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            Text("크기 ${(t.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = t.scale, onValueChange = { v -> viewModel.updateTransform { it.copy(scale = v) } }, valueRange = 0.1f..4f)
-            Text("회전 ${t.rotationDeg.roundToInt()}°", style = MaterialTheme.typography.labelSmall)
+            Text("회전 ${t.rotationDeg.roundToInt()}°", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = t.rotationDeg, onValueChange = { v -> viewModel.updateTransform { it.copy(rotationDeg = v) } }, valueRange = -180f..180f)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = t.flipH, onClick = { viewModel.updateTransform { it.copy(flipH = !it.flipH) } }, label = { Text("좌우 뒤집기") })
@@ -499,7 +499,7 @@ internal fun TextEntryDialog(viewModel: StudioViewModel) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it.take(500) }, label = { Text("내용") }, minLines = 2)
-                Text("글자 크기 ${size.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                Text("글자 크기 ${size.roundToInt()} px", style = MaterialTheme.typography.labelSmall.tnum())
                 Slider(value = size, onValueChange = { size = it }, valueRange = 12f..240f)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("굵게")
@@ -571,7 +571,7 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
             }
             when (filter) {
                 LayerFilterType.GAUSSIAN_BLUR -> {
-                    Text("반경 ${"%.1f".format(amount)} px", style = MaterialTheme.typography.labelSmall)
+                    Text("반경 ${"%.1f".format(amount)} px", style = MaterialTheme.typography.labelSmall.tnum())
                     Slider(value = amount, onValueChange = { amount = it }, valueRange = 0.5f..40f)
                 }
                 LayerFilterType.SHARPEN -> {
@@ -579,11 +579,11 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
                     Slider(value = amount, onValueChange = { amount = it }, valueRange = 0.2f..3f)
                 }
                 LayerFilterType.NOISE -> {
-                    Text("양 ${(amount * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                    Text("양 ${(amount * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
                     Slider(value = amount, onValueChange = { amount = it }, valueRange = 0.02f..1f)
                 }
                 LayerFilterType.MOSAIC -> {
-                    Text("칸 크기 ${amount.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                    Text("칸 크기 ${amount.roundToInt()} px", style = MaterialTheme.typography.labelSmall.tnum())
                     Slider(value = amount, onValueChange = { amount = it }, valueRange = 2f..128f)
                 }
                 else -> Unit
@@ -614,7 +614,7 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
                 }
             }
             if (guides.gridMode == com.pashkite.artium.core.drawing.assist.GridMode.SQUARE || guides.gridMode == com.pashkite.artium.core.drawing.assist.GridMode.ISOMETRIC) {
-                Text("간격 ${guides.gridSpacingPx.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                Text("간격 ${guides.gridSpacingPx.roundToInt()} px", style = MaterialTheme.typography.labelSmall.tnum())
                 Slider(value = guides.gridSpacingPx, onValueChange = { v -> viewModel.updateGuides { it.copy(gridSpacingPx = v) } }, valueRange = 16f..256f)
             }
             Text("대칭", style = MaterialTheme.typography.labelLarge)
@@ -632,7 +632,7 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
                 FilterChip(selected = vpCount == 2, onClick = { viewModel.setPerspective(2, horizon) }, label = { Text("2점") })
             }
             if (vpCount > 0) {
-                Text("지평선 높이 ${(horizon * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Text("지평선 높이 ${(horizon * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
                 Slider(value = horizon, onValueChange = { horizon = it }, onValueChangeFinished = { viewModel.setPerspective(vpCount, horizon) }, valueRange = 0.05f..0.95f)
             }
 
