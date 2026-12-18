@@ -283,6 +283,7 @@ class StudioViewModel(
         r.brushOpacity?.let { drawingController.setBrushOpacity(it) }
         r.stabilization?.let { drawingController.setStabilization(it) }
         r.workspaceTab?.let { _uiState.value = _uiState.value.copy(workspaceTab = it) }
+        r.studioMode?.let { _uiState.value = _uiState.value.copy(studioMode = it) }
     }
 
     /** Mirrors the open artwork, tab and tool settings into [savedState] so a restart can bring them back. */
@@ -295,6 +296,9 @@ class StudioViewModel(
         }
         viewModelScope.launch {
             uiState.map { it.workspaceTab }.distinctUntilChanged().collect { StudioRestoreState.writeTab(savedState, it) }
+        }
+        viewModelScope.launch {
+            uiState.map { it.studioMode }.distinctUntilChanged().collect { StudioRestoreState.writeMode(savedState, it) }
         }
     }
 
@@ -344,6 +348,47 @@ class StudioViewModel(
             statusBannerKo = if (next == StudioMode.ADVANCED) "전문가 모드로 전환되었습니다 (캔버스 유지)" else "초보자 모드로 전환되었습니다",
         )
         viewModelScope.launch { settingsRepository.update { it.copy(studioMode = next) } }
+    }
+
+    /** Sets 간단 (BEGINNER) or 전문가 (ADVANCED) directly; saved like [toggleStudioMode]. */
+    fun setStudioMode(mode: StudioMode) {
+        if (_uiState.value.studioMode != mode) toggleStudioMode()
+    }
+
+    /**
+     * Puts a lesson diagram on the canvas as a tracing guide: a reference layer on top of the stack at 45%
+     * opacity, left out of exports and timelapses. The layer being drawn on stays active.
+     */
+    fun placeLessonGuide(bitmap: android.graphics.Bitmap, name: String) {
+        val st = drawingController.state.value
+        if (st.layers.size >= 64) {
+            banner("레이어는 최대 64개까지 만들 수 있습니다.")
+            return
+        }
+        val keepActive = st.activeLayerId
+        viewModelScope.launch {
+            val png = withContext(ioDispatcher) { runCatching { LayerFilters.encodePngBase64(bitmap) } }
+            png.onSuccess { encoded ->
+                val id = ArtiumId.newUuid()
+                drawingController.execute(
+                    DocumentCommand.PlaceImage(
+                        sequenceId = drawingController.nextSeq(),
+                        timestampMs = System.currentTimeMillis(),
+                        layerId = id,
+                        isPrivateOrReference = true,
+                        name = name,
+                        pngBase64 = encoded,
+                        matrix = LayerFilters.fitMatrix(bitmap.width, bitmap.height, st.widthPx, st.heightPx),
+                        insertIndex = drawingController.state.value.layers.size,
+                        asReferenceLayer = true,
+                    ),
+                )
+                setLayerOpacity(id, 0.45f)
+                drawingController.selectLayer(keepActive)
+                notifyCanvasEdited()
+                banner("'$name'을(를) 캔버스 가이드로 올렸습니다 (참고 레이어 · 내보내기·타임랩스 제외).")
+            }.onFailure { banner("가이드를 올리지 못했습니다: ${it.message}") }
+        }
     }
 
     fun toggleFocusMode() {
@@ -2372,6 +2417,8 @@ internal data class StudioRestoreState(
     val brushSizePx: Float?,
     val brushOpacity: Float?,
     val stabilization: Int?,
+    /** Phone 간단/전문가 (StudioMode) chosen in the studio bar. */
+    val studioMode: StudioMode? = null,
 ) {
     data class Tools(
         val projectId: String,
@@ -2390,6 +2437,7 @@ internal data class StudioRestoreState(
         private const val SIZE = "studio_size"
         private const val OPACITY = "studio_opacity"
         private const val STAB = "studio_stabilization"
+        private const val MODE = "studio_mode"
 
         /** Null on a fresh start (nothing was saved). */
         fun read(h: androidx.lifecycle.SavedStateHandle): StudioRestoreState? {
@@ -2402,6 +2450,7 @@ internal data class StudioRestoreState(
                 brushSizePx = h.get<Float>(SIZE),
                 brushOpacity = h.get<Float>(OPACITY),
                 stabilization = h.get<Int>(STAB),
+                studioMode = h.get<String>(MODE)?.let { runCatching { StudioMode.valueOf(it) }.getOrNull() },
             )
         }
 
@@ -2416,6 +2465,10 @@ internal data class StudioRestoreState(
 
         fun writeTab(h: androidx.lifecycle.SavedStateHandle, tab: StudioWorkspaceTab) {
             h[TAB] = tab.name
+        }
+
+        fun writeMode(h: androidx.lifecycle.SavedStateHandle, mode: StudioMode) {
+            h[MODE] = mode.name
         }
     }
 }

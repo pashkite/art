@@ -113,8 +113,8 @@ private fun saveDot(ui: StudioUiState, canvas: CanvasState): SaveDot = when {
  *
  * Wide (900dp and up): back · workspace tabs · undo/redo · document and save state · timelapse REC ·
  * pen diagnostics · grid · focus · more · save/export.
- * Narrow (phones): back · document with save dot (opens the workspace menu) · undo · redo · colour ·
- * layers · more. Everything else lives in the "더보기" sheet.
+ * Narrow (phones): back · document with save dot (opens the workspace menu) · 간단|전문가 · undo · redo ·
+ * more. Colour and layers are in each mode's bottom bar; everything else lives in the "더보기" sheet.
  *
  * Every control has a 48 × 48dp touch target, and the row keeps clear of the display cutout and the
  * system's mandatory gesture edges.
@@ -184,19 +184,9 @@ internal fun StudioUnifiedTopBar(
                 WorkspaceMenuTitle(ui, canvas, projectCount, viewModel)
             }
             if (onCanvas) {
+                // Phones switch 간단 | 전문가 right here; colour and layers live in each mode's bottom bar.
+                StudioModeToggle(ui.studioMode, viewModel::setStudioMode)
                 UndoRedo(canvas, viewModel)
-                BarIcon(
-                    Icons.Filled.ColorLens,
-                    "색상",
-                    selected = ui.showColorPanel,
-                    onClick = viewModel::toggleColorPanel,
-                )
-                BarIcon(
-                    Icons.Filled.Layers,
-                    "레이어",
-                    selected = ui.showLayerPanel,
-                    onClick = viewModel::toggleLayerPanel,
-                )
                 BarIcon(Icons.Filled.MoreVert, "더보기", onClick = onMore, tag = "studio_more_button")
             }
         }
@@ -498,17 +488,6 @@ internal fun StudioMoreSheet(
 
             Spacer(Modifier.height(8.dp))
             StudioPreferenceControls(ui, viewModel, compact = false)
-            if (!wide) {
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                SheetChoice(
-                    "폰 도구 배치",
-                    listOf(
-                        "간단히" to (ui.mobileLayout == MobileStudioLayout.SIMPLE),
-                        "전체 도구" to (ui.mobileLayout == MobileStudioLayout.FULL),
-                    ),
-                ) { index -> viewModel.setMobileLayout(if (index == 0) MobileStudioLayout.SIMPLE else MobileStudioLayout.FULL) }
-                }
-            }
         }
     }
 }

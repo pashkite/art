@@ -346,7 +346,7 @@ internal fun EditingToolButtons(ui: StudioUiState, viewModel: StudioViewModel) {
     }
 }
 
-private fun blendLabelKo(mode: BlendModeType): String = when (mode) {
+internal fun blendLabelKo(mode: BlendModeType): String = when (mode) {
     BlendModeType.NORMAL -> "표준"
     BlendModeType.MULTIPLY -> "곱하기"
     BlendModeType.SCREEN -> "스크린"

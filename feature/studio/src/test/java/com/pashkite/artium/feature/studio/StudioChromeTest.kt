@@ -107,13 +107,13 @@ class StudioChromeTest {
     // Robolectric's default screen is 320 × 470dp; give each test the screen it describes.
     @Test
     @Config(qualifiers = PHONE)
-    fun phoneBar_isOne48dpRow_withFourCoreButtonsAndMore() {
+    fun phoneBar_isOne48dpRow_withModeToggleUndoRedoAndMore() {
         setBar(wide = false, roomy = false)
 
         val bar = composeRule.onNodeWithTag("studio_top_bar").assertIsDisplayed()
         assertThat(bar.getUnclippedBoundsInRoot().height.value).isWithin(0.5f).of(48f)
 
-        listOf("뒤로 (저장 후 나가기)", "실행 취소", "다시 실행", "색상", "레이어", "더보기").forEach { cd ->
+        listOf("뒤로 (저장 후 나가기)", "간단 모드", "전문가 모드", "실행 취소", "다시 실행", "더보기").forEach { cd ->
             composeRule.onNodeWithContentDescription(cd).assertIsDisplayed()
         }
         // Moved into the sheet on phones.
@@ -136,7 +136,7 @@ class StudioChromeTest {
         composeRule.onNodeWithTag("studio_more_button").performClick()
         composeRule.waitForIdle()
 
-        listOf("저장·내보내기", "타임랩스", "격자", "집중 모드", "스튜디오 모드", "손잡이", "폰 도구 배치").forEach { label ->
+        listOf("저장·내보내기", "타임랩스", "격자", "집중 모드", "나중에 보정", "스튜디오 모드", "손잡이").forEach { label ->
             assertThat(composeRule.onAllNodesWithText(label).fetchSemanticsNodes()).isNotEmpty()
         }
         // The sheet is its own window; under Robolectric an injected touch there does not reach the chip

@@ -371,62 +371,27 @@ private fun DrawingWorkspaceContent(
                 }
             }
 
-            if (!ui.focusMode && !wide && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE) {
-                val railAlignment = if (ui.handMode == HandMode.LEFT) Alignment.CenterEnd else Alignment.CenterStart
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(railAlignment)
-                        .padding(8.dp)
-                        .alpha(pillAlpha),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.BRUSH) }) {
-                            Icon(
-                                Icons.Filled.Brush,
-                                contentDescription = "브러시 도구",
-                                tint = if (ui.activeTool == StudioTool.BRUSH) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.ERASER) }) {
-                            Icon(
-                                Icons.Filled.AutoFixHigh,
-                                contentDescription = "지우개 도구",
-                                tint = if (ui.activeTool == StudioTool.ERASER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.SMART_FILL) }) {
-                            Icon(
-                                Icons.Filled.FormatColorFill,
-                                contentDescription = "스마트 채색",
-                                tint = if (ui.activeTool == StudioTool.SMART_FILL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = { viewModel.selectTool(StudioTool.EYEDROPPER) }) {
-                            Icon(
-                                Icons.Filled.Colorize,
-                                contentDescription = "스포이트",
-                                tint = if (ui.activeTool == StudioTool.EYEDROPPER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        if (ui.studioMode == StudioMode.ADVANCED) {
-                            IconButton(onClick = { viewModel.selectTool(StudioTool.LIQUIFY) }) {
-                                Icon(
-                                    Icons.Filled.Tune,
-                                    contentDescription = "리퀴파이",
-                                    tint = if (ui.activeTool == StudioTool.LIQUIFY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            IconButton(onClick = viewModel::cycleGridGuide) {
-                                Icon(Icons.Filled.GridOn, contentDescription = "격자 전환")
-                            }
-                        }
-                        EditingToolButtons(ui, viewModel)
-                    }
+            // Phone modes (top bar 간단 | 전문가): 간단 floats size/opacity on the thumb side's edge; 전문가 shows the
+            // micro tool rail on the other edge. Both fade while a stroke is drawn.
+            if (!ui.focusMode && !wide) {
+                val leftHanded = ui.handMode == HandMode.LEFT
+                if (ui.studioMode == StudioMode.BEGINNER) {
+                    FloatingSizeOpacitySliders(
+                        canvasState,
+                        viewModel,
+                        Modifier
+                            .align(if (leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
+                            .padding(6.dp)
+                            .alpha(pillAlpha),
+                    )
+                } else {
+                    ProMicroToolRail(
+                        ui,
+                        viewModel,
+                        Modifier
+                            .align(if (leftHanded) Alignment.CenterEnd else Alignment.CenterStart)
+                            .alpha(pillAlpha),
+                    )
                 }
             }
 
@@ -734,8 +699,12 @@ private fun DrawingWorkspaceContent(
             }
         }
         }
-        if (!wide && !ui.focusMode && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.FULL) {
-            MobileToolBars(ui, canvasState, viewModel, onOpenBrushPicker = viewModel::toggleBrushPanel)
+        if (!wide && !ui.focusMode) {
+            if (ui.studioMode == StudioMode.BEGINNER) {
+                SimpleThumbDock(ui, canvasState, viewModel)
+            } else {
+                ProBottomPanel(ui, canvasState, viewModel)
+            }
         }
     }
     }
