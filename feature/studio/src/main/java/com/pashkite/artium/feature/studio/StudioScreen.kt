@@ -71,17 +71,14 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -93,7 +90,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -113,6 +109,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -128,7 +127,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import com.pashkite.artium.core.drawing.media.ScreentonePattern
-import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
 import com.pashkite.artium.core.model.HandMode
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.Project
@@ -229,6 +227,10 @@ fun StudioScreen(
                 onRenameProject = viewModel::renameProject,
                 onTrash = viewModel::moveProjectToTrash,
                 onRestore = viewModel::restoreProjectFromTrash,
+                onDuplicate = viewModel::duplicateProject,
+                onExportPng = viewModel::exportProjectPng,
+                onExportPsd = viewModel::exportProjectPsd,
+                layerCount = viewModel::layerCountOf,
             )
             StudioWorkspaceTab.WEBTOON -> WebtoonWorkspaceContent(
                 ui = ui,
@@ -681,132 +683,12 @@ private fun DrawingWorkspaceContent(
             }
 
             if (ui.showTimelapsePanel) {
-                Surface(
-                    tonalElevation = 6.dp,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .align(panelAlignment)
-                        .padding(12.dp)
-                        .width(300.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("타임랩스 녹화 · MP4 내보내기", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "상태: ${ui.timelapseState.labelKo} · 편집 명령 ${canvasState.commandCount}건\n" +
-                                "새 그림은 녹화가 자동으로 켜집니다. 영상 파일은 아래 'MP4 저장'을 눌러야 만들어지며, 갤러리의 Movies/Artium 폴더에 저장됩니다.\n" +
-                                "참고/비공개 레이어·UI는 자동 제외 (무워터마크)",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (ui.timelapseState == TimelapseRecordingState.ENCODING) {
-                            LinearProgressIndicator(
-                                progress = { ui.timelapseProgress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text("인코딩 진행률: ${(ui.timelapseProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
-                        }
-                        TimelapseResolution.entries.forEach { res ->
-                            FilterChip(
-                                selected = ui.timelapseResolution == res,
-                                onClick = { viewModel.selectTimelapseResolution(res) },
-                                label = { Text(res.labelKo) },
-                                enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        // Playback speed for the saved video (owner request 2026-12-06).
-                        val drawingMs = remember(canvasState.commandCount, ui.timelapseState) { viewModel.timelapseDrawingMs() }
-                        Text(
-                            "재생 속도 · 그린 시간 약 ${formatMinutesKo(drawingMs)} → 영상 약 " +
-                                "${com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.durationSeconds(drawingMs, ui.timelapseSpeed)}초 (+끝 화면 1.5초)",
-                            style = MaterialTheme.typography.labelMedium.tnum(),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
-                            com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.OPTIONS.forEach { speed ->
-                                FilterChip(
-                                    selected = ui.timelapseSpeed == speed,
-                                    onClick = { viewModel.selectTimelapseSpeed(speed) },
-                                    label = { Text(com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.label(speed)) },
-                                    enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (ui.timelapseState != TimelapseRecordingState.RECORDING && ui.timelapseState != TimelapseRecordingState.PAUSED) {
-                                Button(
-                                    onClick = viewModel::startTimelapseRecording,
-                                    enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.FiberManualRecord, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("녹화 시작")
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = viewModel::toggleTimelapsePause,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(if (ui.timelapseState == TimelapseRecordingState.PAUSED) "재개" else "일시정지")
-                                }
-                            }
-                            if (ui.timelapseState == TimelapseRecordingState.RECORDING ||
-                                ui.timelapseState == TimelapseRecordingState.PAUSED ||
-                                ui.timelapseState == TimelapseRecordingState.ENCODING
-                            ) {
-                                OutlinedButton(
-                                    onClick = viewModel::cancelTimelapseRecording,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("취소")
-                                }
-                            }
-                        }
-                        Button(
-                            onClick = { viewModel.stopAndExportTimelapseMp4() },
-                            enabled = ui.timelapseState != TimelapseRecordingState.ENCODING,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("MP4 저장 (갤러리 Movies/Artium)")
-                        }
-                        ui.lastExportedMp4?.let { mp4 ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                GalleryMediaStoreExporter.createViewIntent(mp4.uri, "video/mp4"),
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("영상 재생")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                GalleryMediaStoreExporter.createShareIntent(mp4.uri, "video/mp4", "타임랩스 MP4 공유"),
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("공유")
-                                }
-                            }
-                        }
-                    }
-                }
+                TimelapseSheet(
+                    ui = ui,
+                    commandCount = canvasState.commandCount,
+                    viewModel = viewModel,
+                    onDismiss = viewModel::toggleTimelapsePanel,
+                )
             }
             if (ui.showEditPanel) {
                 EditPanel(
@@ -870,6 +752,10 @@ private fun GalleryWorkspaceContent(
     onRenameProject: (Project, String) -> Unit,
     onTrash: (String) -> Unit,
     onRestore: (String) -> Unit,
+    onDuplicate: (Project) -> Unit = {},
+    onExportPng: (Project) -> Unit = {},
+    onExportPsd: (Project) -> Unit = {},
+    layerCount: suspend (Project) -> Int? = { null },
 ) {
     var newTitle by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<Project?>(null) }
@@ -918,12 +804,18 @@ private fun GalleryWorkspaceContent(
         )
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val columns = galleryColumns(maxWidth)
+    val fullSpan: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan =
+        { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
+        modifier = Modifier.fillMaxSize().testTag("gallery_grid"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(span = fullSpan) {
             NewCanvasSection(
                 title = newTitle,
                 onTitleChange = { newTitle = it },
@@ -933,63 +825,33 @@ private fun GalleryWorkspaceContent(
                 },
             )
         }
-        item { Text("저장된 내 작품 (${activeProjects.size}) · 탭하여 열기", style = MaterialTheme.typography.titleMedium) }
-        items(activeProjects, key = { it.id }) { proj ->
-            val thumbBitmap = remember(proj.thumbnailPath, proj.updatedAtMs) {
-                proj.thumbnailPath?.let { path ->
-                    val f = File(path)
-                    if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
-                }
-            }
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenProject(proj) },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        if (thumbBitmap != null) {
-                            Image(
-                                bitmap = thumbBitmap.asImageBitmap(),
-                                contentDescription = "${proj.name} 썸네일",
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        Column {
-                            Text(
-                                text = if (proj.id == currentProjectId) "${proj.name} (편집 중)" else proj.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (proj.id == currentProjectId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text("${projectTypeKo(proj.type)} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall.tnum())
-                            Text("수정: ${dateFmt.format(Date(proj.updatedAtMs))}", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Row {
-                        IconButton(onClick = {
-                            renameInput = proj.name
-                            renameTarget = proj
-                        }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "이름 변경")
-                        }
-                        IconButton(onClick = { deleteConfirmTarget = proj }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "휴지통으로 이동")
-                        }
-                    }
-                }
-            }
+        item(span = fullSpan) {
+            Text("저장된 내 작품 (${activeProjects.size}) · 탭하여 열기", style = MaterialTheme.typography.titleMedium.tnum())
+        }
+        items(activeProjects.size, key = { activeProjects[it].id }) { index ->
+            val proj = activeProjects[index]
+            GalleryCard(
+                project = proj,
+                editing = proj.id == currentProjectId,
+                dateText = dateFmt.format(Date(proj.updatedAtMs)),
+                layerCount = layerCount,
+                onOpen = { onOpenProject(proj) },
+                onExportPng = { onExportPng(proj) },
+                onExportPsd = { onExportPsd(proj) },
+                onDuplicate = { onDuplicate(proj) },
+                onRename = {
+                    renameInput = proj.name
+                    renameTarget = proj
+                },
+                onTrash = { deleteConfirmTarget = proj },
+            )
         }
         if (trashedProjects.isNotEmpty()) {
-            item { Text("휴지통 (30일 보관 · ${trashedProjects.size})", style = MaterialTheme.typography.titleMedium) }
-            items(trashedProjects, key = { it.id }) { proj ->
+            item(span = fullSpan) {
+                Text("휴지통 (30일 보관 · ${trashedProjects.size})", style = MaterialTheme.typography.titleMedium.tnum())
+            }
+            items(trashedProjects.size, key = { trashedProjects[it].id }, span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { index ->
+                val proj = trashedProjects[index]
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -1000,6 +862,123 @@ private fun GalleryWorkspaceContent(
                         IconButton(onClick = { onRestore(proj.id) }) {
                             Icon(Icons.Filled.Restore, contentDescription = "복원")
                         }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+/** Gallery columns: two on phones, four from 600dp (tablets, foldables open). */
+internal fun galleryColumns(width: androidx.compose.ui.unit.Dp): Int = if (width >= 600.dp) 4 else 2
+
+/** "4096² · 4L" for a square canvas, "800×6400 · 2L" otherwise; layers left out while unknown. */
+internal fun resolutionBadge(widthPx: Int, heightPx: Int, layers: Int?): String {
+    val size = if (widthPx == heightPx) "$widthPx²" else "$widthPx×$heightPx"
+    return if (layers != null) "$size · ${layers}L" else size
+}
+
+/**
+ * One artwork in the gallery grid: a square tile with the thumbnail fitted inside (its proportions kept),
+ * resolution and layer badge, and a menu with quick PNG/PSD export, duplicate, rename and trash.
+ */
+@Composable
+private fun GalleryCard(
+    project: Project,
+    editing: Boolean,
+    dateText: String,
+    layerCount: suspend (Project) -> Int?,
+    onOpen: () -> Unit,
+    onExportPng: () -> Unit,
+    onExportPsd: () -> Unit,
+    onDuplicate: () -> Unit,
+    onRename: () -> Unit,
+    onTrash: () -> Unit,
+) {
+    val thumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, project.thumbnailPath, project.updatedAtMs) {
+        value = withContext(Dispatchers.IO) {
+            project.thumbnailPath?.let { path ->
+                val f = File(path)
+                if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+            }
+        }
+    }
+    val layers by androidx.compose.runtime.produceState<Int?>(null, project.id, project.updatedAtMs) {
+        value = runCatching { layerCount(project) }.getOrNull()
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .testTag("gallery_card_${project.id}"),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = StudioPanel),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(StudioBlack),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumb
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "${project.name} 썸네일",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(6.dp),
+                )
+            } else {
+                Icon(Icons.Filled.Brush, contentDescription = null, tint = Color(0xFF6A6A72))
+            }
+            Surface(
+                color = Color(0xCC000000),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+            ) {
+                Text(
+                    resolutionBadge(project.widthPx, project.heightPx, layers),
+                    style = MaterialTheme.typography.labelSmall.tnum(),
+                    color = Color(0xFFE6E6E8),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            if (editing) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                ) {
+                    Text("편집 중", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(project.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(dateText, style = MaterialTheme.typography.labelSmall.tnum(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "${project.name} 메뉴")
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    listOf(
+                        "PNG로 내보내기 (갤러리)" to onExportPng,
+                        "PSD로 내보내기 (다운로드)" to onExportPsd,
+                        "복제" to onDuplicate,
+                        "이름 변경" to onRename,
+                        "휴지통으로 이동" to onTrash,
+                    ).forEach { (label, action) ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                menuOpen = false
+                                action()
+                            },
+                        )
                     }
                 }
             }

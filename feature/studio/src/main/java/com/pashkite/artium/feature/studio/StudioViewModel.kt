@@ -707,6 +707,128 @@ class StudioViewModel(
         }
     }
 
+    /** Layer count of a saved artwork for the gallery badge (zip directory only; off the main thread). */
+    suspend fun layerCountOf(project: Project): Int? = withContext(ioDispatcher) {
+        if (project.id == drawingController.state.value.projectId) {
+            drawingController.state.value.layers.size
+        } else {
+            ArtiumDocumentCodec.layerCount(File(project.filePath))
+        }
+    }
+
+    /**
+     * Copies an artwork into a new one ("이름 사본"), with its layers, strokes and thumbnail. The open
+     * artwork is saved first so the copy has its latest edits; the open artwork stays open.
+     */
+    fun duplicateProject(project: Project) {
+        viewModelScope.launch {
+            saveMutex.withLock {
+                val isOpen = drawingController.state.value.projectId == project.id
+                if (isOpen && !flushDirtyBeforeSwitchLocked()) return@withLock
+                val now = System.currentTimeMillis()
+                val newId = ArtiumId.newUuid()
+                val copyName = "${project.name} 사본"
+                val result = withContext(ioDispatcher) {
+                    runCatching {
+                        val src = File(project.filePath)
+                        require(src.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${src.name}" }
+                        val artiumFile = File(artworksDir, "$newId.artium")
+                        val thumbFile = File(artworksDir, "$newId.thumb.png")
+                        val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
+                        copy.loadDocument(ArtiumDocumentCodec.load(src))
+                        copy.saveAtomic(artiumFile, nowMs = now, overrideProjectId = newId, overrideProjectName = copyName)
+                        copy.exportThumbnail(thumbFile)
+                        project.copy(
+                            id = newId,
+                            name = copyName,
+                            filePath = artiumFile.absolutePath,
+                            thumbnailPath = thumbFile.absolutePath,
+                            createdAtMs = now,
+                            updatedAtMs = now,
+                            deletedAtMs = null,
+                        )
+                    }
+                }
+                result.onSuccess { dup ->
+                    projectRepository.upsert(dup)
+                    banner("'${project.name}'을(를) '${dup.name}'(으)로 복제했습니다.")
+                }.onFailure { err -> banner("복제 실패(원본은 그대로): ${err.message}") }
+            }
+        }
+    }
+
+    /**
+     * PNG of a saved artwork into the gallery, from the gallery card. The open artwork exports what is on
+     * the canvas; another artwork is read from its file without opening it.
+     */
+    fun exportProjectPng(project: Project) {
+        if (project.id == drawingController.state.value.projectId) {
+            exportPngToGallery()
+            return
+        }
+        viewModelScope.launch {
+            val transparent = _uiState.value.exportTransparentBg
+            val res = withContext(ioDispatcher) {
+                runCatching {
+                    val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
+                    copy.loadDocument(ArtiumDocumentCodec.load(File(project.filePath)))
+                    val bmp = copy.renderComposite(excludePrivateAndRef = true, transparentBackground = transparent)
+                    try {
+                        GalleryMediaStoreExporter.exportPngToGallery(context = appContext, bitmap = bmp, projectName = project.name).getOrThrow()
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+            res.onSuccess { exported ->
+                _uiState.value = _uiState.value.copy(
+                    lastExportedPng = exported,
+                    statusBannerKo = "갤러리에 PNG 저장 완료: ${exported.relativePath}/${exported.displayName}",
+                )
+            }.onFailure { err -> banner("PNG 내보내기 실패: ${err.message}") }
+        }
+    }
+
+    /** Layered PSD of a saved artwork into Download/Artium, from the gallery card. */
+    fun exportProjectPsd(project: Project) {
+        if (project.id == drawingController.state.value.projectId) {
+            exportPsdToDownloads()
+            return
+        }
+        if (_uiState.value.psdBusy) return
+        _uiState.value = _uiState.value.copy(psdBusy = true, statusBannerKo = "PSD 파일을 만들고 있습니다...")
+        viewModelScope.launch {
+            val res = withContext(ioDispatcher) {
+                runCatching {
+                    val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
+                    copy.loadDocument(ArtiumDocumentCodec.load(File(project.filePath)))
+                    val s = copy.state.value
+                    val composite = copy.renderComposite(excludePrivateAndRef = true, transparentBackground = false)
+                    try {
+                        val psd = PsdLayerBridge.toPsd(s.widthPx, s.heightPx, s.layers, composite)
+                        GalleryMediaStoreExporter.exportToDownloads(
+                            context = appContext,
+                            projectName = project.name,
+                            extension = "psd",
+                            mimeType = "image/vnd.adobe.photoshop",
+                        ) { out -> LayeredPsdCodec.write(psd, out) }.getOrThrow()
+                    } finally {
+                        composite.recycle()
+                    }
+                }
+            }
+            res.onSuccess { exported ->
+                _uiState.value = _uiState.value.copy(
+                    psdBusy = false,
+                    lastExportedPsd = exported,
+                    statusBannerKo = "PSD 저장 완료: ${exported.relativePath}/${exported.displayName}",
+                )
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(psdBusy = false, statusBannerKo = "PSD 내보내기 실패: ${err.message}")
+            }
+        }
+    }
+
     fun createNewProjectEntry(name: String, type: ProjectType, widthPx: Int, heightPx: Int, dpi: Int = 350) {
         viewModelScope.launch {
             saveMutex.withLock {
