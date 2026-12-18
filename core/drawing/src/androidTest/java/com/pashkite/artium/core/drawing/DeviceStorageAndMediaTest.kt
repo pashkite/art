@@ -195,6 +195,14 @@ class DeviceStorageAndMediaTest {
         c.saveAtomic(file, nowMs = System.currentTimeMillis())
         val saveMs = SystemClock.elapsedRealtime() - s0
         peak = maxOf(peak, nativeMb())
+        // Reopen the saved file, as after the app was closed: the big layers must load back pixel-identical.
+        val expected = c.renderComposite()
+        val r0 = SystemClock.elapsedRealtime()
+        val reopened = DrawingEngineController(widthPx = 16, heightPx = 16).apply { loadDocument(ArtiumDocumentCodec.load(file)) }
+        val reopenMs = SystemClock.elapsedRealtime() - r0
+        assertThat(reopened.state.value.layers).hasSize(layers)
+        assertThat(reopened.renderComposite().sameAs(expected)).isTrue()
+        peak = maxOf(peak, nativeMb())
         val sorted = times.sorted()
         val avg = times.average()
         val firstQuarter = times.take(strokes / 4).average()
@@ -203,7 +211,7 @@ class DeviceStorageAndMediaTest {
             TAG,
             "large[$label] ${w}x$h layers=$layers strokes=$strokes avg=${"%.1f".format(avg)}ms p95=${"%.1f".format(pct(sorted, 0.95))}ms " +
                 "max=${"%.1f".format(sorted.last())}ms first25%=${"%.1f".format(firstQuarter)}ms last25%=${"%.1f".format(lastQuarter)}ms " +
-                "nativeHeap ${"%.0f".format(before)}->${"%.0f".format(peak)}MB save=${saveMs}ms file=${file.length() / 1024}KB",
+                "nativeHeap ${"%.0f".format(before)}->${"%.0f".format(peak)}MB save=${saveMs}ms reopen=${reopenMs}ms file=${file.length() / 1024}KB pixelIdentical=true",
         )
         // No crash or out-of-memory is the first requirement; the timings are reported, and a session
         // must not get steadily slower (a leak or an ever-growing history would show up here).

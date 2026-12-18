@@ -14,7 +14,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -92,17 +91,32 @@ object ArtiumDocumentCodec {
                         checksums[name] = sha256Hex(bytes)
                     }
 
+                    // Large entries (layer PNGs, the command log) are written straight into the archive and
+                    // hashed on the way, never held whole in the Java heap: a 4096x4096 layer can compress to
+                    // tens of MB, and buffering it (plus the buffer's growth copies) ran out of memory on device.
+                    fun streamEntry(name: String, write: (java.io.OutputStream) -> Unit) {
+                        zos.putNextEntry(ZipEntry(name))
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        val out = java.security.DigestOutputStream(NonClosingOutputStream(zos), digest)
+                        write(out)
+                        out.flush()
+                        zos.closeEntry()
+                        checksums[name] = digest.digest().toHex()
+                    }
+
                     val layerMetas = layers.mapIndexed { idx, layer ->
-                        val rasterName = if (layer.rasterBitmap != null) {
+                        val raster = layer.rasterBitmap
+                        val rasterName = if (raster != null) {
                             val entryName = "layers/layer_${idx}_${layer.id}.png"
-                            writeEntry(entryName, encodePng(layer.rasterBitmap))
+                            streamEntry(entryName) { raster.compress(Bitmap.CompressFormat.PNG, 100, it) }
                             entryName
                         } else {
                             null
                         }
-                        val maskName = if (layer.maskBitmap != null) {
+                        val mask = layer.maskBitmap
+                        val maskName = if (mask != null) {
                             val entryName = "layers/mask_${idx}_${layer.id}.png"
-                            writeEntry(entryName, encodePng(layer.maskBitmap))
+                            streamEntry(entryName) { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
                             entryName
                         } else {
                             null
@@ -122,11 +136,15 @@ object ArtiumDocumentCodec {
                     writeEntry("manifest.json", ArtiumJson.encodeToString(manifest).toByteArray(Charsets.UTF_8))
                     writeEntry("layers.json", ArtiumJson.encodeToString(layerMetas).toByteArray(Charsets.UTF_8))
 
-                    val cmdLines = commands.joinToString("\n") { ArtiumJson.encodeToString(DocumentCommand.serializer(), it) }
-                    writeEntry("commands.jsonl", cmdLines.toByteArray(Charsets.UTF_8))
+                    streamEntry("commands.jsonl") { out ->
+                        commands.forEachIndexed { i, cmd ->
+                            if (i > 0) out.write('\n'.code)
+                            out.write(ArtiumJson.encodeToString(DocumentCommand.serializer(), cmd).toByteArray(Charsets.UTF_8))
+                        }
+                    }
 
                     if (previewBitmap != null) {
-                        writeEntry("preview.png", encodePng(previewBitmap))
+                        streamEntry("preview.png") { previewBitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     }
                     for ((name, bytes) in extras) {
                         require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) { "Unsafe extra name: $name" }
@@ -159,31 +177,54 @@ object ArtiumDocumentCodec {
 
     fun load(sourceFile: File): ArtiumDocumentData {
         require(sourceFile.exists()) { "Artium archive not found: ${sourceFile.absolutePath}" }
+        // One streaming pass. Small entries (JSON, the command log, extras) are kept as bytes; layer and
+        // mask PNGs are decoded straight from the archive into mutable bitmaps, so the compressed images are
+        // never all held in the Java heap at once. Every entry is hashed as it is read and checked below.
         val entries = linkedMapOf<String, ByteArray>()
-        ZipInputStream(BufferedInputStream(FileInputStream(sourceFile))).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                val name = entry.name
-                require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) {
-                    "Unsafe zip entry path rejected: $name"
-                }
-                if (!entry.isDirectory) {
-                    require(!entries.containsKey(name)) { "Duplicate zip entry rejected: $name" }
-                    entries[name] = zis.readBytes()
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
+        val bitmaps = linkedMapOf<String, Bitmap>()
+        val hashes = linkedMapOf<String, String>()
+        val decodeOptions = BitmapFactory.Options().apply {
+            inMutable = true
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-
-        val checksumRaw = entries["checksums.json"] ?: error("Missing checksums.json in .artium archive")
-        val checksums = ArtiumJson.decodeFromString<ArtiumChecksums>(checksumRaw.toString(Charsets.UTF_8))
-        for ((entryName, expectedHash) in checksums.sha256ByEntry) {
-            val actualBytes = entries[entryName] ?: error("Missing checksummed entry: $entryName")
-            val actualHash = sha256Hex(actualBytes)
-            require(actualHash == expectedHash) {
-                "Checksum mismatch for $entryName: expected=$expectedHash actual=$actualHash"
+        try {
+            ZipInputStream(BufferedInputStream(FileInputStream(sourceFile))).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val name = entry.name
+                    require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) {
+                        "Unsafe zip entry path rejected: $name"
+                    }
+                    if (!entry.isDirectory) {
+                        require(!hashes.containsKey(name)) { "Duplicate zip entry rejected: $name" }
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        val input = java.security.DigestInputStream(NonClosingInputStream(zis), digest)
+                        if (name.startsWith("layers/") && name.endsWith(".png")) {
+                            BitmapFactory.decodeStream(input, null, decodeOptions)?.let { bitmaps[name] = it }
+                            input.drainTo()
+                        } else if (name == "preview.png") {
+                            input.drainTo()
+                        } else {
+                            entries[name] = input.readBytes()
+                        }
+                        hashes[name] = digest.digest().toHex()
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
             }
+
+            val checksumRaw = entries["checksums.json"] ?: error("Missing checksums.json in .artium archive")
+            val checksums = ArtiumJson.decodeFromString<ArtiumChecksums>(checksumRaw.toString(Charsets.UTF_8))
+            for ((entryName, expectedHash) in checksums.sha256ByEntry) {
+                val actualHash = hashes[entryName] ?: error("Missing checksummed entry: $entryName")
+                require(actualHash == expectedHash) {
+                    "Checksum mismatch for $entryName: expected=$expectedHash actual=$actualHash"
+                }
+            }
+        } catch (t: Throwable) {
+            bitmaps.values.forEach { it.recycle() }
+            throw t
         }
 
         val manifest = ArtiumJson.decodeFromString<ArtiumArchiveManifest>(
@@ -200,12 +241,8 @@ object ArtiumDocumentCodec {
             .toList()
 
         val layers = layerMetas.map { meta ->
-            val raster = meta.rasterEntryName?.let { entries[it] }?.let { bytes ->
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.copy(Bitmap.Config.ARGB_8888, true)
-            }
-            val mask = meta.maskEntryName?.let { entries[it] }?.let { bytes ->
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.copy(Bitmap.Config.ARGB_8888, true)
-            }
+            val raster = meta.rasterEntryName?.let { bitmaps[it] }
+            val mask = meta.maskEntryName?.let { bitmaps[it] }
             DrawingLayer(
                 id = meta.id,
                 type = meta.type,
@@ -219,12 +256,6 @@ object ArtiumDocumentCodec {
         }
         val extras = entries.filterKeys { it.startsWith("extras/") }.mapKeys { it.key.removePrefix("extras/") }
         return ArtiumDocumentData(manifest = manifest, layers = layers, commands = commands, extras = extras)
-    }
-
-    private fun encodePng(bitmap: Bitmap): ByteArray {
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        return out.toByteArray()
     }
 
     private fun sha256Hex(bytes: ByteArray): String {
@@ -418,3 +449,22 @@ object ImageExchangeCodec {
         }
     }
 }
+
+
+/** Lets a nested stream be closed without closing the archive stream underneath it. */
+private class NonClosingOutputStream(out: java.io.OutputStream) : java.io.FilterOutputStream(out) {
+    override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+    override fun close() = out.flush()
+}
+
+private class NonClosingInputStream(input: java.io.InputStream) : java.io.FilterInputStream(input) {
+    override fun close() = Unit
+}
+
+/** Reads the rest of the stream (so its digest covers the whole entry) and discards it. */
+private fun java.io.InputStream.drainTo() {
+    val buf = ByteArray(64 * 1024)
+    while (read(buf) >= 0) Unit
+}
+
+private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
