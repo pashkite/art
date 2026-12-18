@@ -27,10 +27,13 @@ def dump():
         return None
 
 
-def find(label, exact=False):
+def find(label, exact=False, prefer_bottom=False):
+    """Centre of the first node whose text or content-desc matches; with prefer_bottom, the lowest one
+    (the bottom navigation bar on phones, where a screen may also show the same word higher up)."""
     root = dump()
     if root is None:
         return None
+    best = None
     for node in root.iter("node"):
         for key in ("text", "content-desc"):
             v = node.get(key) or ""
@@ -38,12 +41,24 @@ def find(label, exact=False):
                 m = re.findall(r"\d+", node.get("bounds", ""))
                 if len(m) == 4:
                     x1, y1, x2, y2 = map(int, m)
-                    return (x1 + x2) // 2, (y1 + y2) // 2
-    return None
+                    pos = ((x1 + x2) // 2, (y1 + y2) // 2)
+                    if not prefer_bottom:
+                        return pos
+                    if best is None or pos[1] > best[1]:
+                        best = pos
+    return best
 
 
-def tap(label, exact=False, wait=2.0):
-    pos = find(label, exact)
+def visible_texts():
+    """Texts on screen, for the log when a step cannot find its label."""
+    root = dump()
+    if root is None:
+        return []
+    return [n.get("text") for n in root.iter("node") if n.get("text")][:40]
+
+
+def tap(label, exact=False, wait=2.0, prefer_bottom=False):
+    pos = find(label, exact, prefer_bottom)
     if pos is None:
         print(f"  (not found: {label})")
         return False
@@ -182,13 +197,19 @@ def main():
                 if tap("전문가 모드", exact=True, wait=2):
                     shot(out_dir, "41_phone_pro")
                     tap("간단 모드", exact=True, wait=1.5)
-            # Lesson loop: leave the studio, open lesson F01-01 and send it to the studio.
-            adb("shell", "input", "keyevent", "4")
-            time.sleep(3)
+            # Lesson loop: leave the studio with its own back button (it saves first), open lesson F01-01
+            # from the 학습 tab and send it to the studio.
+            if not tap("뒤로 (저장 후 나가기)", exact=True, wait=4):
+                adb("shell", "input", "keyevent", "4")
+                time.sleep(4)
             dismiss_system_tips()
-            if tap("학습", exact=True, wait=3):
-                tap_scrolling("선과 도형")
-                tap_scrolling("F01-01")
+            shot(out_dir, "39_after_leaving_studio")
+            if tap("학습", exact=True, wait=3, prefer_bottom=True):
+                shot(out_dir, "39b_learning_tab")
+                if not tap_scrolling("선과 도형"):
+                    print("  on screen:", visible_texts())
+                if not tap_scrolling("F01-01"):
+                    print("  on screen:", visible_texts())
                 if tap_scrolling("스튜디오에서 열기 (도해·참고 자료와 함께)", tries=3, wait=5):
                     shot(out_dir, "42_lesson_in_studio")
                     if tap("캔버스 가이드로 보내기", wait=3) or tap("send_guide_to_canvas", wait=3):
