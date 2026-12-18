@@ -103,6 +103,9 @@ data class StudioUiState(
     val studioMode: StudioMode = StudioMode.BEGINNER,
     val focusMode: Boolean = false,
     val handMode: HandMode = HandMode.RIGHT,
+    /** Tablet docked panels open or closed (UserSettings, kept across restarts). */
+    val subToolPanelExpanded: Boolean = true,
+    val colorLayerPanelExpanded: Boolean = true,
     val mobileLayout: com.pashkite.artium.core.model.MobileStudioLayout = com.pashkite.artium.core.model.MobileStudioLayout.FULL,
     val inputMode: InputMode = InputMode.STYLUS_AND_TOUCH,
     val sPenOnly: Boolean = false,
@@ -229,6 +232,8 @@ class StudioViewModel(
                 _uiState.value = _uiState.value.copy(
                     studioMode = settings.studioMode,
                     handMode = settings.handMode,
+                    subToolPanelExpanded = settings.studioSubToolPanelExpanded,
+                    colorLayerPanelExpanded = settings.studioColorLayerPanelExpanded,
                     mobileLayout = settings.mobileStudioLayout,
                     inputMode = settings.inputMode,
                     sPenOnly = settings.sPenOnly,
@@ -306,6 +311,24 @@ class StudioViewModel(
     fun setMobileLayout(layout: com.pashkite.artium.core.model.MobileStudioLayout) {
         _uiState.value = _uiState.value.copy(mobileLayout = layout)
         viewModelScope.launch { settingsRepository.update { it.copy(mobileStudioLayout = layout) } }
+    }
+
+    /** Opens or closes the tablet sub tool panel; saved, so it stays as chosen. */
+    fun setSubToolPanelExpanded(expanded: Boolean) {
+        _uiState.value = _uiState.value.copy(subToolPanelExpanded = expanded)
+        viewModelScope.launch { settingsRepository.update { it.copy(studioSubToolPanelExpanded = expanded) } }
+    }
+
+    /** Opens or closes the tablet colour and layer panel; saved, so it stays as chosen. */
+    fun setColorLayerPanelExpanded(expanded: Boolean) {
+        _uiState.value = _uiState.value.copy(colorLayerPanelExpanded = expanded)
+        viewModelScope.launch { settingsRepository.update { it.copy(studioColorLayerPanelExpanded = expanded) } }
+    }
+
+    /** Right-hand or left-hand (mirrored) studio layout; saved, the same setting as in 설정. */
+    fun setHandMode(mode: HandMode) {
+        _uiState.value = _uiState.value.copy(handMode = mode)
+        viewModelScope.launch { settingsRepository.update { it.copy(handMode = mode) } }
     }
 
     /** "나중에 보정" on or off; saved, so it stays as chosen. */

@@ -1,13 +1,20 @@
 package com.pashkite.artium.feature.studio
 
 import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,14 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -52,7 +55,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -71,27 +73,6 @@ import com.pashkite.artium.core.drawing.brush.BrushPreset
 import com.pashkite.artium.core.drawing.engine.CanvasState
 import com.pashkite.artium.core.model.LayerType
 
-/** Dark, neutral palette for the drawing studio (artwork colours read truer on a grey surround). */
-internal val StudioDarkColors = darkColorScheme(
-    primary = Color(0xFF5B8DEF),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF3A4A6E),
-    onPrimaryContainer = Color(0xFFE6E6E8),
-    secondaryContainer = Color(0xFF34363C),
-    onSecondaryContainer = Color(0xFFE6E6E8),
-    background = Color(0xFF1E1F22),
-    onBackground = Color(0xFFE6E6E8),
-    surface = Color(0xFF26272B),
-    onSurface = Color(0xFFE6E6E8),
-    surfaceVariant = Color(0xFF2A2B2F),
-    onSurfaceVariant = Color(0xFFA9A9B0),
-    outline = Color(0xFF4A4B50),
-)
-
-private val PanelBg = Color(0xFF2A2B2F)
-private val StripBg = Color(0xFF26272B)
-private val Divider = Color(0xFF3A3B40)
-private val Selected = Color(0xFF3A4A6E)
 
 private data class ToolEntry(val tool: StudioTool, val labelKo: String, val icon: ImageVector)
 
@@ -111,77 +92,40 @@ private val TOOLS = listOf(
 
 private fun BrushPreset.isEraser() = brushType.name.startsWith("ERASER")
 
-/** Top bar of the wide studio: undo/redo, document info, timelapse REC state, export. */
-@Composable
-internal fun StudioTopBar(
-    ui: StudioUiState,
-    canvas: CanvasState,
-    projectDpi: Int?,
-    viewModel: StudioViewModel,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(48.dp).background(StripBg).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = { viewModel.drawingController.undo(); viewModel.notifyCanvasEdited() }, enabled = canvas.canUndo) {
-            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "실행 취소")
-        }
-        IconButton(onClick = { viewModel.drawingController.redo(); viewModel.notifyCanvasEdited() }, enabled = canvas.canRedo) {
-            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "다시 실행")
-        }
-        TextButton(onClick = { viewModel.selectWorkspaceTab(StudioWorkspaceTab.GALLERY) }) { Text("작품") }
-        Spacer(Modifier.weight(1f))
-        val save = when {
-            ui.saveStatus == SaveStatus.SAVING -> "저장 중…"
-            canvas.isDirty -> "저장 전"
-            else -> "자동 저장됨"
-        }
-        Text(
-            "${canvas.projectName}   ${canvas.widthPx} × ${canvas.heightPx} px" + (projectDpi?.let { " · ${it}dpi" } ?: "") + " · $save",
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.weight(1f))
-        val rec = ui.timelapseState == TimelapseRecordingState.RECORDING
-        Surface(
-            onClick = viewModel::toggleTimelapsePanel,
-            shape = RoundedCornerShape(16.dp),
-            color = if (rec) Color(0xFF3A2224) else Color(0xFF34363C),
-            modifier = Modifier.semantics { contentDescription = "타임랩스 패널 열기" },
-        ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (rec) Color(0xFFFF5A5A) else Color(0xFF8F8F97)))
-                Spacer(Modifier.width(6.dp))
-                Text(if (rec) "타임랩스 녹화 중" else "타임랩스 ${ui.timelapseState.labelKo}", style = MaterialTheme.typography.labelMedium, color = if (rec) Color(0xFFFF8A8A) else Color(0xFFC9C9CF))
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        if (ui.penDiagnosticsAvailable) {
-            IconButton(onClick = viewModel::toggleStylusDebugHud) {
-                Icon(
-                    Icons.Filled.BugReport,
-                    contentDescription = "펜 진단",
-                    tint = if (ui.showStylusDebugHud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        IconButton(onClick = viewModel::cycleGridGuide) { Icon(Icons.Filled.GridOn, contentDescription = "격자 전환") }
-        IconButton(onClick = viewModel::toggleFocusMode) { Icon(Icons.Filled.Fullscreen, contentDescription = "집중 모드") }
-        Surface(onClick = viewModel::toggleFilePanel, shape = RoundedCornerShape(8.dp), color = Color(0xFF3D6FD8)) {
-            Text("저장·내보내기", color = Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
-        }
-    }
-}
-
 /** Vertical tool strip (left), like CLIP STUDIO's tool palette. */
 @Composable
-internal fun StudioToolStrip(ui: StudioUiState, viewModel: StudioViewModel) {
+internal fun StudioToolStrip(
+    ui: StudioUiState,
+    viewModel: StudioViewModel,
+    subToolOpen: Boolean,
+    onToggleSubTool: () -> Unit,
+) {
     Column(
-        modifier = Modifier.width(56.dp).fillMaxHeight().background(StripBg).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+        modifier = Modifier
+            .width(56.dp)
+            .fillMaxHeight()
+            .background(StripBg)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .size(StudioTouchTarget)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggleSubTool)
+                .semantics { contentDescription = if (subToolOpen) "보조 도구 패널 접기" else "보조 도구 패널 펼치기" }
+                .testTag("studio_subtool_toggle"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (subToolOpen) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color(0xFFA9A9B0),
+            )
+        }
+        Box(Modifier.width(32.dp).height(1.dp).background(Divider))
         TOOLS.forEach { t ->
             val selected = ui.activeTool == t.tool
             Box(
@@ -212,15 +156,15 @@ internal fun StudioToolStrip(ui: StudioUiState, viewModel: StudioViewModel) {
 
 /** Sub tools (brushes of the active tool) with stroke previews, then the tool properties. */
 @Composable
-internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel) {
+internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel, onCollapse: () -> Unit) {
     val forEraser = ui.activeTool == StudioTool.ERASER
     val brushes = ui.brushes.filter { it.isEraser() == forEraser }
-    Column(modifier = Modifier.width(232.dp).fillMaxHeight().background(PanelBg)) {
-        Text(
+    Column(modifier = Modifier.width(232.dp).fillMaxHeight().background(PanelBg).testTag("studio_subtool_panel")) {
+        PanelHeader(
             if (forEraser) "보조 도구 · 지우개" else "보조 도구 · 펜·브러시",
-            style = MaterialTheme.typography.labelMedium,
-            color = Color(0xFFA9A9B0),
-            modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 6.dp),
+            collapseDescription = "보조 도구 패널 접기",
+            collapseIcon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            onCollapse = onCollapse,
         )
         LazyColumn(modifier = Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(brushes, key = { it.id }) { b ->
@@ -228,7 +172,7 @@ internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: Stu
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(StudioTouchTarget)
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (selected) Selected else Color.Transparent)
                         .clickable { viewModel.drawingController.selectBrush(b) }
@@ -265,7 +209,7 @@ internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: Stu
 private fun PropertySlider(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodySmall)
-        Text(value, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.bodySmall.tnum())
     }
     Slider(value = v.coerceIn(range.start, range.endInclusive), onValueChange = onChange, valueRange = range)
 }
@@ -287,10 +231,77 @@ private fun StrokePreview(b: BrushPreset, modifier: Modifier, ink: Color = Color
     }
 }
 
+/** Panel title row with a 48dp collapse button. */
+@Composable
+private fun PanelHeader(title: String, collapseDescription: String, collapseIcon: ImageVector, onCollapse: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = Color(0xFFA9A9B0), modifier = Modifier.weight(1f))
+        IconButton(onClick = onCollapse) {
+            Icon(collapseIcon, contentDescription = collapseDescription, tint = Color(0xFFA9A9B0))
+        }
+    }
+}
+
+/**
+ * The colour and layer panel when closed: a 56dp rail with the current colour and a layers button.
+ * Either one opens the panel again.
+ */
+@Composable
+internal fun CollapsedColorLayerRail(canvas: CanvasState, onExpand: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(56.dp)
+            .fillMaxHeight()
+            .background(StripBg)
+            .padding(vertical = 6.dp)
+            .testTag("studio_color_layer_rail"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        IconButton(onClick = onExpand) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "색상·레이어 패널 펼치기", tint = Color(0xFFA9A9B0))
+        }
+        Box(
+            Modifier
+                .size(StudioTouchTarget)
+                .clickable(onClick = onExpand)
+                .semantics { contentDescription = "현재 색상 · 패널 펼치기" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(Color(canvas.selectedColorArgb.toInt()))
+                    .border(2.dp, Color.White, CircleShape),
+            )
+        }
+        IconButton(onClick = onExpand) {
+            Icon(Icons.Filled.Layers, contentDescription = "레이어 · 패널 펼치기", tint = Color(0xFFE6E6E8))
+        }
+    }
+}
+
 /** Right column: colour (palettes + HSV sliders) on top, layers below. */
 @Composable
-internal fun ColorAndLayerPanel(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel) {
-    Column(modifier = Modifier.width(276.dp).fillMaxHeight().background(PanelBg)) {
+internal fun ColorAndLayerPanel(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel, onCollapse: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(276.dp)
+            .fillMaxHeight()
+            .background(PanelBg)
+            .windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.End))
+            .testTag("studio_color_layer_panel"),
+    ) {
+        PanelHeader(
+            "색상 · 레이어",
+            collapseDescription = "색상·레이어 패널 접기",
+            collapseIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            onCollapse = onCollapse,
+        )
         ColorSection(ui, canvas, viewModel)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
         LayerSection(ui, canvas, viewModel, Modifier.weight(1f))
@@ -308,7 +319,7 @@ private fun ColorSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(Color(argb)).border(1.dp, Color(0xFF4A4B50), RoundedCornerShape(6.dp)))
             Spacer(Modifier.width(8.dp))
-            Text("색  H ${hsv[0].toInt()}°  S ${(hsv[1] * 100).toInt()}%  V ${(hsv[2] * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+            Text("색  H ${hsv[0].toInt()}°  S ${(hsv[1] * 100).toInt()}%  V ${(hsv[2] * 100).toInt()}%", style = MaterialTheme.typography.labelMedium.tnum())
         }
         HueBar(hsv[0]) { set(h = it) }
         Slider(value = hsv[1], onValueChange = { set(s = it) }, valueRange = 0f..1f, modifier = Modifier.height(28.dp))
@@ -380,7 +391,7 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }, modifier = Modifier.size(StudioTouchTarget)) {
                             Icon(if (layer.props.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, contentDescription = "레이어 표시 전환")
                         }
                         Box(Modifier.width(4.dp).height(28.dp).background(if (layer.props.clippingMask) Color(0xFF5B8DEF) else Color.Transparent))
@@ -462,7 +473,7 @@ internal fun BrushPickerWindow(
                     Surface(
                         onClick = { family = f },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (on) Color(0xFF3D6FD8) else Color(0xFF34363C),
+                        color = if (on) Color(0xFF3D6FD8) else StudioRaised,
                     ) {
                         Text(f.labelKo, style = MaterialTheme.typography.labelMedium, color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
@@ -538,20 +549,25 @@ internal fun MobileToolBars(ui: StudioUiState, canvas: CanvasState, viewModel: S
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(onClick = onOpenBrushPicker, shape = RoundedCornerShape(8.dp), color = Color(0xFF34363C)) {
+            Surface(onClick = onOpenBrushPicker, shape = RoundedCornerShape(8.dp), color = StudioRaised) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     StrokePreview(canvas.selectedBrush, Modifier.width(40.dp).height(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(canvas.selectedBrush.nameKo, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 72.dp))
                 }
             }
-            Text("${canvas.brushSizePx.toInt()}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(28.dp))
+            Text("${canvas.brushSizePx.toInt()}", style = MaterialTheme.typography.labelSmall.tnum(), modifier = Modifier.width(28.dp))
             Slider(value = canvas.brushSizePx, onValueChange = viewModel.drawingController::setBrushSize, valueRange = 1f..400f, modifier = Modifier.weight(1f).semantics { contentDescription = "브러시 크기" })
-            Text("${(canvas.brushOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(34.dp))
+            Text("${(canvas.brushOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall.tnum(), modifier = Modifier.width(34.dp))
             Slider(value = canvas.brushOpacity, onValueChange = viewModel.drawingController::setBrushOpacity, valueRange = 0.05f..1f, modifier = Modifier.weight(0.7f).semantics { contentDescription = "불투명도" })
         }
         Row(
-            Modifier.fillMaxWidth().height(56.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.Horizontal))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -559,7 +575,7 @@ internal fun MobileToolBars(ui: StudioUiState, canvas: CanvasState, viewModel: S
                 val selected = ui.activeTool == t.tool
                 Box(
                     Modifier
-                        .size(44.dp)
+                        .size(StudioTouchTarget)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (selected) Color(0xFF3D6FD8) else Color.Transparent)
                         .clickable { viewModel.selectTool(t.tool) }
@@ -569,13 +585,19 @@ internal fun MobileToolBars(ui: StudioUiState, canvas: CanvasState, viewModel: S
             }
             Box(
                 Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(canvas.selectedColorArgb.toInt()))
-                    .border(2.dp, Color.White, CircleShape)
+                    .size(StudioTouchTarget)
                     .clickable { viewModel.toggleColorPanel() }
                     .semantics { contentDescription = "색상" },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(canvas.selectedColorArgb.toInt()))
+                        .border(2.dp, Color.White, CircleShape),
+                )
+            }
             IconButton(onClick = viewModel::toggleLayerPanel) { Icon(Icons.Filled.Layers, contentDescription = "레이어") }
             IconButton(onClick = viewModel::toggleEditPanel) { Icon(Icons.Filled.AutoAwesome, contentDescription = "선택·필터·불러오기·가이드") }
         }

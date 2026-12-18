@@ -54,7 +54,8 @@ def tap(label, exact=False, wait=2.0):
 
 def dismiss_system_tips():
     """Closes one-time system tips (e.g. the tablet taskbar tutorial) that can cover the app."""
-    for label in ("Done", "Got it", "OK"):
+    # "Wait" answers a "System UI isn't responding" dialog that a slow emulator boot can raise.
+    for label in ("Wait", "Done", "Got it", "OK"):
         if find(label, exact=True):
             tap(label, exact=True, wait=1.0)
 
@@ -86,6 +87,7 @@ def main():
     time.sleep(6)
     shot(out_dir, "01_first_launch")
     # Get past any first-run screens by pressing the usual forward buttons, recording each.
+    dismiss_system_tips()
     for i in range(6):
         moved = False
         for label in ("시작하기", "다음", "건너뛰기", "나중에", "확인", "완료"):
@@ -121,6 +123,16 @@ def main():
             adb("shell", "input", "swipe", str(int(w * 0.3)), str(int(h * 0.45)), str(int(w * 0.7)), str(int(h * 0.55)), "300")
             time.sleep(1)
             shot(out_dir, "33_studio_after_stroke")
+            # Studio phase 1: the single top bar's "더보기" sheet, and the tablet panel collapse toggles.
+            if tap("더보기", exact=True, wait=2):
+                shot(out_dir, "34_studio_more_sheet")
+                adb("shell", "input", "keyevent", "4")
+                time.sleep(1.5)
+            if tap("색상·레이어 패널 접기", exact=True, wait=1.5):
+                tap("보조 도구 패널 접기", exact=True, wait=1.5)
+                shot(out_dir, "35_studio_panels_collapsed")
+                tap("색상·레이어 패널 펼치기", exact=True, wait=1.5)
+                tap("보조 도구 패널 펼치기", exact=True, wait=1.5)
 
 
 if __name__ == "__main__":

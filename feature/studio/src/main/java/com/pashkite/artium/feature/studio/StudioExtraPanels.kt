@@ -157,13 +157,13 @@ internal fun CanvasNavigationBar(view: CanvasViewState, modifier: Modifier = Mod
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
             IconButton(onClick = { view.zoomBy(1f / 1.25f) }) { Icon(Icons.Filled.ZoomOut, contentDescription = "축소") }
             TextButton(onClick = view::zoomToActualPixels) {
-                Text("${(vp.scale * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+                Text("${(vp.scale * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium.tnum())
             }
             IconButton(onClick = { view.zoomBy(1.25f) }) { Icon(Icons.Filled.ZoomIn, contentDescription = "확대") }
             IconButton(onClick = view::fitToScreen) { Icon(Icons.Filled.FitScreen, contentDescription = "화면에 맞추기") }
             IconButton(onClick = { view.rotateBy(-15f) }) { Icon(Icons.Filled.RotateLeft, contentDescription = "왼쪽으로 15도 회전") }
             TextButton(onClick = view::resetRotation) {
-                Text("${vp.rotationDegrees.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
+                Text("${vp.rotationDegrees.roundToInt()}°", style = MaterialTheme.typography.labelMedium.tnum())
             }
             IconButton(onClick = { view.rotateBy(15f) }) { Icon(Icons.Filled.RotateRight, contentDescription = "오른쪽으로 15도 회전") }
             IconButton(onClick = view::toggleMirror) {
@@ -210,7 +210,7 @@ internal fun LayerRow(
                     Text(layer.props.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     Text(
                         "$typeKo · ${(layer.props.opacity * 100).roundToInt()}% · ${blendLabelKo(layer.props.blendMode)}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tnum(),
                     )
                 }
                 IconButton(onClick = { viewModel.toggleLayerVisibility(layer.id) }) {
@@ -265,7 +265,7 @@ internal fun LayerActions(
     var confirmDelete by remember(layer.id) { mutableStateOf(false) }
     var opacityDraft by remember(layer.id, layer.props.opacity) { mutableStateOf(layer.props.opacity) }
     Column {
-        Text("불투명도 ${(opacityDraft * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+        Text("불투명도 ${(opacityDraft * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
         Slider(
             value = opacityDraft,
             onValueChange = { opacityDraft = it },

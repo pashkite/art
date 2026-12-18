@@ -74,5 +74,7 @@ class ArtiumShellTest {
 
         composeRule.onNodeWithTag("open_studio_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("screen_$ROUTE_STUDIO").assertIsDisplayed()
+        // The studio draws its own single bar: no app bar (and so no second back arrow) above it.
+        composeRule.onNodeWithTag("settings_back_button").assertDoesNotExist()
     }
 }

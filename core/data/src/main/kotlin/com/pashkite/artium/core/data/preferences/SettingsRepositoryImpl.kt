@@ -43,6 +43,8 @@ class SettingsRepositoryImpl @Inject constructor(
             prefs[KEY_TWO_FINGER_UNDO] = updated.twoFingerUndoEnabled
             prefs[KEY_THREE_FINGER_REDO] = updated.threeFingerRedoEnabled
             prefs[KEY_PEN_DIAGNOSTICS] = updated.penDiagnosticsEnabled
+            prefs[KEY_STUDIO_SUBTOOL_EXPANDED] = updated.studioSubToolPanelExpanded
+            prefs[KEY_STUDIO_COLOR_LAYER_EXPANDED] = updated.studioColorLayerPanelExpanded
             prefs[KEY_TIMELAPSE_FREE_DRAWING_DEFAULT] = updated.timelapseFreeDrawingDefaultOn
             prefs[KEY_TIMELAPSE_LEARNING_DEFAULT] = updated.timelapseLearningDefaultOn
             prefs[KEY_TIMELAPSE_BUDGET_MB] = updated.timelapseStorageBudgetMb
@@ -76,6 +78,8 @@ class SettingsRepositoryImpl @Inject constructor(
             twoFingerUndoEnabled = this[KEY_TWO_FINGER_UNDO] ?: defaults.twoFingerUndoEnabled,
             threeFingerRedoEnabled = this[KEY_THREE_FINGER_REDO] ?: defaults.threeFingerRedoEnabled,
             penDiagnosticsEnabled = this[KEY_PEN_DIAGNOSTICS] ?: defaults.penDiagnosticsEnabled,
+            studioSubToolPanelExpanded = this[KEY_STUDIO_SUBTOOL_EXPANDED] ?: defaults.studioSubToolPanelExpanded,
+            studioColorLayerPanelExpanded = this[KEY_STUDIO_COLOR_LAYER_EXPANDED] ?: defaults.studioColorLayerPanelExpanded,
             timelapseFreeDrawingDefaultOn = this[KEY_TIMELAPSE_FREE_DRAWING_DEFAULT]
                 ?: defaults.timelapseFreeDrawingDefaultOn,
             timelapseLearningDefaultOn = this[KEY_TIMELAPSE_LEARNING_DEFAULT]
@@ -103,6 +107,8 @@ class SettingsRepositoryImpl @Inject constructor(
         private val KEY_TWO_FINGER_UNDO = booleanPreferencesKey("two_finger_undo_enabled")
         private val KEY_THREE_FINGER_REDO = booleanPreferencesKey("three_finger_redo_enabled")
         private val KEY_PEN_DIAGNOSTICS = booleanPreferencesKey("pen_diagnostics_enabled")
+        private val KEY_STUDIO_SUBTOOL_EXPANDED = booleanPreferencesKey("studio_subtool_panel_expanded")
+        private val KEY_STUDIO_COLOR_LAYER_EXPANDED = booleanPreferencesKey("studio_color_layer_panel_expanded")
         private val KEY_TIMELAPSE_FREE_DRAWING_DEFAULT =
             booleanPreferencesKey("timelapse_free_drawing_default_on")
         private val KEY_TIMELAPSE_LEARNING_DEFAULT =
