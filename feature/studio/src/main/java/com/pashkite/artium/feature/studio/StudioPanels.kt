@@ -15,6 +15,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import com.pashkite.artium.core.drawing.brush.BrushPreviewRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -214,19 +224,27 @@ private fun PropertySlider(label: String, value: String, v: Float, range: Closed
     Slider(value = v.coerceIn(range.start, range.endInclusive), onValueChange = onChange, valueRange = range)
 }
 
-/** Small curve drawn with the preset's pressure response: thin → thick → thin, faded by opacity influence. */
+/**
+ * The brush's real stroke: the brush engine (distance stamping, paper grain; ADR-0012) draws a sample
+ * S-curve light → hard → light into an offscreen bitmap, cached by brush id + engine version
+ * ([BrushPreviewRenderer]). Drawn off the main thread the first time; instant from the cache after.
+ */
 @Composable
-private fun StrokePreview(b: BrushPreset, modifier: Modifier, ink: Color = Color(0xFFE6E6E8)) {
-    Canvas(modifier) {
-        val n = 24
-        for (i in 0 until n) {
-            val t0 = i / n.toFloat()
-            val t1 = (i + 1) / n.toFloat()
-            fun pt(t: Float) = Offset(size.width * t, size.height * (0.5f + 0.32f * kotlin.math.sin(t * 6.28f)))
-            val p = kotlin.math.sin(t0 * 3.14f) // light → hard → light
-            val w = (1f - b.pressureSizeInfluence + b.pressureSizeInfluence * p) * size.height * 0.28f
-            val a = (1f - b.pressureOpacityInfluence + b.pressureOpacityInfluence * p).coerceIn(0.15f, 1f)
-            drawLine(ink.copy(alpha = a), pt(t0), pt(t1), strokeWidth = w.coerceAtLeast(1f), cap = StrokeCap.Round)
+internal fun StrokePreview(b: BrushPreset, modifier: Modifier, ink: Color = Color(0xFFE6E6E8)) {
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val inkArgb = ink.toArgb()
+    val bitmap by produceState(
+        initialValue = if (size.width > 0) BrushPreviewRenderer.cached(b, size.width, size.height, inkArgb) else null,
+        b, size, inkArgb,
+    ) {
+        if (size.width > 0 && size.height > 0) {
+            value = BrushPreviewRenderer.cached(b, size.width, size.height, inkArgb)
+                ?: withContext(Dispatchers.Default) { BrushPreviewRenderer.preview(b, size.width, size.height, inkArgb) }
+        }
+    }
+    Box(modifier.onSizeChanged { size = it }.testTag("brush_preview_${b.id}")) {
+        bitmap?.let { bmp ->
+            Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize())
         }
     }
 }
