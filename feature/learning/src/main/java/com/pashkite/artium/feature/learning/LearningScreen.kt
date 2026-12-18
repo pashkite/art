@@ -258,12 +258,14 @@ private fun HomeImageCard(
 fun LearningHubScreen(
     modifier: Modifier = Modifier,
     viewModel: LearningViewModel = hiltViewModel(),
+    /** Opens the studio with this lesson's diagrams and references docked beside the canvas. */
+    onOpenInStudio: (lessonId: String) -> Unit = {},
 ) {
     val ui by viewModel.uiState.collectAsState()
 
     when (ui.subScreen) {
         LearningSubScreen.TRACK_MAP -> TrackMapView(ui = ui, viewModel = viewModel, modifier = modifier)
-        LearningSubScreen.LESSON_DETAIL -> LessonDetailView(ui = ui, viewModel = viewModel, modifier = modifier)
+        LearningSubScreen.LESSON_DETAIL -> LessonDetailView(ui = ui, viewModel = viewModel, modifier = modifier, onOpenInStudio = onOpenInStudio)
         LearningSubScreen.EXERCISE_PRACTICE -> ExercisePracticeView(ui = ui, viewModel = viewModel, modifier = modifier)
         LearningSubScreen.DIAGNOSIS -> DiagnosisView(ui = ui, viewModel = viewModel, modifier = modifier)
     }
@@ -401,6 +403,7 @@ private fun LessonDetailView(
     ui: LearningUiState,
     viewModel: LearningViewModel,
     modifier: Modifier = Modifier,
+    onOpenInStudio: (lessonId: String) -> Unit = {},
 ) {
     val lesson = ui.selectedLesson ?: return
     val exercises = remember(lesson.id) { viewModel.getExercisesForLesson(lesson.id) }
@@ -419,6 +422,19 @@ private fun LessonDetailView(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "커리큘럼 목록으로")
                 }
                 Text("${lesson.id} · ${lesson.title}", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+
+        item {
+            // Draw this lesson in the studio with its diagrams and references beside the canvas; back
+            // returns here, to the same lesson.
+            Button(
+                onClick = { onOpenInStudio(lesson.id) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_in_studio"),
+            ) {
+                Icon(Icons.Filled.Brush, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("스튜디오에서 열기 (도해·참고 자료와 함께)")
             }
         }
 
@@ -480,207 +496,6 @@ private fun LessonDetailView(
 
         if (references.isNotEmpty()) {
             item { LessonReferencesCard(references) }
-        }
-    }
-}
-
-/**
- * Verified external reference works (official open-access sources, licence and check date shown).
- * Works are not bundled: "원본 열기" opens the original page, so this part needs internet while the
- * lesson itself stays offline.
- */
-@Composable
-private fun LessonReferencesCard(references: List<com.pashkite.artium.core.content.LessonReference>) {
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(androidx.compose.ui.platform.LocalContext.current)
-    Card(modifier = Modifier.fillMaxWidth().testTag("lesson_references")) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("참고 자료", style = MaterialTheme.typography.titleSmall)
-            Text("공식 공개 자료에서 라이선스를 확인한 작품입니다. 그림은 앱에 들어 있어 인터넷 없이 보이고, 원본 열기만 인터넷이 필요합니다.", style = MaterialTheme.typography.labelSmall)
-            references.forEach { ref ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val img = remember(ref.id) { images.byId(ref.id) }
-                    val bmp = remember(ref.id) { img?.let { images.bitmap(it, 960) } }
-                    if (bmp != null) {
-                        androidx.compose.foundation.Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "${ref.title}, ${ref.author}",
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                        )
-                    }
-                    Text(ref.whyKo, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "${ref.title} — ${ref.author}" + (if (ref.date.isNotBlank()) " (${ref.date})" else ""),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text("${ref.provider} · ${ref.license} · 확인일 ${ref.verifiedDate}", style = MaterialTheme.typography.labelSmall)
-                    img?.modificationNote?.takeIf { it.isNotBlank() }?.let {
-                        Text("수정: $it", style = MaterialTheme.typography.labelSmall)
-                    }
-                    TextButton(onClick = { runCatching { uriHandler.openUri(ref.sourceUrl) } }) { Text("원본 열기") }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Playable Vector Stroke Demonstration Player (BENCHMARK B04).
- */
-@Composable
-private fun StrokeDemoPlayerCard(demo: DemoStrokeSequence) {
-    var isPlaying by remember(demo.assetId) { mutableStateOf(false) }
-    var progress by remember(demo.assetId) { mutableFloatStateOf(1f) }
-
-    LaunchedEffect(isPlaying, demo.assetId) {
-        if (isPlaying) {
-            progress = 0f
-            while (progress < 1f && isPlaying) {
-                delay(32L)
-                progress = (progress + 0.025f).coerceAtMost(1f)
-            }
-            isPlaying = false
-        }
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("벡터 획 시연 플레이어", style = MaterialTheme.typography.titleMedium)
-                Row {
-                    IconButton(onClick = { isPlaying = !isPlaying }) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "시연 재생")
-                    }
-                    IconButton(onClick = { isPlaying = false; progress = 0f; isPlaying = true }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "다시 재생")
-                    }
-                }
-            }
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .background(Color(0xFFF8FAFC), RoundedCornerShape(10.dp)),
-            ) {
-                val sx = size.width / demo.canvasSize.toFloat()
-                val sy = size.height / demo.canvasSize.toFloat()
-                val totalPoints = demo.strokes.sumOf { it.points.size }.coerceAtLeast(1)
-                var budget = (totalPoints * progress).toInt().coerceAtLeast(1)
-
-                for (stroke in demo.strokes) {
-                    if (budget <= 0) break
-                    val takeCount = minOf(stroke.points.size, budget)
-                    if (takeCount >= 2) {
-                        val path = Path().apply {
-                            moveTo(stroke.points[0].x * sx, stroke.points[0].y * sy)
-                            for (i in 1 until takeCount) {
-                                lineTo(stroke.points[i].x * sx, stroke.points[i].y * sy)
-                            }
-                        }
-                        val demoColor = stroke.color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                            ?: Color(0xFF4F46E5)
-                        val demoWidth = stroke.widthPx?.let { it * minOf(sx, sy) } ?: 4f
-                        drawPath(path, color = demoColor, style = Stroke(width = demoWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    }
-                    budget -= takeCount
-                }
-            }
-            demo.strokes.forEach { s ->
-                Text("• ${s.labelKo}", style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
-}
-
-@Composable
-private fun VectorDiagramCard(diagram: DiagramSpec) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(diagram.captionKo, style = MaterialTheme.typography.bodySmall)
-            DiagramCanvas(
-                diagram,
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(800f / 640f)
-                    .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp)),
-            )
-        }
-    }
-}
-
-/** Draws a lesson diagram (800 x 640 diagram space) scaled uniformly into [modifier]'s bounds. */
-@Composable
-internal fun DiagramCanvas(diagram: DiagramSpec, modifier: Modifier = Modifier, strokeScale: Float = 1f) {
-    Canvas(modifier = modifier.clipToBounds()) {
-        // Uniform scale so circles stay circles (diagram space is 800 x 640).
-        val k = minOf(size.width / 800f, size.height / 640f)
-        val ox = (size.width - 800f * k) / 2f
-        val oy = (size.height - 640f * k) / 2f
-        fun pt(x: Float, y: Float) = Offset(ox + x * k, oy + y * k)
-        for (p in diagram.primitives) {
-            val c = runCatching { Color(android.graphics.Color.parseColor(p.color)) }.getOrDefault(Color(0xFF4F46E5))
-            val w = (p.width * k * 1.6f * strokeScale).coerceAtLeast(1.5f)
-            val effect = if (p.dashed) PathEffect.dashPathEffect(floatArrayOf(10f * k * 1.6f, 7f * k * 1.6f)) else null
-            val stroke = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
-            val fill = p.fill?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-            if (fill != null) {
-                when (p.shape) {
-                    "RECT" -> drawRect(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
-                    "OVAL" -> drawOval(fill, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k))
-                    "POLYLINE" -> if (p.points.size >= 6) {
-                        drawPath(
-                            Path().apply {
-                                val s0 = pt(p.points[0], p.points[1])
-                                moveTo(s0.x, s0.y)
-                                var i = 2
-                                while (i + 1 < p.points.size) {
-                                    val q = pt(p.points[i], p.points[i + 1]); lineTo(q.x, q.y); i += 2
-                                }
-                                close()
-                            },
-                            fill,
-                        )
-                    }
-                }
-            }
-            when (p.shape) {
-                "LINE" -> drawLine(c, pt(p.x1, p.y1), pt(p.x2, p.y2), strokeWidth = w, cap = StrokeCap.Round, pathEffect = effect)
-                "ARROW" -> {
-                    val a = pt(p.x1, p.y1)
-                    val b = pt(p.x2, p.y2)
-                    drawLine(c, a, b, strokeWidth = w, cap = StrokeCap.Round)
-                    val ang = kotlin.math.atan2(b.y - a.y, b.x - a.x)
-                    val head = 14f * k * 1.6f
-                    for (spread in floatArrayOf(2.6f, -2.6f)) {
-                        drawLine(
-                            c, b,
-                            Offset(b.x + head * kotlin.math.cos(ang + spread), b.y + head * kotlin.math.sin(ang + spread)),
-                            strokeWidth = w, cap = StrokeCap.Round,
-                        )
-                    }
-                }
-                "RECT" -> drawRect(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
-                "OVAL" -> drawOval(c, pt(p.x1, p.y1), Size((p.x2 - p.x1) * k, (p.y2 - p.y1) * k), style = stroke)
-                "DOT" -> drawCircle(c, radius = (p.x2 * k * 1.6f).coerceAtLeast(2f), center = pt(p.x1, p.y1))
-                "POLYLINE" -> if (p.points.size >= 4) {
-                    val path = Path().apply {
-                        val s = pt(p.points[0], p.points[1])
-                        moveTo(s.x, s.y)
-                        var i = 2
-                        while (i + 1 < p.points.size) {
-                            val q = pt(p.points[i], p.points[i + 1])
-                            lineTo(q.x, q.y)
-                            i += 2
-                        }
-                    }
-                    drawPath(path, c, style = stroke)
-                }
-            }
         }
     }
 }

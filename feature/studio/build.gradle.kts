@@ -44,6 +44,9 @@ kotlin {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:drawing"))
+    implementation(project(":core:content"))
+    // Lesson cards (diagram, stroke demo, references) shown beside the canvas (ADR-0017).
+    implementation(project(":feature:learning"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

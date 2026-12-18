@@ -141,13 +141,25 @@ import java.util.Locale
 fun StudioScreen(
     modifier: Modifier = Modifier,
     onExit: (() -> Unit)? = null,
+    /** Lesson opened from 학습 ("스튜디오에서 열기"): its diagrams and references dock beside the canvas. */
+    lessonId: String? = null,
     viewModel: StudioViewModel = hiltViewModel(),
+    lessonGuideViewModel: LessonGuideViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.uiState.collectAsState()
     val canvasState by viewModel.drawingController.state.collectAsState()
     val animState by viewModel.animationController.state.collectAsState()
     val activeProjects by viewModel.activeProjects.collectAsState()
     val trashedProjects by viewModel.trashedProjects.collectAsState()
+    val lessonGuide by lessonGuideViewModel.guide.collectAsState()
+    val lessonStep by lessonGuideViewModel.step.collectAsState()
+    LaunchedEffect(lessonId) {
+        if (lessonId != null) {
+            lessonGuideViewModel.load(lessonId)
+            // A lesson is drawn on the canvas: open the drawing workspace.
+            viewModel.selectWorkspaceTab(StudioWorkspaceTab.CANVAS)
+        }
+    }
 
     // Flush auto-save safely when app transitions to background
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -217,6 +229,9 @@ fun StudioScreen(
             StudioWorkspaceTab.CANVAS -> DrawingWorkspaceContent(
                 ui = ui,
                 viewModel = viewModel,
+                lesson = lessonGuide?.let { g ->
+                    LessonGuideState(g, lessonStep, lessonGuideViewModel::setStep, lessonGuideViewModel::close)
+                },
             )
             StudioWorkspaceTab.GALLERY -> GalleryWorkspaceContent(
                 activeProjects = activeProjects,
@@ -251,6 +266,14 @@ fun StudioScreen(
     }
 }
 
+/** A lesson docked in the studio, with its shown diagram and actions. */
+internal data class LessonGuideState(
+    val guide: LessonGuide,
+    val step: Int,
+    val onStep: (Int) -> Unit,
+    val onClose: () -> Unit,
+)
+
 /** Opacity of the floating pills over the canvas: faded while a stroke is drawn, full otherwise. */
 internal fun floatingPillAlpha(drawing: Boolean): Float = if (drawing) 0.18f else 1f
 
@@ -268,6 +291,7 @@ internal fun subToolPanelOpen(width: androidx.compose.ui.unit.Dp, saved: Boolean
 private fun DrawingWorkspaceContent(
     ui: StudioUiState,
     viewModel: StudioViewModel,
+    lesson: LessonGuideState? = null,
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
@@ -675,6 +699,16 @@ private fun DrawingWorkspaceContent(
                     onClose = viewModel::closeReferenceWindow,
                 )
             }
+            if (lesson != null && !wide && !ui.focusMode) {
+                LessonPipCard(
+                    guide = lesson.guide,
+                    step = lesson.step,
+                    onStep = lesson.onStep,
+                    onClose = lesson.onClose,
+                    viewModel = viewModel,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                )
+            }
             quickMenuAt?.let { at ->
                 RadialQuickMenu(
                     center = at,
@@ -690,6 +724,9 @@ private fun DrawingWorkspaceContent(
                     onDismiss = { quickMenuAt = null },
                 )
             }
+        }
+        if (lesson != null && wide && !ui.focusMode) {
+            LessonSplitPane(lesson.guide, lesson.step, lesson.onStep, lesson.onClose, viewModel)
         }
         if (wide && !ui.focusMode) {
             if (ui.colorLayerPanelExpanded) {
