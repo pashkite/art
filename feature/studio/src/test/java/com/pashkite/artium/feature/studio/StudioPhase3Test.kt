@@ -168,7 +168,14 @@ class StudioPhase3Test {
         }
         composeRule.onNodeWithTag("lesson_pip").assertIsDisplayed()
         composeRule.onNodeWithTag("send_guide_to_canvas").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitUntil(10_000) { vm.drawingController.state.value.layers.size == layersBefore + 1 }
+        // Placing the layer, setting its opacity and re-selecting the drawing layer are three steps on the
+        // view model's coroutine; wait until all three have landed, then check each.
+        composeRule.waitUntil(10_000) {
+            val st = vm.drawingController.state.value
+            st.layers.size == layersBefore + 1 &&
+                kotlin.math.abs(st.layers.last().props.opacity - 0.45f) < 0.01f &&
+                st.activeLayerId == activeBefore
+        }
         val state = vm.drawingController.state.value
         val guideLayer = state.layers.last()
         assertThat(guideLayer.props.isReferenceLayer).isTrue()
