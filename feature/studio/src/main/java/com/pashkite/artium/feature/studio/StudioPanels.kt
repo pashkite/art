@@ -105,8 +105,6 @@ internal fun StudioToolStrip(
             .width(56.dp)
             .fillMaxHeight()
             .background(StripBg)
-            // Keep the strip's buttons clear of the left back-gesture edge.
-            .windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.Start))
             .verticalScroll(rememberScrollState())
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -258,7 +256,6 @@ internal fun CollapsedColorLayerRail(canvas: CanvasState, onExpand: () -> Unit) 
             .width(56.dp)
             .fillMaxHeight()
             .background(StripBg)
-            .windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.End))
             .padding(vertical = 6.dp)
             .testTag("studio_color_layer_rail"),
         horizontalAlignment = Alignment.CenterHorizontally,

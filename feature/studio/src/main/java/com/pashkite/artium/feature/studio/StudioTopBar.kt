@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.width
@@ -116,7 +116,8 @@ private fun saveDot(ui: StudioUiState, canvas: CanvasState): SaveDot = when {
  * Narrow (phones): back · document with save dot (opens the workspace menu) · undo · redo · colour ·
  * layers · more. Everything else lives in the "더보기" sheet.
  *
- * Every control has a 48 × 48dp touch target, and the row keeps clear of the system back-gesture edges.
+ * Every control has a 48 × 48dp touch target, and the row keeps clear of the display cutout and the
+ * system's mandatory gesture edges.
  */
 @Composable
 internal fun StudioUnifiedTopBar(
@@ -134,8 +135,11 @@ internal fun StudioUnifiedTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(StripBg)
+            // Taps are never taken by the back gesture (it needs a swipe), so the bar only keeps clear of the
+            // cutout and the edges the system always reserves; the full gesture inset (about 30dp a side on
+            // phones) would leave no room for the document name.
             .windowInsetsPadding(
-                WindowInsets.systemGestures.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
+                WindowInsets.mandatorySystemGestures.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
             )
             .height(StudioBarHeight)
             .testTag("studio_top_bar"),

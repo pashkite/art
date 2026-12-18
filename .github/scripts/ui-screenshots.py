@@ -54,7 +54,8 @@ def tap(label, exact=False, wait=2.0):
 
 def dismiss_system_tips():
     """Closes one-time system tips (e.g. the tablet taskbar tutorial) that can cover the app."""
-    for label in ("Done", "Got it", "OK"):
+    # "Wait" answers a "System UI isn't responding" dialog that a slow emulator boot can raise.
+    for label in ("Wait", "Done", "Got it", "OK"):
         if find(label, exact=True):
             tap(label, exact=True, wait=1.0)
 
@@ -86,6 +87,7 @@ def main():
     time.sleep(6)
     shot(out_dir, "01_first_launch")
     # Get past any first-run screens by pressing the usual forward buttons, recording each.
+    dismiss_system_tips()
     for i in range(6):
         moved = False
         for label in ("시작하기", "다음", "건너뛰기", "나중에", "확인", "완료"):
