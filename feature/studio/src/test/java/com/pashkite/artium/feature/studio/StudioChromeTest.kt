@@ -7,7 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -136,13 +138,16 @@ class StudioChromeTest {
         listOf("저장·내보내기", "타임랩스", "격자", "집중 모드", "스튜디오 모드", "손잡이", "폰 도구 배치").forEach { label ->
             assertThat(composeRule.onAllNodesWithText(label).fetchSemanticsNodes()).isNotEmpty()
         }
-        composeRule.onNodeWithText("왼손 (미러)").performClick()
+        // The sheet is its own window; under Robolectric an injected touch there does not reach the chip
+        // reliably, so the test runs the chip's click action (the touch path is covered on the emulator
+        // by the UI screenshot run).
+        composeRule.onNodeWithText("왼손 (미러)").assert(hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertThat(vm.uiState.value.handMode).isEqualTo(HandMode.LEFT)
         assertThat(settings.current.handMode).isEqualTo(HandMode.LEFT)
 
         // An action closes the sheet and does its job.
-        composeRule.onNodeWithText("집중 모드").performClick()
+        composeRule.onNodeWithText("집중 모드").assert(hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertThat(vm.uiState.value.focusMode).isTrue()
     }
