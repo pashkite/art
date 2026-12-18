@@ -76,4 +76,11 @@ data class UserSettings(
      * reports them), so a user can check on their own device whether its pen sends tilt. Off by default.
      */
     val penDiagnosticsEnabled: Boolean = false,
+    /**
+     * Tablet studio (900dp and wider): whether the sub tool panel (brushes and tool properties) and the
+     * colour and layer panel are open. Kept across restarts. Below 1100dp the sub tool panel starts
+     * closed whatever this says, so the canvas keeps its room; opening it there lasts for that screen.
+     */
+    val studioSubToolPanelExpanded: Boolean = true,
+    val studioColorLayerPanelExpanded: Boolean = true,
 )

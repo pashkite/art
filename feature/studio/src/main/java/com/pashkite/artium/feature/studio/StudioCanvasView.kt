@@ -335,7 +335,7 @@ fun StudioCanvasView(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFEAECEF))
+            .background(StudioBlack) // OLED surround: the paper is the only lit area
             .onSizeChanged { size ->
                 viewState.viewWidth = size.width.toFloat()
                 viewState.viewHeight = size.height.toFloat()

@@ -68,8 +68,6 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -78,7 +76,6 @@ import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
@@ -103,8 +100,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -115,6 +110,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -175,30 +171,34 @@ fun StudioScreen(
     }
 
     MaterialTheme(colorScheme = StudioDarkColors) {
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Tablets (900dp and up) get the docked palettes and the full bar; phones get the compact bar.
+    val wide = maxWidth >= 900.dp
+    val roomy = maxWidth >= 1100.dp
+    var moreOpen by rememberMoreSheetOpen()
+    val projectDpi = activeProjects.firstOrNull { it.id == canvasState.projectId }?.dpi
+    Column(modifier = Modifier.fillMaxSize()) {
         if (!ui.focusMode) {
-            TabRow(selectedTabIndex = ui.workspaceTab.ordinal) {
-                Tab(
-                    selected = ui.workspaceTab == StudioWorkspaceTab.CANVAS,
-                    onClick = { viewModel.selectWorkspaceTab(StudioWorkspaceTab.CANVAS) },
-                    text = { Text("드로잉") },
-                )
-                Tab(
-                    selected = ui.workspaceTab == StudioWorkspaceTab.GALLERY,
-                    onClick = { viewModel.selectWorkspaceTab(StudioWorkspaceTab.GALLERY) },
-                    text = { Text("작품함 (${activeProjects.size})") },
-                )
-                Tab(
-                    selected = ui.workspaceTab == StudioWorkspaceTab.WEBTOON,
-                    onClick = { viewModel.selectWorkspaceTab(StudioWorkspaceTab.WEBTOON) },
-                    text = { Text("웹툰") },
-                )
-                Tab(
-                    selected = ui.workspaceTab == StudioWorkspaceTab.ANIMATION,
-                    onClick = { viewModel.selectWorkspaceTab(StudioWorkspaceTab.ANIMATION) },
-                    text = { Text("애니메이션") },
-                )
-            }
+            StudioUnifiedTopBar(
+                ui = ui,
+                canvas = canvasState,
+                projectCount = activeProjects.size,
+                projectDpi = projectDpi,
+                wide = wide,
+                roomy = roomy,
+                viewModel = viewModel,
+                onMore = { moreOpen = true },
+            )
+        }
+        if (moreOpen && !ui.focusMode) {
+            StudioMoreSheet(
+                ui = ui,
+                canvas = canvasState,
+                projectDpi = projectDpi,
+                wide = wide,
+                viewModel = viewModel,
+                onDismiss = { moreOpen = false },
+            )
         }
 
         ui.statusBannerKo?.let { msg ->
@@ -218,8 +218,6 @@ fun StudioScreen(
             StudioWorkspaceTab.CANVAS -> DrawingWorkspaceContent(
                 ui = ui,
                 viewModel = viewModel,
-                canUndo = canvasState.canUndo,
-                canRedo = canvasState.canRedo,
             )
             StudioWorkspaceTab.GALLERY -> GalleryWorkspaceContent(
                 activeProjects = activeProjects,
@@ -247,14 +245,23 @@ fun StudioScreen(
         }
     }
     }
+    }
 }
+
+/** Tablet widths below this start with the sub tool panel closed. */
+internal val SUB_TOOL_AUTO_COLLAPSE_BELOW = 1100.dp
+
+/**
+ * Whether the sub tool panel is open: from 1100dp it follows the saved choice; below that it is closed
+ * unless the user opened it on this screen.
+ */
+internal fun subToolPanelOpen(width: androidx.compose.ui.unit.Dp, saved: Boolean, openedOnNarrow: Boolean): Boolean =
+    if (width >= SUB_TOOL_AUTO_COLLAPSE_BELOW) saved else openedOnNarrow
 
 @Composable
 private fun DrawingWorkspaceContent(
     ui: StudioUiState,
     viewModel: StudioViewModel,
-    canUndo: Boolean,
-    canRedo: Boolean,
 ) {
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
@@ -277,94 +284,19 @@ private fun DrawingWorkspaceContent(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     // Tablet landscape: CLIP STUDIO-style fixed palettes. Narrow screens keep the floating panels.
     val wide = maxWidth >= 900.dp
+    // Below 1100dp the sub tool panel starts closed so the canvas keeps its room; opening it there lasts for
+    // this screen only. From 1100dp it follows the saved choice.
+    val roomy = maxWidth >= SUB_TOOL_AUTO_COLLAPSE_BELOW
+    var narrowSubToolOpen by rememberSaveable { mutableStateOf(false) }
+    val subToolOpen = subToolPanelOpen(maxWidth, saved = ui.subToolPanelExpanded, openedOnNarrow = narrowSubToolOpen)
+    val toggleSubTool: () -> Unit = {
+        if (roomy) viewModel.setSubToolPanelExpanded(!ui.subToolPanelExpanded) else narrowSubToolOpen = !narrowSubToolOpen
+    }
     Column(modifier = Modifier.fillMaxSize()) {
-        if (!ui.focusMode && wide) {
-            StudioTopBar(ui, canvasState, projectDpi, viewModel)
-        }
-        if (!ui.focusMode && !wide) {
-            Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { viewModel.drawingController.undo(); viewModel.notifyCanvasEdited() }, enabled = canUndo) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "실행 취소")
-                        }
-                        IconButton(onClick = { viewModel.drawingController.redo(); viewModel.notifyCanvasEdited() }, enabled = canRedo) {
-                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "다시 실행")
-                        }
-                        FilterChip(
-                            selected = ui.studioMode == StudioMode.ADVANCED,
-                            onClick = viewModel::toggleStudioMode,
-                            label = {
-                                Text(if (ui.studioMode == StudioMode.ADVANCED) "전문가" else "초보자")
-                            },
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        val saveBadge = when {
-                            ui.saveStatus == SaveStatus.SAVING -> "저장 중..."
-                            canvasState.isDirty -> "${canvasState.projectName} *"
-                            else -> "${canvasState.projectName} (저장됨)"
-                        }
-                        Text(saveBadge, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    ) {
-                        IconButton(onClick = viewModel::toggleFilePanel) {
-                            Icon(Icons.Filled.Save, contentDescription = "저장 및 내보내기")
-                        }
-                        IconButton(onClick = viewModel::toggleBrushPanel) {
-                            Icon(Icons.Filled.Brush, contentDescription = "브러시")
-                        }
-                        IconButton(onClick = viewModel::toggleColorPanel) {
-                            Icon(Icons.Filled.ColorLens, contentDescription = "색상")
-                        }
-                        IconButton(onClick = viewModel::toggleLayerPanel) {
-                            Icon(Icons.Filled.Layers, contentDescription = "레이어")
-                        }
-                        IconButton(onClick = viewModel::toggleEditPanel) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = "선택·필터·불러오기·가이드")
-                        }
-                        IconButton(onClick = viewModel::toggleTimelapsePanel) {
-                            Icon(
-                                Icons.Filled.Movie,
-                                contentDescription = "타임랩스 녹화",
-                                tint = if (ui.timelapseState == TimelapseRecordingState.RECORDING) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        if (ui.penDiagnosticsAvailable) {
-                            IconButton(onClick = viewModel::toggleStylusDebugHud) {
-                                Icon(
-                                    Icons.Filled.BugReport,
-                                    contentDescription = "펜 진단",
-                                    tint = if (ui.showStylusDebugHud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        IconButton(onClick = viewModel::toggleFocusMode) {
-                            Icon(Icons.Filled.Fullscreen, contentDescription = "집중 모드")
-                        }
-                        val full = ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.FULL
-                        TextButton(onClick = {
-                            viewModel.setMobileLayout(
-                                if (full) com.pashkite.artium.core.model.MobileStudioLayout.SIMPLE else com.pashkite.artium.core.model.MobileStudioLayout.FULL,
-                            )
-                        }) { Text(if (full) "간단히" else "전체 도구") }
-                    }
-                }
-            }
-        }
-
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
         if (wide && !ui.focusMode) {
-            StudioToolStrip(ui, viewModel)
-            SubToolPanel(ui, canvasState, viewModel)
+            StudioToolStrip(ui, viewModel, subToolOpen = subToolOpen, onToggleSubTool = toggleSubTool)
+            if (subToolOpen) SubToolPanel(ui, canvasState, viewModel, onCollapse = toggleSubTool)
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             StudioCanvasView(
@@ -503,7 +435,7 @@ private fun DrawingWorkspaceContent(
                         Text("작품 저장 및 내보내기", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "현재 작품: ${canvasState.projectName} (${canvasState.widthPx}×${canvasState.heightPx} · 레이어 ${canvasState.layers.size}개)\n자동 저장: 편집 후 3.5초 및 백그라운드 전환 시 자동 저장",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tnum(),
                         )
                         OutlinedButton(
                             onClick = {
@@ -757,7 +689,7 @@ private fun DrawingWorkspaceContent(
                                 progress = { ui.timelapseProgress.coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Text("인코딩 진행률: ${(ui.timelapseProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                            Text("인코딩 진행률: ${(ui.timelapseProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
                         }
                         TimelapseResolution.entries.forEach { res ->
                             FilterChip(
@@ -773,7 +705,7 @@ private fun DrawingWorkspaceContent(
                         Text(
                             "재생 속도 · 그린 시간 약 ${formatMinutesKo(drawingMs)} → 영상 약 " +
                                 "${com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.durationSeconds(drawingMs, ui.timelapseSpeed)}초 (+끝 화면 1.5초)",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.tnum(),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                             com.pashkite.artium.core.drawing.timelapse.TimelapseSpeed.OPTIONS.forEach { speed ->
@@ -882,7 +814,11 @@ private fun DrawingWorkspaceContent(
             }
         }
         if (wide && !ui.focusMode) {
-            ColorAndLayerPanel(ui, canvasState, viewModel)
+            if (ui.colorLayerPanelExpanded) {
+                ColorAndLayerPanel(ui, canvasState, viewModel, onCollapse = { viewModel.setColorLayerPanelExpanded(false) })
+            } else {
+                CollapsedColorLayerRail(canvasState, onExpand = { viewModel.setColorLayerPanelExpanded(true) })
+            }
         }
         }
         if (!wide && !ui.focusMode && ui.mobileLayout == com.pashkite.artium.core.model.MobileStudioLayout.FULL) {
@@ -1002,7 +938,7 @@ private fun GalleryWorkspaceContent(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (proj.id == currentProjectId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
-                            Text("${projectTypeKo(proj.type)} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall)
+                            Text("${projectTypeKo(proj.type)} · ${proj.widthPx}×${proj.heightPx}", style = MaterialTheme.typography.bodySmall.tnum())
                             Text("수정: ${dateFmt.format(Date(proj.updatedAtMs))}", style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -1243,7 +1179,7 @@ private fun AnimationWorkspaceContent(
             }
             Text(
                 if (playing) "재생 중: ${shownIndex + 1} / $frameCount · ${fps}fps" else "프레임 ${currentIndex + 1} / $frameCount · ${fps}fps",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.tnum(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { playIndex = currentIndex; playing = !playing }) { Text(if (playing) "정지" else "재생") }
@@ -1273,7 +1209,7 @@ private fun AnimationWorkspaceContent(
                 Text("어니언 스킨 (앞뒤 프레임 비침)")
                 Switch(checked = onionSkin, onCheckedChange = viewModel.animationController::setOnionSkin)
             }
-            Text("재생 속도: ${fps}fps")
+            Text("재생 속도: ${fps}fps", style = MaterialTheme.typography.bodyMedium.tnum())
             Slider(
                 value = fps.toFloat(),
                 onValueChange = { viewModel.animationController.setFps(it.toInt()) },
@@ -1332,7 +1268,7 @@ private fun NewCanvasSection(
                         widthText = p.widthPx.toString()
                         heightText = p.heightPx.toString()
                     },
-                    label = { Text("${p.labelKo} ${p.widthPx}×${p.heightPx}") },
+                    label = { Text("${p.labelKo} ${p.widthPx}×${p.heightPx}", style = MaterialTheme.typography.labelLarge.tnum()) },
                 )
             }
         }
@@ -1347,7 +1283,7 @@ private fun NewCanvasSection(
                         widthText = "%.0f".format(java.util.Locale.US, p.widthMm)
                         heightText = "%.0f".format(java.util.Locale.US, p.heightMm)
                     },
-                    label = { Text("${p.labelKo} ${p.widthMm.toInt()}×${p.heightMm.toInt()}mm") },
+                    label = { Text("${p.labelKo} ${p.widthMm.toInt()}×${p.heightMm.toInt()}mm", style = MaterialTheme.typography.labelLarge.tnum()) },
                 )
             }
         }
@@ -1410,9 +1346,9 @@ private fun NewCanvasSection(
         when {
             dpi == null -> Text("해상도는 ${CanvasResolution.MIN_DPI}~${CanvasResolution.MAX_DPI} 사이 숫자로 입력하세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             pxW == null || pxH == null -> Text("폭과 높이를 숫자로 입력하세요.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            validation is CanvasSizeValidator.Result.Invalid -> Text("${pxW}×${pxH}px: ${validation.reasonKo}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            validation is CanvasSizeValidator.Result.Invalid -> Text("${pxW}×${pxH}px: ${validation.reasonKo}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall.tnum())
             validation is CanvasSizeValidator.Result.Valid -> {
-                Text("실제 픽셀 ${validation.widthPx}×${validation.heightPx}px · ${dpi}dpi · 레이어 1장당 약 ${validation.layerMemoryMb}MB", style = MaterialTheme.typography.bodyMedium)
+                Text("실제 픽셀 ${validation.widthPx}×${validation.heightPx}px · ${dpi}dpi · 레이어 1장당 약 ${validation.layerMemoryMb}MB", style = MaterialTheme.typography.bodyMedium.tnum())
                 validation.warningKo?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall) }
             }
         }

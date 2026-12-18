@@ -32,10 +32,13 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = StudioDarkSurfaceVariant,
     onSurfaceVariant = StudioDarkOnSurfaceVariant,
     outline = StudioDarkOutline,
-    secondaryContainer = androidx.compose.ui.graphics.Color(0xFF34363C),
+    secondaryContainer = StudioDarkSurfaceRaised,
     onSecondaryContainer = StudioDarkOnSurface,
     surfaceContainer = StudioDarkSurface,
     surfaceContainerHigh = StudioDarkSurfaceVariant,
+    surfaceContainerHighest = StudioDarkSurfaceRaised,
+    surfaceContainerLow = StudioDarkSurface,
+    surfaceContainerLowest = StudioDarkBackground,
 )
 
 @Composable

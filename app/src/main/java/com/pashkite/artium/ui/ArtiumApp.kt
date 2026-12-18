@@ -3,6 +3,7 @@ package com.pashkite.artium.ui
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -83,7 +84,10 @@ fun ArtiumApp(
 
     Scaffold(
         topBar = {
-            if (isSubRoute) {
+            if (currentRoute == ROUTE_STUDIO) {
+                // The studio draws its own single 48dp bar (back, workspaces, undo/redo, save state, REC,
+                // export); a second app bar above it would only take canvas room.
+            } else if (isSubRoute) {
                 TopAppBar(
                     title = {
                         Text(
@@ -171,7 +175,10 @@ fun ArtiumApp(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                // Insets already applied here are consumed, so inner windowInsetsPadding (the studio's
+                // gesture-edge padding) only adds what is still missing.
+                .consumeWindowInsets(innerPadding),
         ) {
             if (!isSubRoute && useNavRail) {
                 NavigationRail(modifier = Modifier.testTag("nav_rail")) {

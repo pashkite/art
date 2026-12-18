@@ -52,6 +52,8 @@ class SettingsRepositoryImplTest {
         assertThat(initial.themeMode).isEqualTo(ThemeMode.DARK)
         assertThat(initial.selectedGoalTracks).isEmpty()
         assertThat(initial.penDiagnosticsEnabled).isFalse()
+        assertThat(initial.studioSubToolPanelExpanded).isTrue()
+        assertThat(initial.studioColorLayerPanelExpanded).isTrue()
 
         repo.update { current ->
             current.copy(
@@ -66,6 +68,8 @@ class SettingsRepositoryImplTest {
                 onboardingCompleted = true,
                 selectedGoalTracks = setOf("F01", "H01"),
                 penDiagnosticsEnabled = true,
+                studioSubToolPanelExpanded = false,
+                studioColorLayerPanelExpanded = false,
             )
         }
 
@@ -78,6 +82,8 @@ class SettingsRepositoryImplTest {
         assertThat(updated.showAdultNudeReferences).isFalse()
         assertThat(updated.studioMode).isEqualTo(StudioMode.ADVANCED)
         assertThat(updated.themeMode).isEqualTo(ThemeMode.LIGHT)
+        assertThat(updated.studioSubToolPanelExpanded).isFalse()
+        assertThat(updated.studioColorLayerPanelExpanded).isFalse()
         assertThat(updated.onboardingCompleted).isTrue()
         assertThat(updated.selectedGoalTracks).containsExactly("F01", "H01")
         assertThat(updated.penDiagnosticsEnabled).isTrue()
