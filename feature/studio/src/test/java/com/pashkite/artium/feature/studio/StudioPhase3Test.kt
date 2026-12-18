@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -118,7 +119,7 @@ class StudioPhase3Test {
 
     @Test
     fun oledTokens_areTheAgreedValues_andElevationAddsNoTint() {
-        fun hex(c: androidx.compose.ui.graphics.Color) = Integer.toHexString(androidx.compose.ui.graphics.toArgb(c)).uppercase()
+        fun hex(c: androidx.compose.ui.graphics.Color) = Integer.toHexString(c.toArgb()).uppercase()
         assertThat(hex(StudioDarkColors.background)).isEqualTo("FF000000")
         assertThat(hex(StudioDarkColors.surface)).isEqualTo("FF0E0E10")
         assertThat(hex(StudioDarkColors.surfaceVariant)).isEqualTo("FF16161A")
