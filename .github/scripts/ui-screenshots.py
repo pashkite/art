@@ -72,6 +72,25 @@ def scroll_up():
     time.sleep(1.5)
 
 
+def scroll_down():
+    """Scrolls content back towards the top (swipe down from mid-screen)."""
+    w, h = size()
+    adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.35)), str(w // 2), str(int(h * 0.7)), "300")
+    time.sleep(1.0)
+
+
+def tap_scrolling(label, tries=6, wait=2.5):
+    """Finds [label] by scrolling the list from the top, then taps it."""
+    for _ in range(4):
+        scroll_down()
+    for _ in range(tries):
+        if find(label, exact=True):
+            return tap(label, exact=True, wait=wait)
+        scroll_up()
+    print(f"  (not found after scrolling: {label})")
+    return False
+
+
 def shot(out_dir, name):
     path = os.path.join(out_dir, f"{name}.png")
     with open(path, "wb") as f:
@@ -168,9 +187,9 @@ def main():
             time.sleep(3)
             dismiss_system_tips()
             if tap("학습", exact=True, wait=3):
-                for label in ("선과 도형", "F01-01"):
-                    tap(label, wait=2.5)
-                if tap("스튜디오에서 열기", wait=5):
+                tap_scrolling("선과 도형")
+                tap_scrolling("F01-01")
+                if tap_scrolling("스튜디오에서 열기 (도해·참고 자료와 함께)", tries=3, wait=5):
                     shot(out_dir, "42_lesson_in_studio")
                     if tap("캔버스 가이드로 보내기", wait=3) or tap("send_guide_to_canvas", wait=3):
                         shot(out_dir, "43_lesson_guide_on_canvas")
