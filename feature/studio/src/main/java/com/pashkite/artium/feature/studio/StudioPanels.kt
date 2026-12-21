@@ -168,7 +168,7 @@ internal fun StudioToolStrip(
 @Composable
 internal fun SubToolPanel(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel, onCollapse: () -> Unit) {
     val forEraser = ui.activeTool == StudioTool.ERASER
-    val brushes = ui.brushes.filter { it.isEraser() == forEraser }
+    val brushes = (ui.customBrushes + ui.brushes).filter { it.isEraser() == forEraser }
     Column(modifier = Modifier.width(232.dp).fillMaxHeight().background(PanelBg).testTag("studio_subtool_panel")) {
         PanelHeader(
             if (forEraser) "보조 도구 · 지우개" else "보조 도구 · 펜·브러시",
@@ -419,7 +419,7 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
                             Text(layer.props.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 "${blendKo(layer.props.blendMode.name)} · ${(layer.props.opacity * 100).toInt()}%" + if (layer.type == LayerType.VECTOR) " · 벡터" else "",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.tnum(),
                                 color = Color(0xFF8F8F97),
                             )
                         }

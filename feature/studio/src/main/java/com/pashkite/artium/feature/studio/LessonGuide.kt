@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,9 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,13 +46,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -156,6 +162,7 @@ private fun rememberSendToCanvas(guide: LessonGuide, step: Int, viewModel: Studi
                 val bmp = withContext(Dispatchers.Default) {
                     renderLessonDiagramBitmap(diagram, (800 * scale).roundToInt(), (640 * scale).roundToInt(), strokeScale = 1.6f)
                 }
+                if (viewModel.drawingController.state.value.projectId != doc.projectId) return@launch
                 viewModel.placeLessonGuide(bmp, "레슨 가이드 ${guide.lessonId} (${step + 1})")
             }
         }
@@ -279,39 +286,61 @@ internal fun LessonPipCard(
     onClose: () -> Unit,
     viewModel: StudioViewModel,
     modifier: Modifier = Modifier,
+    atStart: Boolean = true,
 ) {
     var collapsed by rememberSaveable { mutableStateOf(false) }
     var dx by rememberSaveable { mutableFloatStateOf(0f) }
     var dy by rememberSaveable { mutableFloatStateOf(0f) }
     val send = rememberSendToCanvas(guide, step, viewModel)
-    val drag = Modifier.pointerInput(Unit) {
-        detectDragGestures { change, amount ->
-            change.consume()
-            dx += amount.x
-            dy += amount.y
+    var container by remember { mutableStateOf(IntSize.Zero) }
+    var card by remember { mutableStateOf(IntSize.Zero) }
+    val left = atStart == (LocalLayoutDirection.current == LayoutDirection.Ltr)
+    val travelX = (container.width - card.width).coerceAtLeast(0).toFloat()
+    val travelY = (container.height - card.height).coerceAtLeast(0).toFloat()
+    fun boundX(x: Float) = if (left) x.coerceIn(0f, travelX) else x.coerceIn(-travelX, 0f)
+    fun boundY(y: Float) = y.coerceIn(0f, travelY)
+
+    // Keep restored offsets until both measurements exist, then save the corrected position.
+    LaunchedEffect(container, card, left) {
+        if (container != IntSize.Zero && card != IntSize.Zero) {
+            dx = boundX(dx)
+            dy = boundY(dy)
         }
     }
-    Surface(
-        modifier = modifier.offset { IntOffset(dx.roundToInt(), dy.roundToInt()) }.testTag("lesson_pip"),
-        shape = RoundedCornerShape(14.dp),
-        color = StudioPanel.copy(alpha = 0.97f),
-        shadowElevation = 6.dp,
-    ) {
-        if (collapsed) {
-            Box(drag) {
-                IconButton(onClick = { collapsed = false }) {
-                    Icon(Icons.Filled.MenuBook, contentDescription = "레슨 가이드 펼치기", tint = MaterialTheme.colorScheme.primary)
+    val drag = Modifier.pointerInput(travelX, travelY, left) {
+        detectDragGestures { change, amount ->
+            change.consume()
+            dx = boundX(dx + amount.x)
+            dy = boundY(dy + amount.y)
+        }
+    }
+    Box(modifier.onSizeChanged { container = it }, contentAlignment = if (atStart) Alignment.TopStart else Alignment.TopEnd) {
+        Surface(
+            modifier = Modifier.onSizeChanged { card = it }
+                .absoluteOffset { IntOffset(boundX(dx).roundToInt(), boundY(dy).roundToInt()) }
+                .testTag("lesson_pip"),
+            shape = RoundedCornerShape(14.dp),
+            color = StudioPanel.copy(alpha = 0.97f),
+            shadowElevation = 6.dp,
+        ) {
+            if (collapsed) {
+                Box(drag) {
+                    IconButton(onClick = { collapsed = false }) {
+                        Icon(Icons.Filled.MenuBook, contentDescription = "레슨 가이드 펼치기", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                return@Surface
+            }
+            Column(Modifier.width(PIP_WIDTH).padding(6.dp)) {
+                Row(drag.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(guide.lessonId, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(start = 4.dp), maxLines = 1)
+                    IconButton(onClick = { collapsed = true }) { Icon(Icons.Filled.ExpandLess, contentDescription = "레슨 가이드 접기") }
+                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "레슨 닫기") }
+                }
+                Box(Modifier.verticalScroll(rememberScrollState())) {
+                    LessonStepView(guide, step, onStep, send, compact = true)
                 }
             }
-            return@Surface
-        }
-        Column(Modifier.width(PIP_WIDTH).padding(6.dp)) {
-            Row(drag.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(guide.lessonId, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(start = 4.dp), maxLines = 1)
-                IconButton(onClick = { collapsed = true }) { Icon(Icons.Filled.ExpandLess, contentDescription = "레슨 가이드 접기") }
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "레슨 닫기") }
-            }
-            LessonStepView(guide, step, onStep, send, compact = true)
         }
     }
 }

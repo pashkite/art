@@ -17,7 +17,7 @@ val StudioLightOutline = Color(0xFFC5C9D4)
 
 val IndigoDarkPrimary = Color(0xFF5B8DEF)
 val IndigoDarkOnPrimary = Color(0xFFFFFFFF)
-val IndigoDarkPrimaryContainer = Color(0xFF3A4A6E)
+val IndigoDarkPrimaryContainer = Color(0xFF2B3A5C)
 val IndigoDarkOnPrimaryContainer = Color(0xFFE6E6E8)
 
 // OLED dark tokens: true black base, then three raised steps (bars, panels, raised controls).

@@ -283,7 +283,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = s.studioMode == sm,
                                 onClick = { viewModel.updateSettings { it.copy(studioMode = sm) } },
-                                label = { Text(if (sm == StudioMode.BEGINNER) "초보자 모드" else "전문가 모드") },
+                                label = { Text(if (sm == StudioMode.BEGINNER) "간단 모드" else "전문가 모드") },
                             )
                         }
                     }

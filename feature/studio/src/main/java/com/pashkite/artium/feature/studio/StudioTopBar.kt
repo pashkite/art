@@ -529,7 +529,7 @@ internal fun StudioPreferenceControls(ui: StudioUiState, viewModel: StudioViewMo
         PostCorrectionToggle(ui, viewModel, labelColor = if (compact) Color(0xFFA9A9B0) else Color.Unspecified)
         SheetChoice(
             "스튜디오 모드",
-            listOf("초보자" to (ui.studioMode == StudioMode.BEGINNER), "전문가" to (ui.studioMode == StudioMode.ADVANCED)),
+            listOf("간단" to (ui.studioMode == StudioMode.BEGINNER), "전문가" to (ui.studioMode == StudioMode.ADVANCED)),
             compact = compact,
         ) { index ->
             val want = if (index == 0) StudioMode.BEGINNER else StudioMode.ADVANCED
