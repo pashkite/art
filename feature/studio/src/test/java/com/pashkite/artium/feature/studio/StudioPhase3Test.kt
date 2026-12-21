@@ -1,24 +1,36 @@
 package com.pashkite.artium.feature.studio
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color as AColor
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pashkite.artium.core.content.CurriculumLoader
+import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.Project
 import com.pashkite.artium.core.model.StudioMode
 import com.pashkite.artium.core.model.UserSettings
@@ -30,6 +42,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -115,6 +128,10 @@ class StudioPhase3Test {
         PRO_RAIL_LABELS.forEach { composeRule.onNodeWithContentDescription(it).assertExists() }
         composeRule.onNodeWithContentDescription("이동·변형").performSemanticsAction(SemanticsActions.OnClick)
         assertThat(vm.uiState.value.activeTool).isEqualTo(StudioTool.MOVE)
+        composeRule.onNodeWithContentDescription("간단 모드").performClick()
+        composeRule.waitForIdle()
+        assertThat(vm.uiState.value.statusBannerKo).startsWith("간단 모드")
+        assertThat(settings.current.studioMode).isEqualTo(StudioMode.BEGINNER)
     }
 
     @Test
@@ -124,6 +141,8 @@ class StudioPhase3Test {
         assertThat(hex(StudioDarkColors.surface)).isEqualTo("FF0E0E10")
         assertThat(hex(StudioDarkColors.surfaceVariant)).isEqualTo("FF16161A")
         assertThat(hex(StudioDarkColors.secondaryContainer)).isEqualTo("FF1F1F24")
+        assertThat(hex(StudioDarkColors.primaryContainer)).isEqualTo("FF2B3A5C")
+        assertThat(Selected).isEqualTo(StudioDarkColors.primaryContainer)
         assertThat(StudioDarkColors.surfaceTint.alpha).isEqualTo(0f)
         assertThat(StudioTouchTarget.value).isAtLeast(48f)
     }
@@ -148,6 +167,90 @@ class StudioPhase3Test {
         // 전문가: tool rail on the other side (left for right hand) → card on the right.
         assertThat(lessonPipAtStart(StudioMode.ADVANCED, right)).isFalse()
         assertThat(lessonPipAtStart(StudioMode.ADVANCED, left)).isTrue()
+    }
+
+    @Test
+    @Config(qualifiers = "w1200dp-h900dp-land")
+    fun tabletSubTools_filterAndSelectCustomBrushes() {
+        val presets = vm.uiState.value.brushes
+        val pen = presets.first { !it.brushType.name.startsWith("ERASER") }
+        val eraser = presets.first { it.brushType.name.startsWith("ERASER") }
+        vm.drawingController.selectBrush(pen)
+        vm.saveSelectedBrushAsCustom("나의 펜")
+        vm.drawingController.selectBrush(eraser)
+        vm.saveSelectedBrushAsCustom("나의 지우개")
+        composeRule.setContent {
+            val ui by vm.uiState.collectAsState()
+            val canvas by vm.drawingController.state.collectAsState()
+            SubToolPanel(ui, canvas, vm, onCollapse = {})
+        }
+        composeRule.onNodeWithText("나의 지우개").assertDoesNotExist()
+        composeRule.onNodeWithText("나의 펜").assertIsDisplayed().performClick()
+        assertThat(vm.drawingController.state.value.selectedBrush.nameKo).isEqualTo("나의 펜")
+        composeRule.runOnIdle { vm.selectTool(StudioTool.ERASER) }
+        composeRule.onNodeWithText("나의 펜").assertDoesNotExist()
+        composeRule.onNodeWithText("나의 지우개").assertIsDisplayed().performClick()
+        assertThat(vm.drawingController.state.value.selectedBrush.nameKo).isEqualTo("나의 지우개")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port")
+    fun pipAtEnd_clampsAfterDraggingRestoringAndExpandingInAShorterCanvas() {
+        val guide = buildLessonGuide(CurriculumLoader(ctx).load(), "F01-01", false)!!
+        val small = mutableStateOf(false)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            val bounds = if (small.value) Modifier.size(220.dp, 190.dp) else Modifier.size(340.dp, 500.dp)
+            LessonPipCard(guide, 0, {}, {}, vm, modifier = bounds, atStart = false)
+        }
+        val card = composeRule.onNodeWithTag("lesson_pip")
+        assertThat(card.getUnclippedBoundsInRoot().right.value).isWithin(1f).of(340f)
+        composeRule.onNodeWithContentDescription("레슨 가이드 접기").performClick()
+        card.performTouchInput { swipe(center, center + Offset(-3000f, 3000f)) }
+        assertThat(card.getUnclippedBoundsInRoot().left.value).isWithin(1f).of(0f)
+        assertThat(card.getUnclippedBoundsInRoot().bottom.value).isWithin(1f).of(500f)
+        small.value = true
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithContentDescription("레슨 가이드 펼치기").assertIsDisplayed().performClick()
+        val expanded = card.getUnclippedBoundsInRoot()
+        assertThat(expanded.left.value).isWithin(1f).of(0f)
+        assertThat(expanded.bottom.value).isAtMost(191f)
+        composeRule.onNodeWithTag("send_guide_to_canvas").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("레슨 닫기").assertIsDisplayed()
+    }
+
+    @Test
+    fun queuedLessonGuides_shareOneRemainingSlot_andKeepTheLatestSelection() {
+        val io = StandardTestDispatcher(dispatcher.scheduler)
+        val studio = StudioViewModel(ctx, Phase3FakeProjects(), settings, io)
+        val controller = studio.drawingController
+        controller.resetNewDocument(newWidthPx = 16, newHeightPx = 16)
+        val first = controller.state.value.activeLayerId
+        repeat(62) { studio.addLayer(LayerType.VECTOR) }
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        studio.placeLessonGuide(bitmap, "A")
+        studio.placeLessonGuide(bitmap, "B")
+        assertThat(controller.state.value.layers).hasSize(63)
+        controller.selectLayer(first)
+        io.scheduler.runCurrent()
+        val state = controller.state.value
+        assertThat(state.layers).hasSize(64)
+        assertThat(state.layers.last().props.isReferenceLayer).isTrue()
+        assertThat(state.activeLayerId).isEqualTo(first)
+        assertThat(studio.uiState.value.statusBannerKo).contains("64")
+    }
+
+    @Test
+    fun queuedLessonGuide_cannotEnterAnotherProject() {
+        val io = StandardTestDispatcher(dispatcher.scheduler)
+        val studio = StudioViewModel(ctx, Phase3FakeProjects(), settings, io)
+        studio.placeLessonGuide(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888), "A")
+        studio.drawingController.resetNewDocument(newWidthPx = 16, newHeightPx = 16)
+        val before = studio.drawingController.state.value
+        io.scheduler.runCurrent()
+        val after = studio.drawingController.state.value
+        assertThat(after.layers).isEqualTo(before.layers)
+        assertThat(after.activeLayerId).isEqualTo(before.activeLayerId)
     }
 
     @Test
