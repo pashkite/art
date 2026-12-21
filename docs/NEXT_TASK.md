@@ -64,3 +64,8 @@ GitHub Actions 산출물 `Artium-1.0.0-rc2-debug.apk`를 갤럭시 탭에 설치
 8. **타임랩스 및 MP4 녹화**: 상단 영화 아이콘 → `녹화 시작` → 30초~1분 그리기·레이어 추가 → `녹화 종료 및 MP4 갤러리 저장` → `Movies/Artium` 갤러리 재생 및 공유 확인.
 9. **종합 안정성**: 자동 저장+녹화 동시 작업, 화면 회전, 백그라운드 전환 후 충돌/ANR 없음 확인.
 10. **정식 출시**: 실기기 검증 통과 및 사용자 승인 후 `v1.0.0` 정식 버전 태깅.
+
+## Studio 후속 수정 확인
+
+- Android SDK와 Gradle이 있는 환경에서 `bash gradlew :feature:studio:testDebugUnitTest --tests '*StudioPhase3Test'` 실행 후 전체 Studio 테스트를 확인한다.
+- 폰에서 학습 → 스튜디오 → 양손 설정별 PiP 드래그·회전·접기·펼치기·가이드 전송을 확인한다. 갤럭시 탭과 S펜으로 커스텀 펜·지우개 전환, 레이어 불투명도, 더보기 모드 표기와 선택색을 확인한다.
