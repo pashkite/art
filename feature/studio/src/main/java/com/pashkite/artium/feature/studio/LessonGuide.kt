@@ -301,8 +301,8 @@ internal fun LessonPipCard(
     fun boundY(y: Float) = y.coerceIn(0f, travelY)
 
     // Keep restored offsets until both measurements exist, then save the corrected position.
-    LaunchedEffect(container, card, left) {
-        if (container != IntSize.Zero && card != IntSize.Zero) {
+    if (container != IntSize.Zero && card != IntSize.Zero) {
+        LaunchedEffect(travelX, travelY, left) {
             dx = boundX(dx)
             dy = boundY(dy)
         }

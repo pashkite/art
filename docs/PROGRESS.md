@@ -384,3 +384,4 @@
 
 - PiP 경계·작은 화면 스크롤, 태블릿 커스텀 브러시, 간단 모드 표기, 가이드 삽입 직전 재검사, 불투명도 고정폭 숫자와 다크 선택색을 수정했다.
 - Cloud Linux / JDK 21에서 `git diff --check`, `ARTIUM_REPO_PRIVATE=false python3 tools/content_validator/validate_curriculum.py --structure-only`, `python3 -m unittest discover -s tools/content_validator -p 'test_*.py'` 통과 (6건). Android 동작 검증은 대기 중이다.
+- PR #28 첫 push CI에서 StudioPhase3Test의 PiP 복원 후 왼쪽 위치 검사가 실패했다. 최초 측정 전 계산한 이동 범위가 복원값을 덮어쓰지 않도록 두 크기가 모두 확인된 구성에서만 좌표 보정 효과를 시작한다. 테스트의 경계값은 그대로 유지했다.
