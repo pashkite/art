@@ -13,6 +13,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.pashkite.artium.core.drawing.brush.DefaultBrushes
+import com.pashkite.artium.core.drawing.brush.LiveStrokePreview
+import com.pashkite.artium.core.drawing.layer.LiveStrokeComposite
+import com.pashkite.artium.core.model.RawStylusPoint
+import com.pashkite.artium.core.model.StylusToolType
 import com.pashkite.artium.core.drawing.codec.ArtiumDocumentCodec
 import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import com.pashkite.artium.core.drawing.engine.DrawingEngineController
@@ -101,6 +105,50 @@ class DeviceStorageAndMediaTest {
      * Draw on three layers, save the .artium file the way the studio does, drop the controller
      * (as when the app process ends), load the file into a new controller and compare every pixel.
      */
+    @Test
+    fun liveTiles_penAndEraserMatchCommitUndoAndReopen() {
+        val c = DrawingEngineController(widthPx = 519, heightPx = 513)
+        drawStroke(c, c.state.value.activeLayerId, 1)
+        addLayer(c, "ink", "Ink")
+        c.selectLayer("ink")
+        val live = LiveStrokeComposite(519, 513)
+        val preview = LiveStrokePreview(519, 513)
+        val file = File(workDir, "live.artium")
+        for (erase in listOf(false, true)) {
+            val before = c.renderComposite()
+            assertThat(c.beginLiveStroke(live, before)).isTrue()
+            val id = if (erase) "erase" else "pen"
+            val style = DefaultBrushes.byId("brush_ink_gpen")
+                .toStrokeStyle(0xff000000L, sizePx = 12f).copy(isEraser = erase)
+            preview.begin(style, 25, strokeId = id, target = live.strokeTarget)
+            for (i in 230..282 step 2) {
+                val x = if (erase) 256f else i.toFloat()
+                val y = if (erase) i.toFloat() else 256f
+                preview.add(listOf(RawStylusPoint(x, y, i.toLong(), 0.8f, 0.3f, 0.2f, StylusToolType.STYLUS)))
+                live.update(preview.dirtyRects)
+            }
+            preview.finish()
+            live.update(preview.dirtyRects)
+            assertThat(live.backdropTileCount).isEqualTo(4)
+            assertThat(preview.overlayAllocated).isFalse()
+            assertThat(live.bitmap.sameAs(before)).isFalse()
+            val stroke = StrokeRecord(id, "ink", preview.committedRawPoints,
+                preview.committedRenderedPoints, style, createdAtMs = 1)
+            c.execute(DocumentCommand.AddStroke(c.nextSeq(), 1, layerId = "ink", stroke = stroke))
+            assertThat(c.renderComposite().sameAs(live.bitmap)).isTrue()
+            assertThat(c.undo()).isTrue()
+            assertThat(c.renderComposite().sameAs(before)).isTrue()
+            assertThat(c.redo()).isTrue()
+            assertThat(c.renderComposite().sameAs(live.bitmap)).isTrue()
+            c.saveAtomic(file)
+            c.loadDocument(ArtiumDocumentCodec.load(file))
+            assertThat(c.renderComposite().sameAs(live.bitmap)).isTrue()
+            Log.i(TAG, "liveTiles[$id] tiles=4 overlay=false commit/undo/redo/reopen pixelIdentical=true")
+            live.end()
+            preview.clear()
+        }
+    }
+
     @Test
     fun savedArtwork_reopensPixelIdentical_afterTheControllerIsGone() {
         val file = File(workDir, "reopen.artium")

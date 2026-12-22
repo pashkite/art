@@ -55,7 +55,11 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     var strokeAlphaLock: Boolean = false
         private set
 
+    private val tiles = LiveBackdropTiles(widthPx, heightPx)
+    internal val backdropTileCount get() = tiles.size
+    internal val backdropBytes get() = below?.allocationByteCount ?: tiles.bytes
     private var below: Bitmap? = null
+    private var belowColor = Color.TRANSPARENT
     private var belowLayers: List<DrawingLayer>? = null
     private var belowActiveId: String? = null
     private var entries: List<Entry> = emptyList()
@@ -78,26 +82,37 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         vectorCache: VectorLayerCache? = null,
         backgroundColorArgb: Int = Color.WHITE,
     ): Boolean {
-        isActive = false
+        end()
         val activeIdx = layers.indexOfFirst { it.id == activeLayerId }
         if (activeIdx < 0) return false
         val active = layers[activeIdx]
         if (active.type != LayerType.RASTER && active.type != LayerType.REFERENCE && active.type != LayerType.VECTOR) return false
         if (current.width != widthPx || current.height != heightPx) return false
 
-        // The layers below do not change during a stroke; the same list (by identity) and active layer
-        // reuse the previous stroke's picture of them (layer lists are replaced on every edit).
-        if (below == null || belowLayers !== layers || belowActiveId != activeLayerId || below?.isRecycled == true) {
-            below = LayerCompositor.composite(
-                widthPx = widthPx,
-                heightPx = heightPx,
-                layers = layers,
-                backgroundColorArgb = backgroundColorArgb,
-                vectorCache = vectorCache,
-                untilIndex = activeIdx,
-            )
-            belowLayers = layers
-            belowActiveId = activeLayerId
+        // Raster backdrops are evaluated on demand only where the preview changes.
+        // Masks, clipping, vector and text below the pen retain the full compositor.
+        val groupMap = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
+        val lower = layers.subList(0, activeIdx).filter {
+            it.type != LayerType.GROUP && LayerCompositor.isEffectivelyVisible(it, groupMap)
+        }
+        if (lower.all { tiles.supports(it) }) {
+            below = null
+            belowLayers = null
+            belowActiveId = null
+            tiles.begin(lower, groupMap, backgroundColorArgb)
+        } else {
+            tiles.clear()
+            if (below == null || belowLayers !== layers || belowActiveId != activeLayerId ||
+                belowColor != backgroundColorArgb || below?.isRecycled == true
+            ) {
+                below = LayerCompositor.composite(
+                    widthPx, heightPx, layers, backgroundColorArgb,
+                    vectorCache = vectorCache, untilIndex = activeIdx,
+                )
+                belowLayers = layers
+                belowActiveId = activeLayerId
+                belowColor = backgroundColorArgb
+            }
         }
 
         // The stroke is stamped onto a copy of the active layer, as the commit will stamp it onto the layer.
@@ -115,7 +130,6 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // Raster strokes honour alpha lock (DrawingEngineController); vector strokes do not.
         strokeAlphaLock = active.type != LayerType.VECTOR && active.props.alphaLock
 
-        val groupMap = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
         val list = ArrayList<Entry>()
         baseUnder = null
         for ((index, layer) in layers.withIndex()) {
@@ -145,6 +159,8 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         }
         // If the active layer is hidden the stroke is stamped but not shown, as after the commit.
         entries = list
+        // A non-clipping first entry immediately becomes the new base. Avoid a redundant crop.
+        if (list.firstOrNull()?.clipping != true) baseUnder = null
 
         Canvas(bitmap).drawBitmap(current, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
         isActive = true
@@ -155,7 +171,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     /** Recomposites [rects] (document pixels) after stamps were added to [strokeTarget]. */
     fun update(rects: List<Rect>) {
         if (!isActive || rects.isEmpty()) return
-        val underneath = below ?: return
+        val underneath = below
         val canvas = Canvas(bitmap)
         val copyPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
         for (r0 in rects) {
@@ -165,7 +181,8 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
             val h = r.height()
             val local = Rect(0, 0, w, h)
 
-            canvas.drawBitmap(underneath, r, r, copyPaint)
+            if (underneath != null) canvas.drawBitmap(underneath, r, r, copyPaint)
+            else tiles.draw(canvas, r, copyPaint)
             var base: Bitmap? = baseUnder?.let { masked(it, r, local, w, h) }
             for (e in entries) {
                 val layerPx = masked(e, r, local, w, h)
@@ -218,6 +235,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         if (!isActive) return
         isActive = false
         entries = emptyList()
+        tiles.clear()
         baseUnder = null
         version++
     }
