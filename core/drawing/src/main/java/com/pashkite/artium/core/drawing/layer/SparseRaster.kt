@@ -1,5 +1,13 @@
 package com.pashkite.artium.core.drawing.layer
 
+import com.pashkite.artium.core.drawing.codec.writeDocumentAtomically
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.util.zip.CRC32
+import java.util.zip.CheckedInputStream
+import java.util.zip.CheckedOutputStream
+
 data class TileKey(val col: Int, val row: Int)
 
 /** Integer pixel centres. Hard replacement, including erase, without blending. */
@@ -25,6 +33,33 @@ internal class SparseRaster(
     companion object {
         const val SIDE = 256
         const val TILE_BYTES = SIDE * SIDE * 4
+        private const val MAGIC = 0x41545231 // ATR1, private scratch format
+
+        /** Build a separate layer. The caller must not replace its current layer before success. */
+        fun reopen(file: File, pixelBudgetBytes: Long): SparseRaster {
+            val crc = CRC32()
+            return DataInputStream(CheckedInputStream(file.inputStream().buffered(), crc)).use { input ->
+                require(input.readInt() == MAGIC)
+                val layer = SparseRaster(input.readInt(), input.readInt(), pixelBudgetBytes)
+                val count = input.readInt()
+                val cols = (layer.width + SIDE - 1) / SIDE
+                val rows = (layer.height + SIDE - 1) / SIDE
+                require(count in 0..minOf(cols * rows, layer.capacity))
+                require(file.length() == 20L + count * (8L + TILE_BYTES))
+                repeat(count) {
+                    val key = TileKey(input.readInt(), input.readInt())
+                    require(key.col in 0 until cols && key.row in 0 until rows && key !in layer.live)
+                    val pixels = IntArray(SIDE * SIDE) { input.readInt() }
+                    require(pixels.any { it ushr 24 != 0 })
+                    layer.live[key] = pixels
+                }
+                val expected = crc.value.toInt()
+                require(input.readInt() == expected && input.read() == -1)
+                layer.retainedTiles = count
+                layer.peakTiles = count
+                layer
+            }
+        }
     }
 
     init {
@@ -48,6 +83,47 @@ internal class SparseRaster(
     operator fun get(x: Int, y: Int): Int {
         require(x in 0 until width && y in 0 until height)
         return live[TileKey(x / SIDE, y / SIDE)]?.get((y % SIDE) * SIDE + x % SIDE) ?: 0
+    }
+
+    /** Private single-layer checkpoint. No document metadata, history or .artium compatibility. */
+    fun checkpoint(file: File) {
+        require(file.extension == "atr1")
+        writeDocumentAtomically(file) { stream ->
+            val crc = CRC32()
+            val output = DataOutputStream(CheckedOutputStream(stream, crc).buffered())
+            output.writeInt(MAGIC)
+            output.writeInt(width)
+            output.writeInt(height)
+            output.writeInt(live.size)
+            for ((key, pixels) in live) {
+                output.writeInt(key.col)
+                output.writeInt(key.row)
+                for (pixel in pixels) output.writeInt(pixel)
+            }
+            output.flush()
+            output.writeInt(crc.value.toInt())
+            output.flush()
+        }
+    }
+
+    /** Copy only the requested visible region into caller-owned, tightly packed ARGB storage. */
+    fun readRegion(left: Int, top: Int, w: Int, h: Int, out: IntArray) {
+        require(w in 1..width && h in 1..height && left in 0..width - w && top in 0..height - h)
+        require(w.toLong() * h == out.size.toLong())
+        out.fill(0)
+        for (row in top / SIDE..(top + h - 1) / SIDE) {
+            for (col in left / SIDE..(left + w - 1) / SIDE) {
+                val pixels = live[TileKey(col, row)] ?: continue
+                val ox = col * SIDE
+                val oy = row * SIDE
+                val x = maxOf(left, ox)
+                val length = minOf(left + w, ox + SIDE) - x
+                for (y in maxOf(top, oy) until minOf(top + h, oy + SIDE)) {
+                    val start = (y - oy) * SIDE + x - ox
+                    pixels.copyInto(out, (y - top) * w + x - left, start, start + length)
+                }
+            }
+        }
     }
 
     /** All dabs form one undo step. Reject before publishing any partial changes. */
