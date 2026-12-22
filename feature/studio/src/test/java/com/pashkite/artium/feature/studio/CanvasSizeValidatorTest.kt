@@ -46,4 +46,12 @@ class CanvasSizeValidatorTest {
         // A long strip within budget is fine (e.g. a tall webtoon page).
         assertThat(CanvasSizeValidator.validate(1000, 8000)).isInstanceOf(CanvasSizeValidator.Result.Valid::class.java)
     }
+
+    @Test
+    fun experimentalRasterSizesRemainUnavailableInNewCanvasDialog() {
+        for (size in listOf("8192", "16384", "40000")) {
+            assertThat(CanvasSizeValidator.validate(size, size))
+                .isInstanceOf(CanvasSizeValidator.Result.Invalid::class.java)
+        }
+    }
 }

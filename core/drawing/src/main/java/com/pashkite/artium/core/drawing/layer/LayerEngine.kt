@@ -29,8 +29,6 @@ data class TextLayerContent(
 /**
  * Tile-keyed dirty-region cache for large canvas raster backing (256x256 tiles).
  */
-data class TileKey(val col: Int, val row: Int)
-
 class TileGrid(
     val widthPx: Int,
     val heightPx: Int,
