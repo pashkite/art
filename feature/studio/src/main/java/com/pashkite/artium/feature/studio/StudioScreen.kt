@@ -714,9 +714,8 @@ private fun DrawingWorkspaceContent(
                     onClose = lesson.onClose,
                     viewModel = viewModel,
                     // Opposite the 간단 sliders / 전문가 tool rail, so the card never covers them.
-                    modifier = Modifier
-                        .align(if (lessonPipAtStart(ui.studioMode, ui.handMode)) Alignment.TopStart else Alignment.TopEnd)
-                        .padding(8.dp),
+                    atStart = lessonPipAtStart(ui.studioMode, ui.handMode),
+                    modifier = Modifier.matchParentSize().padding(8.dp),
                 )
             }
             quickMenuAt?.let { at ->

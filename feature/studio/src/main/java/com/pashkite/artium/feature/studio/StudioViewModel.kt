@@ -345,7 +345,7 @@ class StudioViewModel(
         val next = if (_uiState.value.studioMode == StudioMode.BEGINNER) StudioMode.ADVANCED else StudioMode.BEGINNER
         _uiState.value = _uiState.value.copy(
             studioMode = next,
-            statusBannerKo = if (next == StudioMode.ADVANCED) "전문가 모드로 전환되었습니다 (캔버스 유지)" else "초보자 모드로 전환되었습니다",
+            statusBannerKo = if (next == StudioMode.ADVANCED) "전문가 모드로 전환되었습니다 (캔버스 유지)" else "간단 모드로 전환되었습니다",
         )
         viewModelScope.launch { settingsRepository.update { it.copy(studioMode = next) } }
     }
@@ -365,9 +365,19 @@ class StudioViewModel(
             banner("레이어는 최대 64개까지 만들 수 있습니다.")
             return
         }
-        val keepActive = st.activeLayerId
         viewModelScope.launch {
             val png = withContext(ioDispatcher) { runCatching { LayerFilters.encodePngBase64(bitmap) } }
+            // Back on Main. Keep the check and insertion together, without a suspension point.
+            val current = drawingController.state.value
+            if (current.projectId != st.projectId) return@launch
+            if (current.layers.size >= 64) {
+                banner("레이어는 최대 64개까지 만들 수 있습니다.")
+                return@launch
+            }
+            val keepActive = current.layers.firstOrNull { it.id == current.activeLayerId }
+                ?: current.layers.firstOrNull { !it.props.isReferenceLayer }
+                ?: current.layers.firstOrNull()
+                ?: return@launch
             png.onSuccess { encoded ->
                 val id = ArtiumId.newUuid()
                 drawingController.execute(
@@ -378,13 +388,13 @@ class StudioViewModel(
                         isPrivateOrReference = true,
                         name = name,
                         pngBase64 = encoded,
-                        matrix = LayerFilters.fitMatrix(bitmap.width, bitmap.height, st.widthPx, st.heightPx),
-                        insertIndex = drawingController.state.value.layers.size,
+                        matrix = LayerFilters.fitMatrix(bitmap.width, bitmap.height, current.widthPx, current.heightPx),
+                        insertIndex = current.layers.size,
                         asReferenceLayer = true,
                     ),
                 )
                 setLayerOpacity(id, 0.45f)
-                drawingController.selectLayer(keepActive)
+                drawingController.selectLayer(keepActive.id)
                 notifyCanvasEdited()
                 banner("'$name'을(를) 캔버스 가이드로 올렸습니다 (참고 레이어 · 내보내기·타임랩스 제외).")
             }.onFailure { banner("가이드를 올리지 못했습니다: ${it.message}") }

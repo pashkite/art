@@ -379,3 +379,9 @@
 - 폰 상단 바 간단|전문가 토글(복원 상태 저장), 간단: 엄지 독 5개+세로 크기·불투명도 슬라이더, 전문가: 마이크로 도구 레일+Pro 하단 패널.
 - 학습 레슨 → "스튜디오에서 열기" → 태블릿 Split-Pane / 폰 PiP, "캔버스 가이드로 보내기"(참고 레이어), 뒤로 가면 같은 레슨.
 - 숫자 tnum 전수 적용, 다크 테마 tonal tint 제거, Galaxy급 디스플레이 스크린샷 추가.
+
+## Studio 후속 수정 (main 6982b19 기준)
+
+- PiP 경계·작은 화면 스크롤, 태블릿 커스텀 브러시, 간단 모드 표기, 가이드 삽입 직전 재검사, 불투명도 고정폭 숫자와 다크 선택색을 수정했다.
+- Cloud Linux / JDK 21에서 `git diff --check`, `ARTIUM_REPO_PRIVATE=false python3 tools/content_validator/validate_curriculum.py --structure-only`, `python3 -m unittest discover -s tools/content_validator -p 'test_*.py'` 통과 (6건). Android 동작 검증은 대기 중이다.
+- PR #28 첫 push CI에서 StudioPhase3Test의 PiP 복원 후 왼쪽 위치 검사가 실패했다. 최초 측정 전 계산한 이동 범위가 복원값을 덮어쓰지 않도록 두 크기가 모두 확인된 구성에서만 좌표 보정 효과를 시작한다. 테스트의 경계값은 그대로 유지했다.

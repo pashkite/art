@@ -46,7 +46,7 @@ internal val StudioDarkColors = darkColorScheme(
 internal val PanelBg = StudioPanel
 internal val StripBg = StudioBar
 internal val Divider = StudioRaised
-internal val Selected = Color(0xFF2B3A5C)
+internal val Selected = StudioDarkColors.primaryContainer
 
 /** Height of the single studio top bar. */
 internal val StudioBarHeight = 48.dp

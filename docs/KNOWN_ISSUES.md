@@ -64,3 +64,7 @@ Artium은 자동화 테스트 통과와 실기기 검증 완료를 엄격히 구
 - [ ] S펜 기울기(0°/30°/60°)·방향·필압 동시 반응 및 디버그 HUD 검증
 - [ ] 타임랩스 MP4 하드웨어 인코딩 및 `Movies/Artium` 갤러리 재생·공유 검증
 - [ ] `ACTION_UP` 및 팜 리젝션 회귀 재검증
+
+## Studio 후속 수정 검증 대기
+
+Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실패로 Gradle 8.11.1을 받지 못했다. `:feature:studio:testDebugUnitTest` 및 StudioPhase3Test 지정 실행은 빌드 시작 전 중단됐다. 폰·태블릿·S펜 실기기 검증도 미실행이다.
