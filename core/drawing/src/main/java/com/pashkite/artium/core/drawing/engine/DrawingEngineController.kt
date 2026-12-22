@@ -808,6 +808,9 @@ class DrawingEngineController(
     ): Bitmap {
         val s = _state.value
         vectorCache.retainOnly(s.layers.mapTo(HashSet()) { it.id })
+        val screen = !transparentBackground && !excludePrivateAndRef
+        val top = s.layers.lastOrNull()?.id == s.activeLayerId
+        if (screen && (!top || !LayerCompositor.canReuseBelowTop(s.layers))) vectorCache.dropBackdrop()
         return LayerCompositor.composite(
             widthPx = s.widthPx,
             heightPx = s.heightPx,
@@ -815,6 +818,7 @@ class DrawingEngineController(
             backgroundColorArgb = if (transparentBackground) Color.TRANSPARENT else Color.WHITE,
             excludePrivateAndRef = excludePrivateAndRef,
             vectorCache = vectorCache,
+            cacheBelowTop = screen && top,
         )
     }
 

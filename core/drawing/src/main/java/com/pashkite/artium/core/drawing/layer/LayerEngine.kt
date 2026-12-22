@@ -17,6 +17,7 @@ import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.Vec2
 import kotlinx.serialization.Serializable
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 @Serializable
@@ -114,9 +115,15 @@ object LayerCompositor {
         vectorCache: VectorLayerCache? = null,
         /** Only layers before this index are drawn (the canvas under a layer, for live strokes). */
         untilIndex: Int = layers.size,
+        cacheBelowTop: Boolean = false,
     ): Bitmap {
-        val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-        if (backgroundColorArgb != Color.TRANSPARENT) {
+        val cache = if (cacheBelowTop && untilIndex == layers.size && !excludePrivateAndRef &&
+            backgroundColorArgb == Color.WHITE && canReuseBelowTop(layers)
+        ) vectorCache else null
+        val under = cache?.backdrop(widthPx, heightPx, layers)
+        val out = if (under != null) checkNotNull(under.copy(Bitmap.Config.ARGB_8888, true))
+            else Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        if (under == null && backgroundColorArgb != Color.TRANSPARENT) {
             out.eraseColor(backgroundColorArgb)
         }
         val canvas = Canvas(out)
@@ -130,9 +137,12 @@ object LayerCompositor {
         // A clipped layer may need the preceding base image even if other layers are hidden.
         val needsBase = layers.any { it.props.clippingMask }
         var lastBaseBitmap: Bitmap? = null
+        var unretained = 0
 
         for ((index, layer) in layers.withIndex()) {
             if (index >= untilIndex) break
+            if (under != null && index < layers.lastIndex) continue
+            if (index == layers.lastIndex && unretained >= 2) cache?.rememberBackdrop(layers, out)
             if (layer.type == LayerType.GROUP) continue
             if (!isEffectivelyVisible(layer)) continue
 
@@ -155,6 +165,8 @@ object LayerCompositor {
                 else -> renderLayerToBitmap(widthPx, heightPx, layer)
             } ?: continue
 
+            if (cache != null && layer.type == LayerType.VECTOR && !cache.containsLayer(layer.id)) unretained++
+
             // Apply layer mask if enabled
             val maskedBmp = if (layer.props.hasLayerMask && layer.maskBitmap != null) {
                 applyMask(layerBmp, layer.maskBitmap)
@@ -175,6 +187,12 @@ object LayerCompositor {
 
         return out
     }
+
+    // The top entry must never need a clipping base or influence visibility below it.
+    internal fun canReuseBelowTop(layers: List<DrawingLayer>): Boolean =
+        layers.size >= 3 && layers.last().props.visible &&
+            layers.all { (it.type == LayerType.RASTER || it.type == LayerType.VECTOR) &&
+                !it.props.clippingMask && !it.props.hasLayerMask }
 
     internal fun isEffectivelyVisible(
         layer: DrawingLayer,
@@ -284,7 +302,41 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
 
     @get:Synchronized
     internal val retainedBytes: Long
-        get() = entries.values.sumOf { it.bytes }
+        get() = entries.values.sumOf { it.bytes } + (below?.pixels?.allocationByteCount ?: 0)
+
+    // Layer snapshots are immutable after publication. Weak keys must not pin deleted artwork.
+    private class Backdrop(layers: List<DrawingLayer>, val pixels: Bitmap) {
+        private val keys = layers.dropLast(1).map { WeakReference(it) }
+        private val generations = IntArray(keys.size) { layers[it].rasterBitmap?.generationId ?: 0 }
+
+        fun matches(width: Int, height: Int, layers: List<DrawingLayer>): Boolean =
+            pixels.width == width && pixels.height == height && keys.size == layers.lastIndex &&
+                keys.indices.all { keys[it].get() === layers[it] &&
+                    generations[it] == (layers[it].rasterBitmap?.generationId ?: 0) }
+    }
+
+    private var below: Backdrop? = null
+
+    @Synchronized
+    internal fun containsLayer(id: String) = id in entries
+
+    @Synchronized
+    internal fun backdrop(width: Int, height: Int, layers: List<DrawingLayer>): Bitmap? {
+        val stored = below ?: return null
+        if (stored.matches(width, height, layers)) return stored.pixels
+        below = null
+        return null
+    }
+
+    /** Only trade individual entries for a flattened base when multiple vector layers missed admission. */
+    @Synchronized
+    internal fun rememberBackdrop(layers: List<DrawingLayer>, output: Bitmap) {
+        if (output.allocationByteCount > maxBytes) return
+        val snapshot = output.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        if (snapshot.allocationByteCount > maxBytes) return
+        entries.clear()
+        below = Backdrop(layers, snapshot)
+    }
 
     private class Entry(
         val strokes: List<StrokeRecord>, val width: Int, val height: Int,
@@ -353,6 +405,11 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
         return bmp
     }
 
+    @Synchronized
+    internal fun dropBackdrop() {
+        below = null
+    }
+
     /** Drops images of layers that are no longer in the document. */
     @Synchronized
     fun retainOnly(layerIds: Set<String>) {
@@ -361,6 +418,7 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
 
     @Synchronized
     fun clear() {
+        below = null
         entries.clear()
     }
 }
