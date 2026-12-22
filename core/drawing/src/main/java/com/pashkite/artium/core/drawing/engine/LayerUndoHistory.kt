@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
+import com.pashkite.artium.core.drawing.layer.SparseRaster
 
 /**
  * Memory-bounded undo/redo for the layer stack.
@@ -18,11 +19,11 @@ import com.pashkite.artium.core.drawing.layer.DrawingLayer
  * in [CanvasState.layers] is never drawn on again (commands draw on a copy). Under that invariant a
  * step only has to keep
  * - the layer metadata (order, props, vector strokes) before and after the step, and
- * - for each layer whose pixels changed in place, the before/after pixels of the changed rectangle,
+ * - for each layer whose pixels changed in place, the before/after pixels of each changed tile rectangle,
  * - full bitmaps only for layers that cannot be rebuilt from a neighbouring state (a deleted layer,
  *   a layer that did not exist before, or a bitmap whose size changed).
- * Undo rebuilds the previous state from the current one by pasting the "before" rectangle into a
- * copy of the current bitmap; redo pastes the "after" rectangle the same way.
+ * Undo rebuilds the previous state from the current one by pasting the "before" rectangles into a
+ * copy of the current bitmap; redo pastes the "after" rectangles the same way.
  *
  * Steps are evicted from the oldest end when either [maxDepth] or [maxBytes] is exceeded; the most
  * recent step is always kept so a single large edit can still be undone.
@@ -42,7 +43,7 @@ internal class LayerUndoHistory(
         val beforeOnlyBitmaps: Map<String, Bitmap>,
         /** Bitmaps of [afterLayers] that are not present (by identity) in the before state. */
         val afterOnlyBitmaps: Map<String, Bitmap>,
-        val patches: Map<String, PixelPatch>,
+        val patches: Map<String, List<PixelPatch>>,
         /** Layers whose bitmap is the same on both sides; taken from the canvas being left. */
         val shared: Set<String>,
         /** Sequence id of the command this step applied. */
@@ -50,7 +51,7 @@ internal class LayerUndoHistory(
         /** Whether that command was private/reference (undo/redo markers copy this flag). */
         val commandIsPrivate: Boolean,
     ) {
-        val bytes: Long = patches.values.sumOf { it.bytes } +
+        val bytes: Long = patches.values.sumOf { list -> list.sumOf { it.bytes } } +
             beforeOnlyBitmaps.values.sumOf { it.allocationByteCount.toLong() } +
             afterOnlyBitmaps.values.sumOf { it.allocationByteCount.toLong() }
     }
@@ -78,7 +79,7 @@ internal class LayerUndoHistory(
 
     /**
      * Records the transition [before] -> [after]. A layer whose bitmap was replaced by a same-size
-     * bitmap (a stroke drawn on a copy, a transform result) is stored as the changed rectangle only.
+     * bitmap (a stroke drawn on a copy, a transform result) is stored as each changed tile rectangle only.
      */
     fun record(
         before: List<DrawingLayer>,
@@ -86,10 +87,9 @@ internal class LayerUndoHistory(
         commandSequenceId: Long,
         commandIsPrivate: Boolean,
     ) {
-        redoSteps.clear()
         val afterById = after.associateBy { it.id }
 
-        val patches = HashMap<String, PixelPatch>()
+        val patches = HashMap<String, List<PixelPatch>>()
         val beforeOnly = HashMap<String, Bitmap>()
         val afterOnly = HashMap<String, Bitmap>()
         // Layers whose pixels are identical on both sides: rebuilt from the canvas they return to.
@@ -101,8 +101,8 @@ internal class LayerUndoHistory(
             when {
                 aBmp === bBmp -> shared += b.id
                 aBmp != null && aBmp.width == bBmp.width && aBmp.height == bBmp.height -> {
-                    val patch = diffPatch(bBmp, aBmp)
-                    if (patch != null) patches[b.id] = patch else shared += b.id
+                    val changed = diffPatches(bBmp, aBmp)
+                    if (changed.isNotEmpty()) patches[b.id] = changed else shared += b.id
                 }
                 else -> beforeOnly[b.id] = bBmp
             }
@@ -127,22 +127,25 @@ internal class LayerUndoHistory(
                 commandIsPrivate = commandIsPrivate,
             ),
         )
+        redoSteps.clear()
         trim()
     }
 
     /** Returns the layer list before the most recent step, rebuilt from [current]; null if none. */
     fun undo(current: List<DrawingLayer>): Pair<Step, List<DrawingLayer>>? {
-        val step = undoSteps.removeLastOrNull() ?: return null
+        val step = undoSteps.lastOrNull() ?: return null
         val rebuilt = rebuild(step.beforeLayers, current, step.beforeOnlyBitmaps, step, useBefore = true)
         redoSteps.addLast(step)
+        undoSteps.removeLast()
         return step to rebuilt
     }
 
     /** Returns the layer list after the most recently undone step, rebuilt from [current]; null if none. */
     fun redo(current: List<DrawingLayer>): Pair<Step, List<DrawingLayer>>? {
-        val step = redoSteps.removeLastOrNull() ?: return null
+        val step = redoSteps.lastOrNull() ?: return null
         val rebuilt = rebuild(step.afterLayers, current, step.afterOnlyBitmaps, step, useBefore = false)
         undoSteps.addLast(step)
+        redoSteps.removeLast()
         trim()
         return step to rebuilt
     }
@@ -166,11 +169,13 @@ internal class LayerUndoHistory(
         fun currentBitmap(id: String): Bitmap = currentById[id]?.rasterBitmap
             ?: error("Undo history is out of sync: layer $id has no bitmap on the canvas")
         return targetLayers.map { layer ->
-            val patch = step.patches[layer.id]
+            val changed = step.patches[layer.id]
             when {
-                patch != null -> {
+                changed != null -> {
                     val copy = currentBitmap(layer.id).copy(Bitmap.Config.ARGB_8888, true)
-                    paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
+                    for (patch in changed) {
+                        paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
+                    }
                     layer.copy(rasterBitmap = copy)
                 }
                 layer.id in storedBitmaps -> layer.copy(rasterBitmap = storedBitmaps.getValue(layer.id))
@@ -180,55 +185,46 @@ internal class LayerUndoHistory(
         }
     }
 
-    /**
-     * Smallest rectangle in which [before] and [after] differ, with both versions of it; null if the
-     * pixels are identical.
-     */
-    private fun diffPatch(before: Bitmap, after: Bitmap): PixelPatch? {
-        val w = before.width
-        val h = before.height
-        val n = w * h
+    /** Full scan for arbitrary commands, with two bounded buffers and no gaps between distant edits. */
+    private fun diffPatches(before: Bitmap, after: Bitmap): List<PixelPatch> {
+        val side = SparseRaster.SIDE
+        val n = minOf(side, before.width) * minOf(side, before.height)
         if (scratchA.size < n) {
             scratchA = IntArray(n)
             scratchB = IntArray(n)
         }
-        before.getPixels(scratchA, 0, w, 0, 0, w, h)
-        after.getPixels(scratchB, 0, w, 0, 0, w, h)
-        var minX = w
-        var minY = h
-        var maxX = -1
-        var maxY = -1
-        for (y in 0 until h) {
-            val row = y * w
-            var first = -1
-            for (x in 0 until w) {
-                if (scratchA[row + x] != scratchB[row + x]) {
-                    first = x
-                    break
+        val patches = mutableListOf<PixelPatch>()
+        for (top in 0 until before.height step side) {
+            val h = minOf(side, before.height - top)
+            for (left in 0 until before.width step side) {
+                val w = minOf(side, before.width - left)
+                before.getPixels(scratchA, 0, w, left, top, w, h)
+                after.getPixels(scratchB, 0, w, left, top, w, h)
+                var minX = w
+                var minY = h
+                var maxX = -1
+                var maxY = -1
+                for (y in 0 until h) {
+                    val row = y * w
+                    var x = 0
+                    while (x < w && scratchA[row + x] == scratchB[row + x]) x++
+                    if (x == w) continue
+                    minX = minOf(minX, x)
+                    minY = minOf(minY, y)
+                    maxY = y
+                    x = w - 1
+                    while (scratchA[row + x] == scratchB[row + x]) x--
+                    maxX = maxOf(maxX, x)
                 }
+                if (maxX < 0) continue
+                val x = left + minX
+                val y = top + minY
+                val pw = maxX - minX + 1
+                val ph = maxY - minY + 1
+                patches += PixelPatch(x, y, crop(before, x, y, pw, ph), crop(after, x, y, pw, ph))
             }
-            if (first < 0) continue
-            var last = first
-            for (x in w - 1 downTo first) {
-                if (scratchA[row + x] != scratchB[row + x]) {
-                    last = x
-                    break
-                }
-            }
-            if (first < minX) minX = first
-            if (last > maxX) maxX = last
-            if (y < minY) minY = y
-            maxY = y
         }
-        if (maxX < 0) return null
-        val pw = maxX - minX + 1
-        val ph = maxY - minY + 1
-        return PixelPatch(
-            left = minX,
-            top = minY,
-            before = crop(before, minX, minY, pw, ph),
-            after = crop(after, minX, minY, pw, ph),
-        )
+        return patches
     }
 
     private fun crop(source: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap {
