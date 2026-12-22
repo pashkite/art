@@ -37,7 +37,11 @@ import kotlin.math.hypot
  * separate transparent layer; [supports] reports them so the caller can show an outline instead.
  */
 class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
-    val bitmap: Bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    private val overlay = lazy(LazyThreadSafetyMode.NONE) {
+        Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    }
+    val bitmap: Bitmap by overlay
+    internal val overlayAllocated get() = overlay.isInitialized()
 
     private val raw = ArrayList<RawStylusPoint>()
     private val smoothed = ArrayList<Vec2>()
@@ -49,7 +53,8 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
     private var clip: List<Vec2> = emptyList()
     private var copies: ((StrokeRecord) -> List<StrokeRecord>)? = null
     private var margin = 4f
-    private var target: Bitmap = bitmap
+    private var externalTarget: Bitmap? = null
+    private val target: Bitmap get() = externalTarget ?: bitmap
     private var alphaLock = false
 
     /** Id of the stroke being previewed; pass it to the committed [StrokeRecord] (same grain). */
@@ -88,11 +93,11 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
         alphaLock: Boolean = false,
     ) {
         this.strokeId = strokeId
-        this.target = target ?: bitmap
+        externalTarget = target
         this.alphaLock = target != null && alphaLock
         this.copies = copies
         clip = clipPolygon
-        bitmap.eraseColor(Color.TRANSPARENT)
+        if (overlayAllocated) bitmap.eraseColor(Color.TRANSPARENT)
         raw.clear()
         smoothed.clear()
         renderedUpTo = 0
@@ -206,13 +211,13 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
 
     fun clear() {
         if (style == null && raw.isEmpty()) return
-        bitmap.eraseColor(Color.TRANSPARENT)
+        if (overlayAllocated) bitmap.eraseColor(Color.TRANSPARENT)
         raw.clear()
         smoothed.clear()
         renderedUpTo = 0
         style = null
         copies = null
-        target = bitmap
+        externalTarget = null
         alphaLock = false
         dirtyRects = emptyList()
         version++
