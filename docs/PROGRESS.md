@@ -1,5 +1,21 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 대형 문서 3단계 (local/sparse-raster, ADR-0020)
+
+- ea8949d에서 제품 벡터 목록과 지우개 후보 검사, 벡터 캐시 보유량을 개선했다. 기존 형식과 화면 크기 한도는 유지했다. 별도 JVM JUnitCore 113개 통과, 260획 구버전 파일 왕복 확인.
+- tools/raster의 실제 컨트롤러 1만 획 비교 및 내부 20·64층 10,240획 혼합 실험을 실행했다. 8K·16K·40K의 24개 제한된 화면에서 전체 획 참조와 픽셀이 일치했다. Android 정식 빌드와 S펜 기기 검증은 미실행이다.
+
+## 대형 문서 2단계 (local/sparse-raster, ADR-0019)
+
+- f542329에서 실제 .artium 파일의 선삭제 제거와 실패 보존, 031f6b6에서 제품 실행 취소의 타일별 비교·패치, 76105d4에서 내부 단일 레이어 부분 읽기와 체크포인트 왕복 및 측정 도구를 추가했다.
+- 별도 JVM에서 Kotlin 2.1.21로 컴파일 후 JUnitCore로 core/drawing의 전체 test 클래스와 CanvasSizeValidatorTest 109개 통과. Robolectric API 35 네이티브 그래픽 포함. Android SDK가 없어 정식 빌드와 기기 테스트 미실행. UI와 파일 읽기 형식은 유지하고 RC 상태를 계속한다.
+
+## 대형 문서 1단계 (local/sparse-raster, ADR-0018)
+
+- main 237f4ee 기반. d64ed6c에서 공유 TileKey, 메모리 제한 희소 래스터, 경계 자국, 변경 타일 undo/redo, 신규 크기 거부 회귀 테스트 구현. UI와 기존 파일 경로는 유지했다.
+- Linux OpenJDK 21.0.13, Kotlin 2.1.21 K2JVMCompiler로 SparseRaster.kt, LayerModels.kt, CanvasSizePresets.kt 및 두 테스트를 JVM 17 대상으로 직접 컴파일했다. `java -Xmx32m -cp "$CP" org.junit.runner.JUnitCore com.pashkite.artium.core.drawing.layer.SparseRasterTest com.pashkite.artium.feature.studio.CanvasSizeValidatorTest` (CP는 컴파일 결과와 Kotlin stdlib, serialization-core, JUnit 4.13.2, Hamcrest, Truth, Guava) 10/10 통과. 별도 희소 메모리 실측은 ADR-0018에 기록했다.
+- `bash gradlew :core:drawing:testDebugUnitTest :feature:studio:testDebugUnitTest` 실행 시 SDK location not found로 태스크 시작 전 실패. adb와 연결 기기 없음. Android UI·실기기·전체 빌드 검증 미실행. RC 상태 유지.
+
 - **최종 갱신**: 2026-11-29 (`1.0.0-rc2` 실기기 피드백 기반 결함 수정 및 안정화 완료)
 - **현재 버전**: `1.0.0-rc2` (`versionCode = 2`)
 - **작업 브랜치**: `fix/1.0.0-rc2-device-validation`

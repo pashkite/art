@@ -9,6 +9,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
+import com.pashkite.artium.core.drawing.vector.VectorStrokeList
 import com.pashkite.artium.core.model.BlendModeType
 import com.pashkite.artium.core.model.LayerProps
 import com.pashkite.artium.core.model.LayerType
@@ -29,8 +30,6 @@ data class TextLayerContent(
 /**
  * Tile-keyed dirty-region cache for large canvas raster backing (256x256 tiles).
  */
-data class TileKey(val col: Int, val row: Int)
-
 class TileGrid(
     val widthPx: Int,
     val heightPx: Int,
@@ -263,14 +262,22 @@ object LayerCompositor {
 }
 
 /**
- * Keeps the rasterized image of each vector layer until that layer's stroke list changes.
+ * Retains rasterized vector layers within a pixel allocation budget.
  *
  * Without it every canvas refresh redrew every vector stroke of every vector layer, so pen-up
  * latency grew with the number of strokes in the line art. Stroke lists are immutable and replaced
  * on every edit, so list identity tells whether a cached image is still current. Cached bitmaps are
  * only read after they are stored.
  */
-class VectorLayerCache {
+class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
+    init {
+        require(maxBytes >= 0)
+    }
+
+    @get:Synchronized
+    internal val retainedBytes: Long
+        get() = entries.values.sumOf { it.bitmap.allocationByteCount.toLong() }
+
     private class Entry(val strokes: List<StrokeRecord>, val width: Int, val height: Int, val bitmap: Bitmap)
 
     private val entries = HashMap<String, Entry>()
@@ -291,7 +298,9 @@ class VectorLayerCache {
         }
         val strokes = layer.vectorStrokes
         val appendOnly = hit != null && hit.width == widthPx && hit.height == heightPx &&
-            hit.strokes.size < strokes.size && hit.strokes.indices.all { hit.strokes[it] === strokes[it] }
+            hit.strokes.size < strokes.size &&
+            ((strokes is VectorStrokeList && strokes.directlyExtends(hit.strokes)) ||
+                hit.strokes.indices.all { hit.strokes[it] === strokes[it] })
         val bmp: Bitmap
         if (appendOnly) {
             // Drawing a new line: copy the cached image and draw only the strokes added since.
@@ -307,7 +316,13 @@ class VectorLayerCache {
             }
             renderCount++
         }
-        entries[layer.id] = Entry(strokes, widthPx, heightPx, bmp)
+        // A composite scans layers in order. Evicting on each miss would thrash every frame
+        // when the stack exceeds the budget. Keep admitted layers until removed or resized.
+        // Consumers may still be reading the old bitmap, so never recycle it here.
+        entries.remove(layer.id)
+        if (bmp.allocationByteCount <= maxBytes - retainedBytes) {
+            entries[layer.id] = Entry(strokes, widthPx, heightPx, bmp)
+        }
         return bmp
     }
 

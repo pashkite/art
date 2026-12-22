@@ -35,8 +35,9 @@ class UndoHistoryAndTimelapseTest {
         color: Long = 0xFFD03030,
         size: Float = 6f,
         layerId: String = state.value.activeLayerId,
+        brush: BrushType = BrushType.ROUND_BRUSH,
     ): DocumentCommand.AddStroke {
-        val style = DefaultBrushes.byType(BrushType.ROUND_BRUSH).toStrokeStyle(color, sizePx = size)
+        val style = DefaultBrushes.byType(brush).toStrokeStyle(color, sizePx = size)
         val cmd = DocumentCommand.AddStroke(
             sequenceId = nextSeq(),
             timestampMs = 1L,
@@ -95,6 +96,26 @@ class UndoHistoryAndTimelapseTest {
     /** Layer ids, types and exact pixels: what the user's document consists of. */
     private fun DrawingEngineController.snapshot(): List<Triple<String, LayerType, List<Int>?>> =
         state.value.layers.map { Triple(it.id, it.type, it.rasterBitmap?.pixels()?.toList()) }
+
+    @Test
+    fun brushAndEraserAcrossFourTiles_rebuildExactPixels() {
+        val c = DrawingEngineController(widthPx = 521, heightPx = 517)
+        fun pixels() = c.state.value.layers.single().rasterBitmap!!.pixels()
+        val blank = pixels()
+        c.stroke("ink", Vec2(217f, 217f), Vec2(290f, 290f), color = 0x804080FF, size = 20f)
+        val ink = pixels()
+        for (x in 255..256) for (y in 255..256) assertThat(ink[y * 521 + x]).isNotEqualTo(0)
+        c.stroke("erase", Vec2(256f, 220f), Vec2(256f, 290f), size = 12f, brush = BrushType.ERASER_PARTIAL)
+        val erased = pixels()
+        assertThat(erased[256 * 521 + 256]).isNotEqualTo(ink[256 * 521 + 256])
+        assertThat(c.undo()).isTrue()
+        assertThat(pixels().contentEquals(ink)).isTrue()
+        assertThat(c.undo()).isTrue()
+        assertThat(pixels().contentEquals(blank)).isTrue()
+        assertThat(c.redo()).isTrue()
+        assertThat(c.redo()).isTrue()
+        assertThat(pixels().contentEquals(erased)).isTrue()
+    }
 
     @Test
     fun undoAndRedo_restoreExactPixels() {
