@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 대형 문서 2단계 (ADR-0018)
+
+1. 기존 한도에서 공유 타일 풀·디스크 세대 저널과 퇴거, 복구 실패 주입부터 구현한다. 기존 파일 읽기와 백업 왕복을 보존한다.
+2. 거리 기반 자국과 화면 합성을 타일에 연결하고 기존 4K 결과와 대조한다. 도구·출력 이관 및 ADR의 단계별 조건 전에는 제한을 유지한다.
+3. Android SDK 36, Build Tools 35.0.0과 JDK가 있는 CI에서 `./gradlew --no-daemon lintDebug testDebugUnitTest :core:model:test assembleDebug`, 기기 연결 후 `bash .github/scripts/device-tests.sh`를 실행한다. 별도로 실제 갤럭시 탭 및 S펜에서 ADR-0018의 시나리오를 검증한다.
+
 최종 갱신: 2026-12-01 (코드·콘텐츠 감사 반영). 근거: `docs/KNOWN_ISSUES.md` 3절.
 
 ## 00. 배포 (ADR-0014) — 남은 일은 소유자 단계

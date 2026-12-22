@@ -1,5 +1,11 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 대형 문서 1단계 (local/sparse-raster, ADR-0018)
+
+- main 237f4ee 기반. d64ed6c에서 공유 TileKey, 메모리 제한 희소 래스터, 경계 자국, 변경 타일 undo/redo, 신규 크기 거부 회귀 테스트 구현. UI와 기존 파일 경로는 유지했다.
+- Linux OpenJDK 21.0.13, Kotlin 2.1.21 K2JVMCompiler로 SparseRaster.kt, LayerModels.kt, CanvasSizePresets.kt 및 두 테스트를 JVM 17 대상으로 직접 컴파일했다. `java -Xmx32m -cp "$CP" org.junit.runner.JUnitCore com.pashkite.artium.core.drawing.layer.SparseRasterTest com.pashkite.artium.feature.studio.CanvasSizeValidatorTest` (CP는 컴파일 결과와 Kotlin stdlib, serialization-core, JUnit 4.13.2, Hamcrest, Truth, Guava) 10/10 통과. 별도 희소 메모리 실측은 ADR-0018에 기록했다.
+- `bash gradlew :core:drawing:testDebugUnitTest :feature:studio:testDebugUnitTest` 실행 시 SDK location not found로 태스크 시작 전 실패. adb와 연결 기기 없음. Android UI·실기기·전체 빌드 검증 미실행. RC 상태 유지.
+
 - **최종 갱신**: 2026-11-29 (`1.0.0-rc2` 실기기 피드백 기반 결함 수정 및 안정화 완료)
 - **현재 버전**: `1.0.0-rc2` (`versionCode = 2`)
 - **작업 브랜치**: `fix/1.0.0-rc2-device-validation`
