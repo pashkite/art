@@ -1,5 +1,10 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 대형 문서 2단계 (local/sparse-raster, ADR-0019)
+
+- f542329에서 실제 .artium 파일의 선삭제 제거와 실패 보존, 031f6b6에서 제품 실행 취소의 타일별 비교·패치, 76105d4에서 내부 단일 레이어 부분 읽기와 체크포인트 왕복 및 측정 도구를 추가했다.
+- 별도 JVM에서 Kotlin 2.1.21로 컴파일 후 JUnitCore로 core/drawing의 전체 test 클래스와 CanvasSizeValidatorTest 109개 통과. Robolectric API 35 네이티브 그래픽 포함. Android SDK가 없어 정식 빌드와 기기 테스트 미실행. UI와 파일 읽기 형식은 유지하고 RC 상태를 계속한다.
+
 ## 대형 문서 1단계 (local/sparse-raster, ADR-0018)
 
 - main 237f4ee 기반. d64ed6c에서 공유 TileKey, 메모리 제한 희소 래스터, 경계 자국, 변경 타일 undo/redo, 신규 크기 거부 회귀 테스트 구현. UI와 기존 파일 경로는 유지했다.
