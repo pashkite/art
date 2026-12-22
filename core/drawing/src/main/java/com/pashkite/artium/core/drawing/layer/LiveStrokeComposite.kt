@@ -95,7 +95,15 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         val lower = layers.subList(0, activeIdx).filter {
             it.type != LayerType.GROUP && LayerCompositor.isEffectivelyVisible(it, groupMap)
         }
-        if (lower.all { tiles.supports(it) }) {
+        val cached = if (activeIdx == layers.lastIndex && backgroundColorArgb == Color.WHITE &&
+            LayerCompositor.canReuseBelowTop(layers)
+        ) vectorCache?.backdrop(widthPx, heightPx, layers) else null
+        if (cached != null) {
+            tiles.clear()
+            below = cached
+            belowLayers = null
+            belowActiveId = null
+        } else if (lower.all { tiles.supports(it) }) {
             below = null
             belowLayers = null
             belowActiveId = null
@@ -132,7 +140,10 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
 
         val list = ArrayList<Entry>()
         baseUnder = null
+        // Only a clipped first visible entry can consume a base from below the active layer.
+        val needsBase = (activeIdx..layers.lastIndex).any { layers[it].props.clippingMask }
         for ((index, layer) in layers.withIndex()) {
+            if (index < activeIdx && !needsBase) continue
             if (layer.type == LayerType.GROUP) continue
             val visible = LayerCompositor.isEffectivelyVisible(layer, groupMap)
             if (!visible) continue
@@ -234,6 +245,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     fun end() {
         if (!isActive) return
         isActive = false
+        if (belowLayers == null) below = null
         entries = emptyList()
         tiles.clear()
         baseUnder = null

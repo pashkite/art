@@ -1,6 +1,7 @@
 package com.pashkite.artium.core.drawing.engine
 
 import android.graphics.Bitmap
+import com.pashkite.artium.core.drawing.brush.StrokeDamage
 import android.graphics.Color
 import com.pashkite.artium.core.drawing.assist.GuideSettings
 import com.pashkite.artium.core.drawing.brush.BrushPreset
@@ -83,6 +84,7 @@ object DocumentCommandApplier {
         command: DocumentCommand,
         canvasWidthPx: Int,
         canvasHeightPx: Int,
+        damage: StrokeDamage? = null,
     ) {
         when (command) {
             is DocumentCommand.AddLayer -> {
@@ -180,6 +182,7 @@ object DocumentCommandApplier {
                                     prngSeed = command.prngSeed,
                                     alphaLock = layer.props.alphaLock,
                                     clipPolygon = command.clipPolygon,
+                                    damage = damage,
                                 )
                             }
                             layers[idx] = layer.copy(rasterBitmap = bmp)
@@ -514,19 +517,25 @@ class DrawingEngineController(
     fun execute(command: DocumentCommand) {
         val current = _state.value
         val working = current.layers.toMutableList()
+        var damage: StrokeDamage? = null
         if (command is DocumentCommand.AddStroke || command is DocumentCommand.FloodFill) {
             val idx = working.indexOfFirst { it.id == command.layerId }
             val bmp = working.getOrNull(idx)?.rasterBitmap
             if (bmp != null) {
-                working[idx] = working[idx].copy(rasterBitmap = bmp.copy(Bitmap.Config.ARGB_8888, true))
+                val copy = bmp.copy(Bitmap.Config.ARGB_8888, true)
+                working[idx] = working[idx].copy(rasterBitmap = copy)
+                if (command is DocumentCommand.AddStroke && bmp.config == Bitmap.Config.ARGB_8888 && copy != null) {
+                    damage = StrokeDamage(bmp, copy)
+                }
             }
         }
-        DocumentCommandApplier.applyInPlace(working, command, current.widthPx, current.heightPx)
+        DocumentCommandApplier.applyInPlace(working, command, current.widthPx, current.heightPx, damage)
         history.record(
             before = current.layers,
             after = working,
             commandSequenceId = command.sequenceId,
             commandIsPrivate = command.isPrivateOrReference,
+            damage = damage,
         )
 
         commandHistory += command
@@ -799,6 +808,9 @@ class DrawingEngineController(
     ): Bitmap {
         val s = _state.value
         vectorCache.retainOnly(s.layers.mapTo(HashSet()) { it.id })
+        val screen = !transparentBackground && !excludePrivateAndRef
+        val top = s.layers.lastOrNull()?.id == s.activeLayerId
+        if (screen && (!top || !LayerCompositor.canReuseBelowTop(s.layers))) vectorCache.dropBackdrop()
         return LayerCompositor.composite(
             widthPx = s.widthPx,
             heightPx = s.heightPx,
@@ -806,6 +818,7 @@ class DrawingEngineController(
             backgroundColorArgb = if (transparentBackground) Color.TRANSPARENT else Color.WHITE,
             excludePrivateAndRef = excludePrivateAndRef,
             vectorCache = vectorCache,
+            cacheBelowTop = screen && top,
         )
     }
 

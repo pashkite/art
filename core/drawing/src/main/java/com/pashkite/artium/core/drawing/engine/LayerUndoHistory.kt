@@ -1,6 +1,7 @@
 package com.pashkite.artium.core.drawing.engine
 
 import android.graphics.Bitmap
+import com.pashkite.artium.core.drawing.brush.StrokeDamage
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -86,6 +87,7 @@ internal class LayerUndoHistory(
         after: List<DrawingLayer>,
         commandSequenceId: Long,
         commandIsPrivate: Boolean,
+        damage: StrokeDamage? = null,
     ) {
         val afterById = after.associateBy { it.id }
 
@@ -101,7 +103,7 @@ internal class LayerUndoHistory(
             when {
                 aBmp === bBmp -> shared += b.id
                 aBmp != null && aBmp.width == bBmp.width && aBmp.height == bBmp.height -> {
-                    val changed = diffPatches(bBmp, aBmp)
+                    val changed = diffPatches(bBmp, aBmp, damage?.takeIf { it.source === bBmp && it.target === aBmp })
                     if (changed.isNotEmpty()) patches[b.id] = changed else shared += b.id
                 }
                 else -> beforeOnly[b.id] = bBmp
@@ -186,7 +188,7 @@ internal class LayerUndoHistory(
     }
 
     /** Full scan for arbitrary commands, with two bounded buffers and no gaps between distant edits. */
-    private fun diffPatches(before: Bitmap, after: Bitmap): List<PixelPatch> {
+    private fun diffPatches(before: Bitmap, after: Bitmap, damage: StrokeDamage?): List<PixelPatch> {
         val side = SparseRaster.SIDE
         val n = minOf(side, before.width) * minOf(side, before.height)
         if (scratchA.size < n) {
@@ -197,6 +199,7 @@ internal class LayerUndoHistory(
         for (top in 0 until before.height step side) {
             val h = minOf(side, before.height - top)
             for (left in 0 until before.width step side) {
+                if (damage != null && !damage.mayChange(left, top)) continue
                 val w = minOf(side, before.width - left)
                 before.getPixels(scratchA, 0, w, left, top, w, h)
                 after.getPixels(scratchB, 0, w, left, top, w, h)
