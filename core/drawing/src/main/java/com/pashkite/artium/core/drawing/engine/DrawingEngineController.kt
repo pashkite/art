@@ -22,6 +22,7 @@ import com.pashkite.artium.core.drawing.tools.SelectionMask
 import com.pashkite.artium.core.drawing.tools.SmartFillEngine
 import com.pashkite.artium.core.drawing.tools.TransformAndDeformEngine
 import com.pashkite.artium.core.drawing.vector.VectorLineartEngine
+import com.pashkite.artium.core.drawing.vector.VectorStrokeList
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.DocumentCommand
 import com.pashkite.artium.core.model.DocumentCommandHistory
@@ -167,7 +168,7 @@ object DocumentCommandApplier {
                             val added = (listOf(command.stroke) + command.extraStrokes).map {
                                 it.copy(isVector = true, clipPolygon = if (command.clipPolygon.size >= 3) command.clipPolygon else it.clipPolygon)
                             }
-                            layers[idx] = layer.copy(vectorStrokes = layer.vectorStrokes + added)
+                            layers[idx] = layer.copy(vectorStrokes = VectorStrokeList.append(layer.vectorStrokes, added))
                         }
                         LayerType.RASTER, LayerType.REFERENCE -> {
                             val bmp = layer.rasterBitmap
@@ -198,7 +199,7 @@ object DocumentCommandApplier {
                         eraserRadiusPx = command.eraserRadiusPx,
                         mode = command.eraseMode,
                     )
-                    layers[idx] = layer.copy(vectorStrokes = remaining)
+                    layers[idx] = layer.copy(vectorStrokes = VectorStrokeList.rebuild(layer.vectorStrokes, remaining))
                 }
             }
 
@@ -219,7 +220,7 @@ object DocumentCommandApplier {
                             stroke
                         }
                     }
-                    layers[idx] = layer.copy(vectorStrokes = edited)
+                    layers[idx] = layer.copy(vectorStrokes = VectorStrokeList.rebuild(layer.vectorStrokes, edited))
                 }
             }
 
@@ -757,7 +758,11 @@ class DrawingEngineController(
         nextSequenceId = (data.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
 
         val loadedLayers = if (data.layers.isNotEmpty()) {
-            data.layers
+            data.layers.map { layer ->
+                if (layer.type == LayerType.VECTOR) {
+                    layer.copy(vectorStrokes = VectorStrokeList.from(layer.vectorStrokes))
+                } else layer
+            }
         } else {
             listOf(
                 DrawingLayer(

@@ -61,14 +61,19 @@ object VectorLineartEngine {
         mode: EraseMode,
     ): List<StrokeRecord> {
         if (layerStrokes.isEmpty() || eraserPath.isEmpty()) return layerStrokes
+        // One pixel of slack covers float projection rounding at document coordinates.
+        // Never use the eraser window to discard potential cutters of a touched stroke.
+        val box = StrokeBounds.of(eraserPath, eraserRadiusPx + 1f)
+        val indexed = layerStrokes as? VectorStrokeList
+        fun candidate(i: Int) = box == null || indexed == null || indexed.mayOverlap(i, box)
         return when (mode) {
-            EraseMode.WHOLE -> layerStrokes.filterNot { stroke ->
-                strokeTouchesPath(stroke.renderedPoints, eraserPath, eraserRadiusPx)
+            EraseMode.WHOLE -> layerStrokes.filterIndexed { i, stroke ->
+                !candidate(i) || !strokeTouchesPath(stroke.renderedPoints, eraserPath, eraserRadiusPx)
             }
-            EraseMode.PARTIAL -> layerStrokes.flatMap { stroke ->
-                erasePartialStroke(stroke, eraserPath, eraserRadiusPx)
+            EraseMode.PARTIAL -> layerStrokes.flatMapIndexed { i, stroke ->
+                if (candidate(i)) erasePartialStroke(stroke, eraserPath, eraserRadiusPx) else listOf(stroke)
             }
-            EraseMode.INTERSECTION -> eraseToIntersection(layerStrokes, eraserPath, eraserRadiusPx)
+            EraseMode.INTERSECTION -> eraseToIntersection(layerStrokes, eraserPath, eraserRadiusPx, ::candidate)
         }
     }
 
@@ -112,9 +117,14 @@ object VectorLineartEngine {
         layerStrokes: List<StrokeRecord>,
         eraserPath: List<Vec2>,
         radius: Float,
+        candidate: (Int) -> Boolean,
     ): List<StrokeRecord> {
         val result = mutableListOf<StrokeRecord>()
         for ((strokeIndex, stroke) in layerStrokes.withIndex()) {
+            if (!candidate(strokeIndex)) {
+                result += stroke
+                continue
+            }
             val pts = stroke.renderedPoints
             if (pts.size < 2) {
                 if (!strokeTouchesPath(pts, eraserPath, radius)) result += stroke
