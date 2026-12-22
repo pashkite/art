@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import com.pashkite.artium.core.drawing.brush.StrokeDamage
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
 import com.pashkite.artium.core.drawing.vector.VectorStrokeList
 import com.pashkite.artium.core.model.BlendModeType
@@ -126,12 +127,23 @@ object LayerCompositor {
 
         fun effectiveOpacity(layer: DrawingLayer): Float = LayerCompositor.effectiveOpacity(layer, groupMap)
 
+        // A clipped layer may need the preceding base image even if other layers are hidden.
+        val needsBase = layers.any { it.props.clippingMask }
         var lastBaseBitmap: Bitmap? = null
 
         for ((index, layer) in layers.withIndex()) {
             if (index >= untilIndex) break
             if (layer.type == LayerType.GROUP) continue
             if (!isEffectivelyVisible(layer)) continue
+
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                alpha = (effectiveOpacity(layer) * 255f).roundToInt().coerceIn(0, 255)
+                blendMode = toAndroidBlendMode(layer.props.blendMode)
+            }
+            if (!needsBase && layer.type == LayerType.VECTOR && !layer.props.hasLayerMask &&
+                layer.props.blendMode == BlendModeType.NORMAL &&
+                vectorCache?.drawCachedTiles(canvas, widthPx, heightPx, layer, paint) == true
+            ) continue
 
             // Read-only inputs: a raster layer's own bitmap is drawn directly (no per-frame copy) and a
             // vector layer is re-rasterized only when its stroke list changed (when a cache is given).
@@ -158,10 +170,6 @@ object LayerCompositor {
                 maskedBmp
             }
 
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                alpha = (effectiveOpacity(layer) * 255f).roundToInt().coerceIn(0, 255)
-                blendMode = toAndroidBlendMode(layer.props.blendMode)
-            }
             canvas.drawBitmap(clippedBmp, 0f, 0f, paint)
         }
 
@@ -276,9 +284,27 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
 
     @get:Synchronized
     internal val retainedBytes: Long
-        get() = entries.values.sumOf { it.bitmap.allocationByteCount.toLong() }
+        get() = entries.values.sumOf { it.bytes }
 
-    private class Entry(val strokes: List<StrokeRecord>, val width: Int, val height: Int, val bitmap: Bitmap)
+    private class Entry(
+        val strokes: List<StrokeRecord>, val width: Int, val height: Int,
+        val bitmap: Bitmap?, val tiles: VectorTiles?,
+    ) {
+        val bytes = tiles?.bytes ?: bitmap!!.allocationByteCount.toLong()
+
+        fun restore(): Bitmap = bitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+            tiles!!.draw(Canvas(it), null)
+        }
+    }
+
+    @Synchronized
+    internal fun drawCachedTiles(canvas: Canvas, width: Int, height: Int, layer: DrawingLayer, paint: Paint): Boolean {
+        val entry = entries[layer.id] ?: return false
+        if (entry.width != width || entry.height != height || entry.strokes !== layer.vectorStrokes) return false
+        val tiles = entry.tiles ?: return false
+        tiles.draw(canvas, paint)
+        return true
+    }
 
     private val entries = HashMap<String, Entry>()
 
@@ -294,34 +320,35 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
     fun get(widthPx: Int, heightPx: Int, layer: DrawingLayer): Bitmap {
         val hit = entries[layer.id]
         if (hit != null && hit.strokes === layer.vectorStrokes && hit.width == widthPx && hit.height == heightPx) {
-            return hit.bitmap
+            return hit.restore()
         }
         val strokes = layer.vectorStrokes
         val appendOnly = hit != null && hit.width == widthPx && hit.height == heightPx &&
             hit.strokes.size < strokes.size &&
             ((strokes is VectorStrokeList && strokes.directlyExtends(hit.strokes)) ||
                 hit.strokes.indices.all { hit.strokes[it] === strokes[it] })
-        val bmp: Bitmap
-        if (appendOnly) {
-            // Drawing a new line: copy the cached image and draw only the strokes added since.
-            bmp = hit!!.bitmap.copy(Bitmap.Config.ARGB_8888, true)
-            for (i in hit.strokes.size until strokes.size) {
-                StrokeRasterizer.renderStroke(target = bmp, stroke = strokes[i])
-            }
-            appendCount++
-        } else {
-            bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-            for (stroke in strokes) {
-                StrokeRasterizer.renderStroke(target = bmp, stroke = stroke)
-            }
-            renderCount++
+        val previous = if (appendOnly) hit else null
+        val bmp = when {
+            previous == null -> Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+            previous.bitmap != null -> checkNotNull(previous.bitmap.copy(Bitmap.Config.ARGB_8888, true))
+            else -> previous.restore()
         }
+        // A dense prefix cannot be reconstructed from the new stamps alone.
+        val damage = if (previous?.bitmap == null && maxOf(widthPx, heightPx) > SparseRaster.SIDE) {
+            StrokeDamage(bmp, bmp)
+        } else null
+        for (i in (previous?.strokes?.size ?: 0) until strokes.size) {
+            StrokeRasterizer.renderStroke(target = bmp, stroke = strokes[i], damage = damage)
+        }
+        if (appendOnly) appendCount++ else renderCount++
         // A composite scans layers in order. Evicting on each miss would thrash every frame
         // when the stack exceeds the budget. Keep admitted layers until removed or resized.
         // Consumers may still be reading the old bitmap, so never recycle it here.
         entries.remove(layer.id)
-        if (bmp.allocationByteCount <= maxBytes - retainedBytes) {
-            entries[layer.id] = Entry(strokes, widthPx, heightPx, bmp)
+        val budget = maxBytes - retainedBytes
+        val tiles = damage?.let { VectorTiles.snapshot(bmp, it, previous?.tiles, budget) }
+        if (tiles != null || bmp.allocationByteCount <= budget) {
+            entries[layer.id] = Entry(strokes, widthPx, heightPx, if (tiles == null) bmp else null, tiles)
         }
         return bmp
     }
