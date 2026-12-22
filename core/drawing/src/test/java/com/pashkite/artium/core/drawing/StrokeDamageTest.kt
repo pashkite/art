@@ -71,4 +71,36 @@ class StrokeDamageTest {
             file.delete()
         }
     }
+
+    @Test fun mixedHistoryKeepsPixelsVectorsAndPatchBudgetAcrossRepeatedUndoRedo() {
+        val c = DrawingEngineController(widthPx = 521, heightPx = 271)
+        val raster = c.state.value.activeLayerId
+        val vector = "editable"
+        c.execute(DocumentCommand.AddLayer(sequenceId = c.nextSeq(), timestampMs = 1L,
+            layerId = vector, layerType = LayerType.VECTOR, props = LayerProps(name = vector), insertIndex = 1))
+        val states = mutableListOf(c.state.value.layers)
+        repeat(12) { i ->
+            val id = if (i % 2 == 0) vector else raster
+            val brush = if (id == vector) BrushType.INK_PEN else BrushType.PENCIL
+            val points = listOf(Vec2(242f + i, 249f), Vec2(519f, 264f - i))
+            val stroke = StrokeRecord("mixed$i", id, emptyList(), points,
+                DefaultBrushes.byType(brush).toStrokeStyle(0xff223344, sizePx = 9f), createdAtMs = 1L)
+            c.execute(DocumentCommand.AddStroke(c.nextSeq(), 1L, layerId = id, stroke = stroke))
+            states += c.state.value.layers
+        }
+        val retained = c.undoHistoryRetainedBytes()
+        check(retained > 0)
+        val result = c.renderComposite()
+        fun verify(index: Int) {
+            val layers = c.state.value.layers
+            check(layers[0].rasterBitmap!!.sameAs(states[index][0].rasterBitmap))
+            check(layers[1].vectorStrokes == states[index][1].vectorStrokes)
+            check(c.undoHistoryRetainedBytes() == retained)
+        }
+        repeat(5) {
+            repeat(12) { check(c.undo()); verify(11 - it) }
+            repeat(12) { check(c.redo()); verify(it + 1) }
+            check(result.sameAs(c.renderComposite()))
+        }
+    }
 }

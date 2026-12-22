@@ -56,7 +56,9 @@ class StrokeSpeedProbe {
         val history = LayerUndoHistory(1, 1024*1024)
         var start = 0L
         var collections = 0L
+        val snapshots = mutableListOf<List<DrawingLayer>>()
         for (i in 0 until count + 8) {
+            if (mode == "mixed" && i >= count + 8 - 12) snapshots += c.state.value.layers
             if (i % 8 == 0) System.gc()
             if (i == 8) {
                 measuring = true
@@ -102,10 +104,44 @@ class StrokeSpeedProbe {
             }
             if (measuring) peak = max(peak,memory.heapMemoryUsage.used)
         }
-        repeat(12) { time("undo") { check(c.undo()) } }
-        repeat(12) { time("redo") { check(c.redo()) } }
+        if (mode == "mixed") {
+            snapshots += c.state.value.layers
+            val retained = c.undoHistoryRetainedBytes()
+            fun verify(index: Int) {
+                val actual = c.state.value.layers
+                val expected = snapshots[index]
+                check(actual.size == expected.size)
+                for ((layer, original) in actual.zip(expected)) {
+                    check(layer.id == original.id && layer.vectorStrokes == original.vectorStrokes)
+                    original.rasterBitmap?.let { check(it.sameAs(layer.rasterBitmap)) }
+                }
+                check(c.undoHistoryRetainedBytes() == retained)
+            }
+            // Last stroke is raster, the first of the last twelve is vector.
+            repeat(31) { cycle ->
+                measuring = cycle in 5..29
+                repeat(12) { step ->
+                    time(if (step % 2 == 0) "undoRaster" else "undoVector") { check(c.undo()) }
+                    if (cycle == 0 || cycle == 30) verify(11 - step)
+                }
+                repeat(12) { step ->
+                    time(if (step % 2 == 0) "redoVector" else "redoRaster") { check(c.redo()) }
+                    if (cycle == 0 || cycle == 30) verify(step + 1)
+                }
+            }
+            println("retained=$retained")
+            for (action in listOf("undo", "redo")) {
+                times[action] = (times.getValue(action + "Vector") + times.getValue(action + "Raster")).toMutableList()
+            }
+        } else {
+            repeat(12) { time("undo") { check(c.undo()) } }
+            repeat(12) { time("redo") { check(c.redo()) } }
+        }
         println("$mode heapSample=$peak allocated=${allocated()-start} collections=${gc.sumOf { it.collectionCount }-collections}")
         for ((key,list) in times) {
+            if (mode == "mixed" && (key.startsWith("undo") || key.startsWith("redo"))) {
+                println("samples $key " + list.joinToString(","))
+            }
             list.sort()
             println("$key n=${list.size} avg=${list.average()} p50=${list[(list.size-1)/2]} p95=${list[((list.size-1)*.95).toInt()]}")
         }
