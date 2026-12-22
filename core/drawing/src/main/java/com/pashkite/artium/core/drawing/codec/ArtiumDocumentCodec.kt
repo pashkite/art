@@ -77,101 +77,81 @@ object ArtiumDocumentCodec {
         previewBitmap: Bitmap? = null,
         extras: Map<String, ByteArray> = emptyMap(),
     ) {
-        targetFile.parentFile?.mkdirs()
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp.${System.nanoTime()}")
         val checksums = linkedMapOf<String, String>()
-
-        try {
-            FileOutputStream(tempFile).use { fos ->
-                ZipOutputStream(BufferedOutputStream(fos)).use { zos ->
-                    fun writeEntry(name: String, bytes: ByteArray) {
-                        zos.putNextEntry(ZipEntry(name))
-                        zos.write(bytes)
-                        zos.closeEntry()
-                        checksums[name] = sha256Hex(bytes)
-                    }
-
-                    // Large entries (layer PNGs, the command log) are written straight into the archive and
-                    // hashed on the way, never held whole in the Java heap: a 4096x4096 layer can compress to
-                    // tens of MB, and buffering it (plus the buffer's growth copies) ran out of memory on device.
-                    fun streamEntry(name: String, write: (java.io.OutputStream) -> Unit) {
-                        zos.putNextEntry(ZipEntry(name))
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        val out = java.security.DigestOutputStream(NonClosingOutputStream(zos), digest)
-                        write(out)
-                        out.flush()
-                        zos.closeEntry()
-                        checksums[name] = digest.digest().toHex()
-                    }
-
-                    val layerMetas = layers.mapIndexed { idx, layer ->
-                        val raster = layer.rasterBitmap
-                        val rasterName = if (raster != null) {
-                            val entryName = "layers/layer_${idx}_${layer.id}.png"
-                            streamEntry(entryName) { raster.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                            entryName
-                        } else {
-                            null
-                        }
-                        val mask = layer.maskBitmap
-                        val maskName = if (mask != null) {
-                            val entryName = "layers/mask_${idx}_${layer.id}.png"
-                            streamEntry(entryName) { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                            entryName
-                        } else {
-                            null
-                        }
-                        SerializedLayerMeta(
-                            id = layer.id,
-                            type = layer.type,
-                            props = layer.props,
-                            rasterEntryName = rasterName,
-                            maskEntryName = maskName,
-                            vectorStrokes = layer.vectorStrokes,
-                            textContent = layer.textContent,
-                            isPrivate = layer.isPrivate,
-                        )
-                    }
-
-                    writeEntry("manifest.json", ArtiumJson.encodeToString(manifest).toByteArray(Charsets.UTF_8))
-                    writeEntry("layers.json", ArtiumJson.encodeToString(layerMetas).toByteArray(Charsets.UTF_8))
-
-                    streamEntry("commands.jsonl") { out ->
-                        commands.forEachIndexed { i, cmd ->
-                            if (i > 0) out.write('\n'.code)
-                            out.write(ArtiumJson.encodeToString(DocumentCommand.serializer(), cmd).toByteArray(Charsets.UTF_8))
-                        }
-                    }
-
-                    if (previewBitmap != null) {
-                        streamEntry("preview.png") { previewBitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    }
-                    for ((name, bytes) in extras) {
-                        require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) { "Unsafe extra name: $name" }
-                        writeEntry("extras/$name", bytes)
-                    }
-
-                    val checksumBytes = ArtiumJson.encodeToString(ArtiumChecksums(checksums)).toByteArray(Charsets.UTF_8)
-                    zos.putNextEntry(ZipEntry("checksums.json"))
-                    zos.write(checksumBytes)
+        writeDocumentAtomically(targetFile) { stream ->
+            ZipOutputStream(BufferedOutputStream(NonClosingOutputStream(stream))).use { zos ->
+                fun writeEntry(name: String, bytes: ByteArray) {
+                    zos.putNextEntry(ZipEntry(name))
+                    zos.write(bytes)
                     zos.closeEntry()
-                    zos.finish()
-                    zos.flush()
-                    fos.flush()
-                    runCatching { fos.fd.sync() }
+                    checksums[name] = sha256Hex(bytes)
                 }
-            }
 
-            if (targetFile.exists() && !targetFile.delete()) {
-                // fallback overwrite on rename
+                // Large entries (layer PNGs, the command log) are written straight into the archive and
+                // hashed on the way, never held whole in the Java heap: a 4096x4096 layer can compress to
+                // tens of MB, and buffering it (plus the buffer's growth copies) ran out of memory on device.
+                fun streamEntry(name: String, write: (java.io.OutputStream) -> Unit) {
+                    zos.putNextEntry(ZipEntry(name))
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val out = java.security.DigestOutputStream(NonClosingOutputStream(zos), digest)
+                    write(out)
+                    out.flush()
+                    zos.closeEntry()
+                    checksums[name] = digest.digest().toHex()
+                }
+
+                val layerMetas = layers.mapIndexed { idx, layer ->
+                    val raster = layer.rasterBitmap
+                    val rasterName = if (raster != null) {
+                        val entryName = "layers/layer_${idx}_${layer.id}.png"
+                        streamEntry(entryName) { if (!raster.compress(Bitmap.CompressFormat.PNG, 100, it)) throw java.io.IOException("PNG encoding failed") }
+                        entryName
+                    } else {
+                        null
+                    }
+                    val mask = layer.maskBitmap
+                    val maskName = if (mask != null) {
+                        val entryName = "layers/mask_${idx}_${layer.id}.png"
+                        streamEntry(entryName) { if (!mask.compress(Bitmap.CompressFormat.PNG, 100, it)) throw java.io.IOException("PNG encoding failed") }
+                        entryName
+                    } else {
+                        null
+                    }
+                    SerializedLayerMeta(
+                        id = layer.id,
+                        type = layer.type,
+                        props = layer.props,
+                        rasterEntryName = rasterName,
+                        maskEntryName = maskName,
+                        vectorStrokes = layer.vectorStrokes,
+                        textContent = layer.textContent,
+                        isPrivate = layer.isPrivate,
+                    )
+                }
+
+                writeEntry("manifest.json", ArtiumJson.encodeToString(manifest).toByteArray(Charsets.UTF_8))
+                writeEntry("layers.json", ArtiumJson.encodeToString(layerMetas).toByteArray(Charsets.UTF_8))
+
+                streamEntry("commands.jsonl") { out ->
+                    commands.forEachIndexed { i, cmd ->
+                        if (i > 0) out.write('\n'.code)
+                        out.write(ArtiumJson.encodeToString(DocumentCommand.serializer(), cmd).toByteArray(Charsets.UTF_8))
+                    }
+                }
+
+                if (previewBitmap != null) {
+                    streamEntry("preview.png") { if (!previewBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw java.io.IOException("PNG encoding failed") }
+                }
+                for ((name, bytes) in extras) {
+                    require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) { "Unsafe extra name: $name" }
+                    writeEntry("extras/$name", bytes)
+                }
+
+                val checksumBytes = ArtiumJson.encodeToString(ArtiumChecksums(checksums)).toByteArray(Charsets.UTF_8)
+                zos.putNextEntry(ZipEntry("checksums.json"))
+                zos.write(checksumBytes)
+                zos.closeEntry()
             }
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
-            }
-        } catch (t: Throwable) {
-            tempFile.delete()
-            throw t
         }
     }
 

@@ -44,6 +44,26 @@ class CodecTimelapseAndMediaTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun replaceDocument_preservesPreviousArchiveOnFailure_andReopensLatestSuccess() {
+        val controller = DrawingEngineController(projectName = "first", widthPx = 48, heightPx = 48)
+        val file = File(tempFolder.root, "saved.artium")
+        controller.saveAtomic(file, nowMs = 1)
+        val first = file.readBytes()
+        val loaded = ArtiumDocumentCodec.load(file)
+        val failed = runCatching {
+            ArtiumDocumentCodec.saveAtomic(file, loaded.manifest, loaded.layers, loaded.commands,
+                extras = mapOf("../bad" to byteArrayOf(1)))
+        }
+        assertThat(failed.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(file.readBytes()).isEqualTo(first)
+        assertThat(ArtiumDocumentCodec.load(file).manifest.name).isEqualTo("first")
+        controller.renameProject("second")
+        controller.saveAtomic(file, nowMs = 2)
+        assertThat(ArtiumDocumentCodec.load(file).manifest.name).isEqualTo("second")
+        assertThat(tempFolder.root.listFiles()!!.toList()).containsExactly(file)
+    }
+
+    @Test
     fun artiumCodec_roundTrip_and_rejectsZipSlip() {
         val controller = DrawingEngineController(projectName = "테스트 작품", widthPx = 48, heightPx = 48)
         val file = File(tempFolder.root, "sample.artium")
