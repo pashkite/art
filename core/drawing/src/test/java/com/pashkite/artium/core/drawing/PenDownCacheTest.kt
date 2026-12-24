@@ -65,6 +65,48 @@ class PenDownCacheTest {
         check(blank.sameAs(live.bitmap) && blank.getPixel(20, 20) == Color.WHITE)
     }
 
+    /** Undo rebuilds raster layers from their bitmaps; an unchanged one must stay the same layer to the cache. */
+    @Test fun undoAndRedoKeepLowerCompositeWithRasterLayers() {
+        val size = 1024
+        val c = DrawingEngineController(widthPx = 32, heightPx = 32)
+        val cache = c.javaClass.getDeclaredField("vectorCache").apply { isAccessible = true }.get(c) as VectorLayerCache
+        fun raster(id: String, color: Int) = DrawingLayer(id, LayerType.RASTER, LayerProps(id),
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply { eraseColor(color) })
+        val layers = listOf(raster("r0", 0x44432211), raster("r1", 0x44112243)) + List(20) { vector("v$it", size) }
+        val manifest = ArtiumArchiveManifest(projectId = "one", name = "one", widthPx = size,
+            heightPx = size, createdAtMs = 0, updatedAtMs = 0, layerCount = layers.size, commandCount = 0)
+        c.loadDocument(ArtiumDocumentData(manifest, layers, emptyList()))
+        fun add(layer: String, name: String) = c.execute(DocumentCommand.AddStroke(c.nextSeq(), 1, layerId = layer,
+            stroke = StrokeRecord(name, layer, emptyList(), listOf(Vec2(414f, 420f)), style, createdAtMs = 1)))
+        fun fresh() = LayerCompositor.composite(size, size, c.state.value.layers)
+
+        val first = c.renderComposite()
+        add(layers.last().id, "top")
+        val next = c.renderComposite()
+        check(cache.backdrop(size, size, c.state.value.layers) != null)
+        val renders = cache.renderCount
+        repeat(2) {
+            check(c.undo() && first.sameAs(c.renderComposite()))
+            check(c.redo() && next.sameAs(c.renderComposite()))
+        }
+        // Only the active layer may need drawing again, never the 19 vector layers below it.
+        check(cache.renderCount - renders <= 4) { "lower layers redrawn: ${cache.renderCount - renders}" }
+        check(cache.backdrop(size, size, c.state.value.layers) != null)
+
+        // A step that did change a lower layer must still be shown.
+        add("r0", "lower")
+        val edited = c.renderComposite()
+        check(edited.sameAs(fresh()) && !edited.sameAs(next))
+        check(c.undo() && next.sameAs(c.renderComposite()))
+        check(c.redo() && edited.sameAs(c.renderComposite()))
+        val hidden = c.state.value.layers.first { it.id == "r1" }.props.copy(visible = false)
+        c.execute(DocumentCommand.UpdateLayerProps(sequenceId = c.nextSeq(), timestampMs = 1, layerId = "r1", props = hidden))
+        val without = c.renderComposite()
+        check(without.sameAs(fresh()) && !without.sameAs(edited))
+        check(c.undo() && edited.sameAs(c.renderComposite()))
+        check(c.redo() && without.sameAs(c.renderComposite()))
+    }
+
     @Test fun orderGenerationMasksAndOutputOptionsNeverReuseWrongBase() {
         val cache = VectorLayerCache(64L * 64 * 4)
         val paper = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.YELLOW) }

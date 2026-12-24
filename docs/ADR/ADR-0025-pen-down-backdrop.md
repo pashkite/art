@@ -15,3 +15,21 @@
 
 - Gradle 환경에서 `./gradlew :core:drawing:testDebugUnitTest --tests '*PenDownCacheTest' :core:drawing:connectedDebugAndroidTest`로 확인한다.
 - 큰 실험은 이번 단계에서 실행하지 않았다. 같은 작업공간의 기준 엔진은 spreadbase.jar, 변경판은 tests.jar다. /workspace/harness에서 `python3 fresh/live.py tests 20-10000 64-10000 20-100000 64-100000`와 `python3 fresh/run.py tests 20-10000 64-10000 20-100000 64-100000`로 별도 측정한다. 로그에서 beginMs, move, sample을 분리하고 하위 합성본 적중 시 sample의 마지막 층 개수는 개별 캐시 적중과 합성본으로 건너뛴 층의 합계로 해석한다. 기준판의 같은 조건과 최종 CRC 및 미리보기 픽셀 일치를 대조한다.
+
+## 보완: Undo·Redo 뒤 합성본 유지 (2026-12-24)
+
+기준 edbfaf7. 래스터 층이 하나라도 있으면 Undo·Redo 뒤 첫 합성이 하위 벡터 층을 모두 다시 그렸다. LayerUndoHistory.rebuild가 바뀌지 않은 래스터 층까지 새 DrawingLayer로 복사했고, 하위 합성본은 층 객체 동일성으로 유효성을 판단하기 때문이다. 기존 Undo·Redo 검사는 벡터 층만 사용해 드러나지 않았다.
+
+- 결정: 비트맵이 공유되고 속성·마스크·획·글자가 참조까지 같은 층은 캔버스에 있는 객체를 그대로 돌려준다. 하나라도 다르면 이전처럼 복사하므로 합성본은 폐기된다.
+- 대안: 합성본 쪽에서 층의 내용을 필드별로 비교하는 방법은 캐시 판정 규칙을 넓혀야 해서 택하지 않았다.
+- 검증: PenDownCacheTest.undoAndRedoKeepLowerCompositeWithRasterLayers가 래스터 2층과 벡터 20층에서 재생 횟수를 제한하고, 하위 층의 획 추가와 숨김을 되돌리고 다시 적용한 픽셀을 비교한다. 수정 전 코드에서는 80회 재생으로 실패한다. JVM 테스트 289개와 lintDebug가 통과했다(LC_ALL=C.UTF-8).
+- 측정: Linux 4코어 x86 JVM(-Xmx512m, Robolectric API 35 NATIVE), 4096², 래스터 2층과 분산 벡터 층. 저장소에 없는 임시 프로브로 Undo 직후 renderComposite 시간을 쟀다. 수정 전은 JVM 2회 합계 n=16, 수정 후는 1회 n=24이며 실행한 날짜와 가상 머신이 다르다.
+
+| 조건 | 수정 전 p50 / p95 ms | 수정 후 p50 / p95 ms | 다시 그린 벡터 층 |
+| --- | --- | --- | --- |
+| 20층 1만 획 | 846 / 881 | 92 / 109 | 18 → 1 |
+| 64층 1만 획 | 1607 / 1739 | 77 / 93 | 62 → 1 |
+| 20층 10만 획 | 3078 / 3179 | 215 / 287 | 18 → 1 |
+| 64층 10만 획 | 5188 / 5347 | 124 / 142 | 62 → 1 |
+
+DistributedVectorProbe의 최종 CRC는 네 조건 모두 수정 전과 같다. 이 도구는 매회 Undo·Redo를 하므로 수정 전 합성 값은 항상 합성본이 폐기된 상태의 값이었다. 활성 층 한 층의 재생은 남아 있다. 기기 화면 갱신과 S펜 지연은 미측정이다.

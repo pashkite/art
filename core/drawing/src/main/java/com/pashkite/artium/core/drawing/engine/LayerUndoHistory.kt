@@ -181,11 +181,21 @@ internal class LayerUndoHistory(
                     layer.copy(rasterBitmap = copy)
                 }
                 layer.id in storedBitmaps -> layer.copy(rasterBitmap = storedBitmaps.getValue(layer.id))
-                layer.id in step.shared -> layer.copy(rasterBitmap = currentBitmap(layer.id))
+                layer.id in step.shared -> {
+                    val bitmap = currentBitmap(layer.id)
+                    // The composite cache recognises layers by identity: an untouched layer stays the same object.
+                    currentById.getValue(layer.id).takeIf { sameExceptBitmap(it, layer) }
+                        ?: layer.copy(rasterBitmap = bitmap)
+                }
                 else -> layer
             }
         }
     }
+
+    /** By reference, so long stroke lists are never compared. A false negative only costs a cache miss. */
+    private fun sameExceptBitmap(a: DrawingLayer, b: DrawingLayer): Boolean =
+        a.type == b.type && a.props === b.props && a.maskBitmap === b.maskBitmap &&
+            a.vectorStrokes === b.vectorStrokes && a.textContent === b.textContent && a.isPrivate == b.isPrivate
 
     /** Full scan for arbitrary commands, with two bounded buffers and no gaps between distant edits. */
     private fun diffPatches(before: Bitmap, after: Bitmap, damage: StrokeDamage?): List<PixelPatch> {
