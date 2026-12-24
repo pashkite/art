@@ -294,6 +294,7 @@ object PoseSceneEngine {
 
     private class Skin(val joints: Map<String, JointPose>, val vertices: FloatArray, val normals: FloatArray, val low: Float, val high: Float) {
         val clothes = LinkedHashMap<SkinnedMesh, Shape>()
+        val hair = HashMap<Pair<HairStyle, Float>, Shape>()
     }
 
     private class Shape(val vertices: FloatArray, val normals: FloatArray)
@@ -392,6 +393,20 @@ object PoseSceneEngine {
             s.clothes[garment] ?: deform(garment, s.joints, f.body).also {
                 if (s.clothes.size >= 12) s.clothes.remove(s.clothes.keys.first())
                 s.clothes[garment] = it
+            }
+        }
+        return place(f, s, shape.vertices, shape.normals)
+    }
+
+    /** The hair on the figure's head: long hair hangs down and lies on the shoulders and back, short hair goes with the head. */
+    internal fun hair(f: SceneFigure, mesh: SkinnedMesh): PosedFigure {
+        val rig = HairRig.of(f.hair) ?: return PosedFigure(emptyMap(), onHead(f, mesh, mesh.positions), onHead(f, mesh, mesh.normals, directions = true))
+        val s = skin(f.rotations, f.body, f.base)
+        val cloth = f.outfit.thicknessAtShoulders
+        val shape = synchronized(s.hair) {
+            s.hair.getOrPut(f.hair to cloth) {
+                val parts = checkNotNull(SkinnedMesh.load(meshOf(f.base, f.body))).parts
+                rig.hang(s.joints.getValue("head"), f.body.head, s.vertices, s.normals, parts, cloth).let { (v, n) -> Shape(v, n) }
             }
         }
         return place(f, s, shape.vertices, shape.normals)

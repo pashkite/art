@@ -89,8 +89,9 @@ object PoseSceneRenderer {
             }
             f.hair.mesh?.let(SkinnedMesh::load)?.let { hair ->
                 // Hair was modelled on the female head; both heads have the same joint and skull.
+                val hung = PoseSceneEngine.hair(f, hair)
                 meshes += Mesh(
-                    PoseSceneEngine.onHead(f, hair, hair.positions), PoseSceneEngine.onHead(f, hair, hair.normals, directions = true),
+                    hung.vertices, hung.normals,
                     hair.triangles, null, HAIR_TINTS[i % HAIR_TINTS.size], part = 7,
                 )
                 ids += f.id
