@@ -12,8 +12,8 @@ import kotlin.math.sqrt
 /**
  * Solid 3D mannequin renderer (G03, ADR-0006).
  *
- * The body is a mesh modelled in Blender (tools/mannequin/build_mannequin.py → resources/mannequin/body.bin):
- * one smooth skin with anatomical masses plus rigid finger phalanges, deformed by linear blend skinning from
+ * The body is one closed skin with separate fingers (tools/mannequin/build_figures.py →
+ * resources/mannequin/male.bin, ADR-0030), deformed by linear blend skinning from
  * the forward-kinematics pose. If the mesh resource cannot be read, a capsule body is built instead. The
  * posed mesh is rasterised in software with a
  * depth buffer: per-pixel Lambert shading from a world-fixed light, a cast shadow on the floor along the
