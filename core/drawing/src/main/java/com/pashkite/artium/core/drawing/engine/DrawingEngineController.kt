@@ -13,6 +13,7 @@ import com.pashkite.artium.core.drawing.input.PressureCurve
 import com.pashkite.artium.core.drawing.input.ViewportTransform
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
+import com.pashkite.artium.core.drawing.layer.RasterChange
 import com.pashkite.artium.core.drawing.layer.VectorLayerCache
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportResult
@@ -462,6 +463,9 @@ class DrawingEngineController(
     private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes)
     private val vectorCache = VectorLayerCache()
 
+    /** Where the pixels of a raster layer changed in the last command, undo or redo ([renderScreen]). */
+    private var lastRasterChange: RasterChange? = null
+
     /**
      * Extra parts saved with the document (animation frames, webtoon layout), set by the screen that
      * owns them; written by [saveAtomic] and filled by [loadDocument].
@@ -537,6 +541,7 @@ class DrawingEngineController(
             commandIsPrivate = command.isPrivateOrReference,
             damage = damage,
         )
+        lastRasterChange = history.peekUndo()?.let { RasterChange.of(it, current.layers, working) }
 
         commandHistory += command
         timelapseRecorder?.record(command)
@@ -574,6 +579,7 @@ class DrawingEngineController(
         )
         commandHistory += marker
         timelapseRecorder?.record(marker)
+        lastRasterChange = RasterChange.of(step, current.layers, prevLayers)
         publishHistoryMove(current, prevLayers)
         return true
     }
@@ -590,6 +596,7 @@ class DrawingEngineController(
         )
         commandHistory += marker
         timelapseRecorder?.record(marker)
+        lastRasterChange = RasterChange.of(step, current.layers, nextLayers)
         publishHistoryMove(current, nextLayers)
         return true
     }
@@ -716,6 +723,7 @@ class DrawingEngineController(
         newHeightPx: Int = 1080,
     ) {
         history.clear()
+        lastRasterChange = null
         vectorCache.clear()
         commandHistory.clear()
         documentExtras = emptyMap()
@@ -759,6 +767,7 @@ class DrawingEngineController(
 
     fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
         history.clear()
+        lastRasterChange = null
         vectorCache.clear()
         commandHistory.clear()
         documentExtras = data.extras
@@ -821,6 +830,25 @@ class DrawingEngineController(
             vectorCache = vectorCache,
             cacheBelowTop = screen && top,
         )
+    }
+
+    /**
+     * Brings the picture in [live] up to date and returns it: the canvas as the screen shows it, the
+     * same as [renderComposite] with its defaults. Unlike that, it changes the bitmap already shown and
+     * redraws only the tiles that differ, when it can tell which (ADR-0027). The bitmap belongs to
+     * [live] and changes with the next call or stroke; use [renderComposite] for a picture to keep.
+     * Call it on the thread that draws. While a stroke is in progress nothing is changed.
+     */
+    fun renderScreen(live: com.pashkite.artium.core.drawing.layer.LiveStrokeComposite): Bitmap {
+        val s = _state.value
+        if (live.widthPx != s.widthPx || live.heightPx != s.heightPx) return renderComposite()
+        if (live.isActive) return live.bitmap
+        vectorCache.retainOnly(s.layers.mapTo(HashSet()) { it.id })
+        vectorCache.setActiveLayer(s.activeLayerId)
+        if (!live.refresh(s.layers, s.activeLayerId, vectorCache, lastRasterChange)) {
+            live.show(renderComposite(), s.layers, s.activeLayerId, vectorCache)
+        }
+        return live.bitmap
     }
 
     /**

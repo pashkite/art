@@ -226,9 +226,8 @@ fun StudioCanvasView(
     val live = remember(state.widthPx, state.heightPx) { LiveStrokeComposite(state.widthPx, state.heightPx) }
     var previewVersion by remember { mutableLongStateOf(0L) }
 
-    val compositeBitmap = remember(state.revision) {
-        controller.renderComposite(excludePrivateAndRef = false)
-    }
+    // Between strokes [live] holds the picture on screen; only the tiles an edit changed are redrawn.
+    remember(state.revision, live) { controller.renderScreen(live) }
 
     viewState.setDocument(state.widthPx, state.heightPx)
     LaunchedEffect(state.projectId, state.widthPx, state.heightPx, viewState.viewWidth, viewState.viewHeight) {
@@ -314,6 +313,8 @@ fun StudioCanvasView(
         activeRawPoints.clear()
         preview.clear()
         live.end()
+        // Committed: usually nothing is left to change. Cancelled: takes the stroke off the picture.
+        controller.renderScreen(live)
         previewVersion = preview.version
     }
 
@@ -428,7 +429,7 @@ fun StudioCanvasView(
                         val docPt = Vec2(pts.last().x, pts.last().y)
                         when (activeTool) {
                             StudioTool.EYEDROPPER -> {
-                                ColorMixer.sampleEyedropper(compositeBitmap, docPt.x, docPt.y)?.let { picked ->
+                                ColorMixer.sampleEyedropper(controller.renderScreen(live), docPt.x, docPt.y)?.let { picked ->
                                     controller.setBrushColor(picked)
                                     onColorPicked(picked)
                                 }
@@ -462,7 +463,7 @@ fun StudioCanvasView(
                             else -> {
                                 // Prefer drawing the stroke inside its layer; fall back to an overlay.
                                 val inLayer = previewStyleOrNull(inLayer = true) != null && editing.transform == null &&
-                                    controller.beginLiveStroke(live, compositeBitmap)
+                                    controller.beginLiveStroke(live, controller.renderScreen(live))
                                 val style = previewStyleOrNull(inLayer)
                                 if (style == null) live.end()
                                 if (style != null) {
@@ -617,7 +618,7 @@ fun StudioCanvasView(
                 // While a stroke is drawn, the canvas with that stroke inside its layer (read the version
                 // so each new stamp redraws the frame).
                 val liveOn = previewVersion >= 0L && live.isActive
-                val base = session?.baseComposite ?: if (liveOn) live.bitmap else compositeBitmap
+                val base = session?.baseComposite ?: live.bitmap
                 drawImage(
                     image = base.asImageBitmap(),
                     srcOffset = IntOffset.Zero,

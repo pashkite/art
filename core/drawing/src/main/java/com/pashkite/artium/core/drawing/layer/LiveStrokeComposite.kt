@@ -27,8 +27,28 @@ import kotlin.math.roundToInt
  * [LayerCompositor.composite] gives the same pixels.
  */
 class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
-    /** The canvas with the stroke in progress; valid while [isActive]. */
-    val bitmap: Bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    private var picture: Bitmap? = null
+
+    /**
+     * The canvas with the stroke in progress while [isActive]. Between strokes it is the screen picture
+     * once [show] or [refresh] has set it.
+     */
+    val bitmap: Bitmap
+        get() = picture ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { picture = it }
+
+    /** What [bitmap] shows apart from [touched]; null when it is not a picture of a known document. */
+    private class Shown(val layers: List<DrawingLayer>, val activeId: String, val tiles: VectorTiles?) {
+        val generations = IntArray(layers.size) { layers[it].rasterBitmap?.generationId ?: 0 }
+    }
+
+    private var shown: Shown? = null
+
+    /** Tiles of [bitmap] and of [layerWork] that strokes in progress may have drawn on. */
+    private val touched = HashSet<TileKey>()
+    private val workTouched = HashSet<TileKey>()
+
+    /** The layer image (its raster bitmap or its [VectorTiles]) that [layerWork] copies, apart from [workTouched]. */
+    private var workSource: Any? = null
 
     var isActive: Boolean = false
         private set
@@ -60,6 +80,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     internal val backdropBytes get() = below?.allocationByteCount ?: tiles.bytes
     private var below: Bitmap? = null
     private var belowColor = Color.TRANSPARENT
+    /** The layers under the active one that [below] was drawn from. */
     private var belowLayers: List<DrawingLayer>? = null
     private var belowActiveId: String? = null
     private var entries: List<Entry> = emptyList()
@@ -110,14 +131,16 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
             tiles.begin(lower, groupMap, backgroundColorArgb)
         } else {
             tiles.clear()
-            if (below == null || belowLayers !== layers || belowActiveId != activeLayerId ||
+            // Only the layers below matter: a stroke replaces the active layer, not them.
+            val under = layers.subList(0, activeIdx)
+            if (below == null || belowLayers?.sameLayersAs(under) != true || belowActiveId != activeLayerId ||
                 belowColor != backgroundColorArgb || below?.isRecycled == true
             ) {
                 below = LayerCompositor.composite(
                     widthPx, heightPx, layers, backgroundColorArgb,
                     vectorCache = vectorCache, untilIndex = activeIdx,
                 )
-                belowLayers = layers
+                belowLayers = under.toList()
                 belowActiveId = activeLayerId
                 belowColor = backgroundColorArgb
             }
@@ -126,16 +149,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // The stroke is stamped onto a copy of the active layer, as the commit will stamp it onto the layer.
         val work = layerWork?.takeIf { !it.isRecycled }
             ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { layerWork = it }
-        work.eraseColor(Color.TRANSPARENT)
-        val drawn = active.type == LayerType.VECTOR && vectorCache?.drawActive(Canvas(work), widthPx, heightPx, active) == true
-        val activeSource = if (drawn) null else if (active.type == LayerType.VECTOR) {
-            if (vectorCache != null) vectorCache.get(widthPx, heightPx, active) else LayerCompositor.renderLayerToBitmap(widthPx, heightPx, active)
-        } else {
-            active.rasterBitmap
-        }
-        if (activeSource != null) {
-            Canvas(work).drawBitmap(activeSource, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
-        }
+        loadWork(work, active, vectorCache)
         // Raster strokes honour alpha lock (DrawingEngineController); vector strokes do not.
         strokeAlphaLock = active.type != LayerType.VECTOR && active.props.alphaLock
 
@@ -174,11 +188,133 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // A non-clipping first entry immediately becomes the new base. Avoid a redundant crop.
         if (list.firstOrNull()?.clipping != true) baseUnder = null
 
-        Canvas(bitmap).drawBitmap(current, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
+        if (current !== picture) {
+            Canvas(bitmap).drawBitmap(current, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
+            shown = null
+            touched.clear()
+        }
         isActive = true
         version++
         return true
     }
+
+    /** Makes [work] a copy of [active]'s image, redrawing only what differs from the last stroke's copy. */
+    private fun loadWork(work: Bitmap, active: DrawingLayer, vectorCache: VectorLayerCache?) {
+        val canvas = Canvas(work)
+        val copy = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+        val previous = workSource
+        val stale = HashSet(workTouched)
+        workSource = null
+        workTouched.clear()
+        if (active.type == LayerType.VECTOR) {
+            val tiles = vectorCache?.tilesOfActive(widthPx, heightPx, active)
+            if (tiles == null) {
+                val image = if (vectorCache != null) vectorCache.get(widthPx, heightPx, active)
+                    else LayerCompositor.renderLayerToBitmap(widthPx, heightPx, active)
+                work.eraseColor(Color.TRANSPARENT)
+                if (image != null) canvas.drawBitmap(image, 0f, 0f, copy)
+                return
+            }
+            if (previous is VectorTiles) {
+                for (key in tiles.changedFrom(previous) + stale) {
+                    inTile(canvas, key) {
+                        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                        tiles.at(key.col, key.row)?.let {
+                            canvas.drawBitmap(it, (key.col * SIDE).toFloat(), (key.row * SIDE).toFloat(), copy)
+                        }
+                    }
+                }
+            } else {
+                work.eraseColor(Color.TRANSPARENT)
+                tiles.draw(canvas, null)
+            }
+            workSource = tiles
+            return
+        }
+        val source = active.rasterBitmap
+        val covers = source != null && source.width >= widthPx && source.height >= heightPx
+        if (source != null && source === previous) {
+            for (key in stale) inTile(canvas, key) { canvas.drawBitmap(source, 0f, 0f, copy) }
+        } else {
+            if (!covers) work.eraseColor(Color.TRANSPARENT)
+            if (source != null) canvas.drawBitmap(source, 0f, 0f, copy)
+        }
+        if (covers) workSource = source
+    }
+
+    /** Takes over [composite], a new mutable picture of [layers], as the screen picture. */
+    internal fun show(composite: Bitmap, layers: List<DrawingLayer>, activeLayerId: String, vectorCache: VectorLayerCache) {
+        check(!isActive)
+        picture = composite
+        touched.clear()
+        // Do not keep a deleted or replaced layer image alive.
+        val source = workSource
+        val activeTiles = tilesOf(layers, activeLayerId, vectorCache)
+        if (source !== activeTiles && layers.none { it.rasterBitmap === source }) workSource = null
+        shown = Shown(layers, activeLayerId, activeTiles)
+        version++
+    }
+
+    /**
+     * Redraws the tiles of [bitmap] where [layers] differ from what it shows. False, with nothing
+     * changed, if those tiles are not known or cannot be drawn on their own; then [show] a new picture.
+     */
+    internal fun refresh(
+        layers: List<DrawingLayer>,
+        activeLayerId: String,
+        vectorCache: VectorLayerCache,
+        rasterChange: RasterChange?,
+    ): Boolean {
+        val old = shown ?: return false
+        if (isActive || old.layers.size != layers.size) return false
+        var changed = -1
+        for (i in layers.indices) {
+            if (old.layers[i] !== layers[i]) {
+                if (changed >= 0) return false
+                changed = i
+            } else if (old.generations[i] != (layers[i].rasterBitmap?.generationId ?: 0)) {
+                return false
+            }
+        }
+        val tiles = tilesOf(layers, activeLayerId, vectorCache)
+        val dirty = HashSet(touched)
+        if (changed >= 0) {
+            val a = old.layers[changed]
+            val b = layers[changed]
+            if (a.id != b.id || a.type != b.type || a.props != b.props || a.maskBitmap !== b.maskBitmap ||
+                a.textContent !== b.textContent
+            ) return false
+            val area = if (b.type == LayerType.VECTOR) {
+                if (b.id != activeLayerId || old.activeId != activeLayerId || old.tiles == null || tiles == null) return false
+                tiles.changedFrom(old.tiles)
+            } else {
+                val before = a.rasterBitmap ?: return false
+                val after = b.rasterBitmap ?: return false
+                rasterChange?.tiles(before, after) ?: return false
+            }
+            dirty += area
+        }
+        if (dirty.isNotEmpty() && !LayerCompositor.redrawTiles(bitmap, dirty, layers, vectorCache)) return false
+        if (changed >= 0) {
+            // Let the working copy follow, so the next stroke starts by copying these tiles only.
+            val from: Any? = if (layers[changed].type == LayerType.VECTOR) old.tiles else old.layers[changed].rasterBitmap
+            if (from != null && workSource === from) {
+                workTouched += dirty
+                workSource = if (layers[changed].type == LayerType.VECTOR) tiles else layers[changed].rasterBitmap
+            }
+        }
+        touched.clear()
+        shown = Shown(layers, activeLayerId, tiles)
+        if (dirty.isNotEmpty()) version++
+        return true
+    }
+
+    private fun tilesOf(layers: List<DrawingLayer>, activeLayerId: String, vectorCache: VectorLayerCache): VectorTiles? =
+        layers.firstOrNull { it.id == activeLayerId && it.type == LayerType.VECTOR }
+            ?.let { vectorCache.tilesOfActive(widthPx, heightPx, it) }
+
+    private fun List<DrawingLayer>.sameLayersAs(other: List<DrawingLayer>): Boolean =
+        size == other.size && indices.all { this[it] === other[it] }
 
     /** Recomposites [rects] (document pixels) after stamps were added to [strokeTarget]. */
     fun update(rects: List<Rect>) {
@@ -192,6 +328,14 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
             val w = r.width()
             val h = r.height()
             val local = Rect(0, 0, w, h)
+            // Wider than the stamps' own margin: a missed tile would stay on screen after the stroke.
+            for (row in (r.top - SPARE).coerceAtLeast(0) / SIDE..(r.bottom - 1 + SPARE).coerceAtMost(heightPx - 1) / SIDE) {
+                for (col in (r.left - SPARE).coerceAtLeast(0) / SIDE..(r.right - 1 + SPARE).coerceAtMost(widthPx - 1) / SIDE) {
+                    val key = TileKey(col, row)
+                    touched += key
+                    workTouched += key
+                }
+            }
 
             if (underneath != null) canvas.drawBitmap(underneath, r, r, copyPaint)
             else tiles.draw(canvas, r, copyPaint)
@@ -260,5 +404,24 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         layerWork = null
         belowLayers = null
         belowActiveId = null
+        picture = null
+        shown = null
+        touched.clear()
+        workTouched.clear()
+        workSource = null
     }
+
+    private companion object {
+        const val SIDE = SparseRaster.SIDE
+        const val SPARE = 16
+    }
+}
+
+/** Runs [block] with [canvas] clipped to one tile of the document. */
+internal inline fun inTile(canvas: Canvas, key: TileKey, block: () -> Unit) {
+    val side = SparseRaster.SIDE
+    val saved = canvas.save()
+    canvas.clipRect(key.col * side, key.row * side, (key.col + 1) * side, (key.row + 1) * side)
+    block()
+    canvas.restoreToCount(saved)
 }
