@@ -77,7 +77,7 @@ class PoseSceneTest {
 
     @Test
     fun bodyPresets_haveTheProportionsTheyAreNamedAfter() {
-        val named = mapOf(BodyPreset.STANDARD to 7.7f, BodyPreset.TALL to 8f, BodyPreset.TEEN to 6f, BodyPreset.CHIBI to 3f)
+        val named = mapOf(BodyPreset.STANDARD to 7.8f, BodyPreset.TALL to 8.3f, BodyPreset.TEEN to 6f, BodyPreset.CHIBI to 3f)
         for ((p, heads) in named) assertWithMessage(p.labelKo).that(PoseSceneEngine.headsTall(p.shape)).isWithin(0.25f).of(heads)
     }
 
@@ -85,12 +85,60 @@ class PoseSceneTest {
     fun restBody_matchesTheMannequinOfThePracticeScreen() {
         val pose = Mannequin3DEngine.PRESETS.first { it.id == "pose_04" }
         val old = Mannequin3DEngine.solveWorldPositions(Mannequin3DEngine.applyPreset(Mannequin3DEngine.createDefaultSkeleton(), pose))
-        val new = PoseSceneEngine.jointPositions(stand.copy(rotations = pose.jointRotations))
+        val new = PoseSceneEngine.jointPositions(stand.copy(base = FigureBase.MALE, rotations = pose.jointRotations))
         val shift = new.getValue("pelvis") - old.getValue("pelvis")
         for ((id, p) in old) assertWithMessage(id).that(near(new.getValue(id) - shift, p)).isLessThan(1e-3f)
         // The figure faces the viewer, so its right hand is on the viewer's left.
         assertThat(PoseSceneEngine.joint("wrist_L")!!.nameKo).isEqualTo("오른손목")
         assertThat(at(stand, "wrist_L").x).isLessThan(0f)
+    }
+
+    @Test
+    fun youngOrStylisedProportions_alwaysUseThePlainBody() {
+        for (p in listOf(BodyPreset.TEEN, BodyPreset.CHILD, BodyPreset.CHIBI)) assertThat(PoseSceneEngine.meshOf(FigureBase.FEMALE, p.shape)).isEqualTo("plain")
+        assertThat(PoseSceneEngine.meshOf(FigureBase.FEMALE, BodyShape(legs = 0.7f, torso = 0.8f))).isEqualTo("plain")
+        assertThat(PoseSceneEngine.meshOf(FigureBase.FEMALE, BodyShape())).isEqualTo("female")
+    }
+
+    @Test
+    fun everyBodyAndHair_isAClosedWellFormedMesh() {
+        val names = FigureBase.entries.map { it.mesh } + "plain" + HairStyle.entries.mapNotNull { it.mesh }
+        for (name in names) {
+            val m = checkNotNull(SkinnedMesh.load(name)) { name }
+            val edges = HashMap<Long, Int>()
+            for (t in 0 until m.triangleCount) for (k in 0 until 3) {
+                val a = m.triangles[t * 3 + k].toLong() and 0xFFFF
+                val b = m.triangles[t * 3 + (k + 1) % 3].toLong() and 0xFFFF
+                edges.merge(minOf(a, b) * 65536 + maxOf(a, b), 1, Int::plus)
+            }
+            assertWithMessage(name).that(edges.values.count { it != 2 }).isLessThan(edges.size / 200)
+            for (v in 0 until m.vertexCount) assertThat((0 until 4).sumOf { m.boneWeights[v * 4 + it].toInt() and 0xFF }).isEqualTo(255)
+            for (x in m.normals) assertThat(x.isFinite()).isTrue()
+        }
+        assertThat(checkNotNull(SkinnedMesh.load("female")).lines.count { it.kind == 0 }).isEqualTo(2)
+    }
+
+    @Test
+    fun handsOfThePosesReachWhatTheyTouch_withinTheJointLimits() {
+        for (p in ScenePoses.entries) assertWithinLimits(stand.copy(rotations = p.rotations))
+        fun gap(p: ScenePoses, a: String, b: String) = stand.copy(rotations = p.rotations).let { near(at(it, a), at(it, b)) }
+        assertThat(gap(ScenePoses.CROSS_LEGS, "wrist_R", "knee_R")).isLessThan(0.16f)
+        assertThat(gap(ScenePoses.SWORD, "wrist_L", "wrist_R")).isLessThan(0.12f)
+        assertThat(gap(ScenePoses.ARMS_CROSSED, "wrist_L", "elbow_R")).isLessThan(0.16f)
+        assertThat(gap(ScenePoses.THINK, "wrist_R", "head")).isLessThan(0.26f)
+    }
+
+    @Test
+    fun faceAndHair_followTheHead_andHairHidesTheFaceFromBehind() {
+        fun picture(yaw: Float, face: Boolean, hair: HairStyle): IntArray {
+            val f = stand.copy(rotations = mapOf("head" to Vec3(20f, 30f, 0f)), hair = hair)
+            val h = at(f, "head")
+            return PoseSceneRenderer.render(PoseScene(listOf(f), camera = SceneCamera(yaw, 0f, 0f, h.x, h.y + 0.06f, h.z, 0.45f), showGrid = false, showFace = face), 200, 200).pixels
+        }
+        fun changed(a: IntArray, b: IntArray) = a.indices.count { a[it] != b[it] }
+        assertThat(changed(picture(30f, true, HairStyle.NONE), picture(30f, false, HairStyle.NONE))).isGreaterThan(200)
+        assertThat(changed(picture(210f, true, HairStyle.BOB), picture(210f, false, HairStyle.BOB))).isLessThan(5)
+        assertThat(changed(picture(210f, true, HairStyle.LONG), picture(210f, true, HairStyle.NONE))).isGreaterThan(2000)
     }
 
     @Test

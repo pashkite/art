@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.pashkite.artium.feature.practice.BodyShape
+import com.pashkite.artium.feature.practice.FigureBase
+import com.pashkite.artium.feature.practice.HairStyle
 import com.pashkite.artium.feature.practice.PoseScene
 import com.pashkite.artium.feature.practice.PoseSceneEngine
 import com.pashkite.artium.feature.practice.PropKind
@@ -12,6 +15,7 @@ import com.pashkite.artium.feature.practice.SavedMannequinPose
 import com.pashkite.artium.feature.practice.SceneAngle
 import com.pashkite.artium.feature.practice.SceneCamera
 import com.pashkite.artium.feature.practice.SceneFigure
+import com.pashkite.artium.feature.practice.ScenePoses
 import com.pashkite.artium.feature.practice.SceneProjector
 import com.pashkite.artium.feature.practice.SceneProp
 import com.pashkite.artium.feature.practice.SceneShot
@@ -103,8 +107,19 @@ class PoseSceneSession(
         if (scene.figures.size >= PoseScene.MAX_FIGURES) return
         val id = scene.nextId()
         val x = (scene.figures.maxOfOrNull { it.x } ?: -0.8f) + 0.8f
-        edit(Any()) { s -> s.copy(figures = s.figures + SceneFigure(id, x = x, body = s.figures.lastOrNull()?.body ?: SceneFigure(0).body)).framed() }
+        edit(Any()) { s -> s.copy(figures = s.figures + newFigure(id, s.figures.lastOrNull()).copy(x = x)).framed() }
         select(id)
+    }
+
+    /** Someone who is easy to tell from [beside]: the other body and another hair shape. */
+    private fun newFigure(id: Int, beside: SceneFigure?): SceneFigure {
+        val male = beside?.base == FigureBase.FEMALE
+        return SceneFigure(
+            id, ScenePoses.RELAXED.rotations,
+            body = beside?.body ?: BodyShape(),
+            base = if (male) FigureBase.MALE else FigureBase.FEMALE,
+            hair = if (male) HairStyle.SHORT else if (beside == null) HairStyle.BOB else HairStyle.LONG,
+        )
     }
 
     fun addProp(kind: PropKind) {
@@ -123,8 +138,8 @@ class PoseSceneSession(
 
     /** Two people in a common arrangement; the poses they already have are kept. */
     fun arrange(pair: PairLayout) {
-        val a = scene.figures.firstOrNull() ?: SceneFigure(1)
-        val b = scene.figures.getOrNull(1) ?: SceneFigure(maxOf(scene.nextId(), a.id + 1))
+        val a = scene.figures.firstOrNull() ?: newFigure(1, null)
+        val b = scene.figures.getOrNull(1) ?: newFigure(maxOf(scene.nextId(), a.id + 1), a)
         edit(Any()) { s ->
             s.copy(
                 figures = listOf(
@@ -164,7 +179,7 @@ class PoseSceneSession(
         val f = figure ?: return emptyList()
         val p = projector()
         val joints = PoseSceneEngine.jointPositions(f)
-        return PoseSceneEngine.HANDLES.map { it to p.project(joints.getValue(it)) }.filter { it.second.z > SceneProjector.NEAR }
+        return PoseSceneEngine.HANDLES.map { it to p.project(if (it == "head") joints.getValue(it) + PoseSceneEngine.crown(f) else joints.getValue(it)) }.filter { it.second.z > SceneProjector.NEAR }
     }
 
     /** The ring on the floor in front of the selected object that slides it around. */
@@ -200,7 +215,8 @@ class PoseSceneSession(
         when (grab) {
             is Grab.Joint -> {
                 val f = scene.figure(grab.figureId) ?: return
-                val target = projector().unproject(x + grab.dx, y + grab.dy, grab.depth)
+                val handle = projector().unproject(x + grab.dx, y + grab.dy, grab.depth)
+                val target = if (grab.joint == "head") handle + PoseSceneEngine.crown(f).let { Vec3(-it.x, -it.y, -it.z) } else handle
                 edit(key) { it.withFigure(PoseSceneEngine.drag(f, grab.joint, target)) }
             }
             is Grab.Ground -> {
