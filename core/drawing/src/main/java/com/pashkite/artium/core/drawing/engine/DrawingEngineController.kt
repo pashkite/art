@@ -808,6 +808,7 @@ class DrawingEngineController(
     ): Bitmap {
         val s = _state.value
         vectorCache.retainOnly(s.layers.mapTo(HashSet()) { it.id })
+        vectorCache.setActiveLayer(s.activeLayerId)
         val screen = !transparentBackground && !excludePrivateAndRef
         val top = s.layers.lastOrNull()?.id == s.activeLayerId
         if (screen && (!top || !LayerCompositor.canReuseBelowTop(s.layers))) vectorCache.dropBackdrop()
@@ -828,6 +829,7 @@ class DrawingEngineController(
      */
     fun beginLiveStroke(live: com.pashkite.artium.core.drawing.layer.LiveStrokeComposite, current: Bitmap): Boolean {
         val s = _state.value
+        vectorCache.setActiveLayer(s.activeLayerId)
         return live.begin(
             layers = s.layers,
             activeLayerId = s.activeLayerId,

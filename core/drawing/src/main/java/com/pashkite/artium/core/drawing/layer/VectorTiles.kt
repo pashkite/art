@@ -11,6 +11,10 @@ import com.pashkite.artium.core.drawing.layer.SparseRaster.Companion.SIDE
 internal class VectorTiles private constructor(private val tiles: Map<TileKey, Bitmap>) {
     val bytes = tiles.values.sumOf { it.allocationByteCount.toLong() }
 
+    val bitmaps: Collection<Bitmap> get() = tiles.values
+
+    fun at(col: Int, row: Int): Bitmap? = tiles[TileKey(col, row)]
+
     fun draw(canvas: Canvas, paint: Paint?) {
         for ((key, bitmap) in tiles) {
             canvas.drawBitmap(bitmap, (key.col * SIDE).toFloat(), (key.row * SIDE).toFloat(), paint)
@@ -35,6 +39,27 @@ internal class VectorTiles private constructor(private val tiles: Map<TileKey, B
                     if (bytes > budget || bytes * 2 >= source.allocationByteCount) return null
                 }
             }
+            return cut(source, dirty, retained).takeIf { it.bytes <= budget }
+        }
+
+        /** As [snapshot] for the layer being drawn on: always kept, however dense it is. */
+        fun crop(source: Bitmap, changed: StrokeDamage, previous: VectorTiles?): VectorTiles {
+            val dirty = mutableListOf<TileKey>()
+            for (y in 0 until source.height step SIDE) {
+                for (x in 0 until source.width step SIDE) {
+                    if (changed.mayChange(x, y)) dirty += TileKey(x / SIDE, y / SIDE)
+                }
+            }
+            return cut(source, dirty, previous?.tiles.orEmpty())
+        }
+
+        /** [source] as tiles, when what was drawn on it is not known. */
+        fun all(source: Bitmap): VectorTiles {
+            val keys = (0..(source.height - 1) / SIDE).flatMap { row -> (0..(source.width - 1) / SIDE).map { TileKey(it, row) } }
+            return cut(source, keys, emptyMap())
+        }
+
+        private fun cut(source: Bitmap, dirty: List<TileKey>, retained: Map<TileKey, Bitmap>): VectorTiles {
             val tiles = retained.toMutableMap()
             for (key in dirty) {
                 val x = key.col * SIDE
@@ -45,7 +70,7 @@ internal class VectorTiles private constructor(private val tiles: Map<TileKey, B
                 Canvas(crop).drawBitmap(source, Rect(x, y, x + w, y + h), Rect(0, 0, w, h), null)
                 tiles[key] = crop
             }
-            return VectorTiles(tiles).takeIf { it.bytes <= budget }
+            return VectorTiles(tiles)
         }
     }
 }

@@ -295,14 +295,66 @@ object LayerCompositor {
  * on every edit, so list identity tells whether a cached image is still current. Cached bitmaps are
  * only read after they are stored.
  */
-class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
+class VectorLayerCache(
+    private val maxBytes: Long = 64L * 1024 * 1024,
+    /** For earlier versions of the layer being drawn on; its current image is kept in addition (ADR-0026). */
+    private val maxActiveExtraBytes: Long = 16L * 1024 * 1024,
+) {
     init {
         require(maxBytes >= 0)
     }
 
     @get:Synchronized
     internal val retainedBytes: Long
+        get() = sharedBytes + (active?.bytes ?: 0)
+
+    /** What [maxBytes] limits: images of the other layers and the picture below the pen. */
+    private val sharedBytes: Long
         get() = entries.values.sumOf { it.bytes } + (below?.pixels?.allocationByteCount ?: 0)
+
+    private var activeId: String? = null
+    private var active: ActiveVectorLayer? = null
+
+    /** Names the layer being drawn on. The previous one moves to the shared budget if it fits there. */
+    @Synchronized
+    internal fun setActiveLayer(id: String) {
+        if (id == activeId) return
+        val old = active
+        val tiles = old?.tiles
+        if (old != null && tiles != null && tiles.bytes <= maxBytes - sharedBytes) {
+            entries[old.id] = Entry(checkNotNull(old.strokes), old.width, old.height, null, tiles)
+        }
+        active = null
+        activeId = id
+    }
+
+    /** Tiles of the active layer as in [layer], redrawing as little as possible; null for any other layer. */
+    private fun activeTiles(width: Int, height: Int, layer: DrawingLayer): VectorTiles? {
+        if (layer.id != activeId) return null
+        val slot = active?.takeIf { it.width == width && it.height == height }
+            ?: ActiveVectorLayer(layer.id, width, height, maxActiveExtraBytes).also { active = it }
+        entries.remove(layer.id)?.takeIf { it.width == width && it.height == height && slot.tiles == null }?.let {
+            slot.add(it.strokes, it.tiles ?: VectorTiles.all(it.bitmap!!))
+        }
+        slot.find(layer.vectorStrokes)?.let { return it }
+        slot.append(layer.vectorStrokes)?.let {
+            appendCount++
+            return it
+        }
+        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val damage = StrokeDamage(image, image)
+        for (s in layer.vectorStrokes) StrokeRasterizer.renderStroke(target = image, stroke = s, damage = damage)
+        renderCount++
+        return VectorTiles.crop(image, damage, null).also { slot.add(layer.vectorStrokes, it) }
+    }
+
+    /** Draws the layer being drawn on onto a transparent [canvas]; false if [layer] is not that layer. */
+    @Synchronized
+    internal fun drawActive(canvas: Canvas, width: Int, height: Int, layer: DrawingLayer): Boolean {
+        val tiles = activeTiles(width, height, layer) ?: return false
+        tiles.draw(canvas, null)
+        return true
+    }
 
     // Layer snapshots are immutable after publication. Weak keys must not pin deleted artwork.
     private class Backdrop(layers: List<DrawingLayer>, val pixels: Bitmap) {
@@ -351,6 +403,10 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
 
     @Synchronized
     internal fun drawCachedTiles(canvas: Canvas, width: Int, height: Int, layer: DrawingLayer, paint: Paint): Boolean {
+        activeTiles(width, height, layer)?.let {
+            it.draw(canvas, paint)
+            return true
+        }
         val entry = entries[layer.id] ?: return false
         if (entry.width != width || entry.height != height || entry.strokes !== layer.vectorStrokes) return false
         val tiles = entry.tiles ?: return false
@@ -370,6 +426,9 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
 
     @Synchronized
     fun get(widthPx: Int, heightPx: Int, layer: DrawingLayer): Bitmap {
+        activeTiles(widthPx, heightPx, layer)?.let { tiles ->
+            return Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { tiles.draw(Canvas(it), null) }
+        }
         val hit = entries[layer.id]
         if (hit != null && hit.strokes === layer.vectorStrokes && hit.width == widthPx && hit.height == heightPx) {
             return hit.restore()
@@ -397,7 +456,7 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
         // when the stack exceeds the budget. Keep admitted layers until removed or resized.
         // Consumers may still be reading the old bitmap, so never recycle it here.
         entries.remove(layer.id)
-        val budget = maxBytes - retainedBytes
+        val budget = maxBytes - sharedBytes
         val tiles = damage?.let { VectorTiles.snapshot(bmp, it, previous?.tiles, budget) }
         if (tiles != null || bmp.allocationByteCount <= budget) {
             entries[layer.id] = Entry(strokes, widthPx, heightPx, if (tiles == null) bmp else null, tiles)
@@ -414,11 +473,14 @@ class VectorLayerCache(private val maxBytes: Long = 64L * 1024 * 1024) {
     @Synchronized
     fun retainOnly(layerIds: Set<String>) {
         entries.keys.retainAll(layerIds)
+        if (active != null && active?.id !in layerIds) active = null
     }
 
     @Synchronized
     fun clear() {
         below = null
+        active = null
+        activeId = null
         entries.clear()
     }
 }
