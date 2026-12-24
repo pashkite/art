@@ -126,12 +126,13 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // The stroke is stamped onto a copy of the active layer, as the commit will stamp it onto the layer.
         val work = layerWork?.takeIf { !it.isRecycled }
             ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { layerWork = it }
-        val activeSource = if (active.type == LayerType.VECTOR) {
+        work.eraseColor(Color.TRANSPARENT)
+        val drawn = active.type == LayerType.VECTOR && vectorCache?.drawActive(Canvas(work), widthPx, heightPx, active) == true
+        val activeSource = if (drawn) null else if (active.type == LayerType.VECTOR) {
             if (vectorCache != null) vectorCache.get(widthPx, heightPx, active) else LayerCompositor.renderLayerToBitmap(widthPx, heightPx, active)
         } else {
             active.rasterBitmap
         }
-        work.eraseColor(Color.TRANSPARENT)
         if (activeSource != null) {
             Canvas(work).drawBitmap(activeSource, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
         }
