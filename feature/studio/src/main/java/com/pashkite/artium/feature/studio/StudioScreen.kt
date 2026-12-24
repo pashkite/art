@@ -377,7 +377,7 @@ private fun DrawingWorkspaceContent(
                     onCannotPaint = viewModel::cannotPaint,
                     onGradient = viewModel::drawGradient,
                     onShape = viewModel::drawShape,
-                    onTextTap = viewModel::beginTextAt,
+                    objects = when (ui.activeTool) { StudioTool.LINE_EDIT -> viewModel.lineEditor; StudioTool.PANELS -> viewModel.panelEditor; StudioTool.TEXT -> viewModel.lettering; else -> null },
                     onTransformDrag = viewModel::dragTransform,
                     onTransformHold = viewModel::holdTransform,
                     onRuler = viewModel::placeRuler,
@@ -391,7 +391,8 @@ private fun DrawingWorkspaceContent(
             if (ui.activeTool == StudioTool.GRADIENT || ui.activeTool == StudioTool.SHAPE || ui.activeTool == StudioTool.RULER || ui.activeTool in SELECTION_TOOLS) {
                 ToolOptionsBar(ui, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
-            ui.textDraftAt?.let { TextEntryDialog(viewModel) }
+            if (ui.activeTool in OBJECT_TOOLS) ComicToolBar(ui, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
+            if (ui.textDraftAt != null || ui.rewritingText) LetteringDialog(ui.rewritingText, viewModel)
 
             // Pen diagnostics panel: debug builds, or release builds when the user turns it on in settings.
             if (ui.penDiagnosticsAvailable && ui.showStylusDebugHud) {
@@ -1051,7 +1052,7 @@ private fun WebtoonWorkspaceContent(
         item {
             Text("웹툰 세로 스크롤 (UI20)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "현재 캔버스 ${canvasWidth}×${canvasHeight}px. 컷과 말풍선을 배치한 뒤 '캔버스에 넣기'를 누르면 맨 위 레이어로 들어가고, 그 아래 레이어에 그리면 됩니다.",
+                "현재 캔버스 ${canvasWidth}×${canvasHeight}px. 컷과 말풍선을 배치한 뒤 '캔버스에 넣기'를 누르면 맨 위 레이어로 들어갑니다. 넣은 뒤에도 컷 나누기와 글자 도구로 고칠 수 있습니다.",
                 style = MaterialTheme.typography.bodySmall,
             )
             if (!tall) {
@@ -1121,7 +1122,7 @@ private fun WebtoonWorkspaceContent(
         item { Text("미리보기 · 컷 ${ui.webtoonDoc.panels.size}개 · 말풍선 ${ui.webtoonDoc.bubbles.size}개 · 점선은 ${ui.webtoonDoc.sliceHeightPx}px 분할 위치", style = MaterialTheme.typography.titleSmall.tnum()) }
         item {
             val doc = ui.webtoonDoc
-            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val preview = remember(doc) { com.pashkite.artium.core.drawing.media.WebtoonEngine.renderPreview(doc, 480).asImageBitmap() }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 androidx.compose.foundation.Canvas(
                     Modifier
@@ -1130,39 +1131,7 @@ private fun WebtoonWorkspaceContent(
                         .background(Color.White),
                 ) {
                     val k = size.width / doc.widthPx
-                    doc.panels.forEach { p ->
-                        val tl = androidx.compose.ui.geometry.Offset(p.bounds.left * k, p.bounds.top * k)
-                        val sz = androidx.compose.ui.geometry.Size((p.bounds.right - p.bounds.left) * k, (p.bounds.bottom - p.bounds.top) * k)
-                        drawRect(Color(p.backgroundColorArgb.toInt()), tl, sz)
-                        if (p.screentone != null) {
-                            val step = (p.screentoneDensityPx * k).coerceAtLeast(3f)
-                            var y = tl.y + step / 2
-                            while (y < tl.y + sz.height) {
-                                var x = tl.x + step / 2
-                                while (x < tl.x + sz.width) {
-                                    drawCircle(Color(0x55000000), radius = step * 0.18f, center = androidx.compose.ui.geometry.Offset(x, y))
-                                    x += step
-                                }
-                                y += step
-                            }
-                        }
-                        drawRect(Color(p.borderColorArgb.toInt()), tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(width = (p.borderWidthPx * k).coerceAtLeast(1f)))
-                    }
-                    doc.bubbles.forEach { b ->
-                        val tl = androidx.compose.ui.geometry.Offset(b.bounds.left * k, b.bounds.top * k)
-                        val sz = androidx.compose.ui.geometry.Size((b.bounds.right - b.bounds.left) * k, (b.bounds.bottom - b.bounds.top) * k)
-                        drawOval(Color.White, tl, sz)
-                        drawOval(Color(0xFF111111), tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
-                        if (b.textKo.isNotBlank()) {
-                            drawText(
-                                measurer,
-                                b.textKo,
-                                topLeft = androidx.compose.ui.geometry.Offset(tl.x + sz.width * 0.15f, tl.y + sz.height * 0.3f),
-                                style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), color = Color(0xFF111111)),
-                                size = androidx.compose.ui.geometry.Size((sz.width * 0.7f).coerceAtLeast(1f), (sz.height * 0.5f).coerceAtLeast(1f)),
-                            )
-                        }
-                    }
+                    drawImage(preview, dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt()))
                     var cut = doc.sliceHeightPx.toFloat()
                     while (cut < doc.heightPx) {
                         drawLine(Color(0xFF5B8DEF), androidx.compose.ui.geometry.Offset(0f, cut * k), androidx.compose.ui.geometry.Offset(size.width, cut * k), strokeWidth = 1.5f,

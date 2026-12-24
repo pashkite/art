@@ -53,6 +53,7 @@ import com.pashkite.artium.core.model.AdjustmentKind
 import com.pashkite.artium.core.model.BlendModeType
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.MaskAction
+import com.pashkite.artium.core.model.ToneKind
 import com.pashkite.artium.core.model.Vec2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -119,6 +120,11 @@ internal fun MaskAndAdjustment(layer: DrawingLayer, viewModel: StudioViewModel) 
             Text("아래 레이어 전체에 적용돼요. 일부만 바꾸려면 마스크를 추가하세요.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    layer.props.tone?.takeIf { layer.type == LayerType.TONE }?.let { t ->
+        ToneEditor(t, canvas.widthPx, canvas.heightPx, { viewModel.previewTone(layer.id, it) }, { viewModel.commitTone(layer.id, it) }, { viewModel.currentColor })
+    }
+    if (layer.type == LayerType.TEXT) TextButton(onClick = { viewModel.selectTool(StudioTool.TEXT) }) { Text("글자·말풍선 고치기") }
+    if (layer.type == LayerType.PANELS) TextButton(onClick = { viewModel.selectTool(StudioTool.PANELS) }) { Text("컷 고치기") }
     if (layer.type == LayerType.GROUP) return
     val scroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,10 +145,11 @@ internal fun MaskAndAdjustment(layer: DrawingLayer, viewModel: StudioViewModel) 
             more += "마스크 삭제" to { viewModel.changeMask(layer.id, MaskAction.REMOVE) }
             MenuButton("마스크 메뉴", more)
         }
+        MenuButton("＋ 톤", ToneKind.entries.map { k -> k.labelKo to { viewModel.addToneLayer(k) } })
         MenuButton("＋ 보정 레이어", AdjustmentKind.entries.map { k -> k.labelKo to { viewModel.addAdjustmentLayer(k) } })
     }
     if (canvas.editingMask) {
-        Text("브러시로 칠하면 보이고, 지우개로 지우면 숨겨져요. 그림은 그대로 남아요.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(if (layer.type == LayerType.TONE) "브러시로 칠한 곳에 톤이 나타나고, 지우개로 지우면 없어져요." else "브러시로 칠하면 보이고, 지우개로 지우면 숨겨져요. 그림은 그대로 남아요.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
     }
 }
 

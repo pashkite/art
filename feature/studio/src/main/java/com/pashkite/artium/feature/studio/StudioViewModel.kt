@@ -107,7 +107,9 @@ enum class TimelapseRecordingState(val labelKo: String) {
 }
 
 /** Where an artwork keeps the 3D models of its scene. */
-private const val MODEL_FOLDER = "models3d/"
+private const val FONT_FOLDER = "fonts/"
+        private const val MAX_FONT_BYTES = 40 * 1024 * 1024
+        private const val MODEL_FOLDER = "models3d/"
 private const val MAX_BRUSH_FILE_BYTES = 2 * 1024 * 1024
 
 data class StudioUiState(
@@ -161,6 +163,8 @@ data class StudioUiState(
     val referenceWindowGeometry: Triple<Float, Float, Float> = Triple(40f, 120f, 260f),
     /** Where a new text was tapped, while its text dialog is open. */
     val textDraftAt: Vec2? = null,
+    /** The words of the selected text layer are being changed. */
+    val rewritingText: Boolean = false,
     val saveStatus: SaveStatus = SaveStatus.IDLE,
     val lastSavedTimeMs: Long = 0L,
     val exportTransparentBg: Boolean = false,
@@ -244,6 +248,7 @@ class StudioViewModel(
     private var recordingSegmentStart: Int? = null
 
     init {
+        com.pashkite.artium.core.drawing.tools.FontBook.open(appContext)
         loadCustomBrushes()
         loadRecentColors()
         loadReferenceWindowGeometry()
@@ -443,6 +448,8 @@ class StudioViewModel(
         _uiState.value = _uiState.value.copy(activeTool = tool)
         // These work on the picture; with the mask still chosen that would be a surprise.
         if (tool !in SELECTION_TOOLS && tool !in setOf(StudioTool.BRUSH, StudioTool.ERASER, StudioTool.EYEDROPPER, StudioTool.RULER)) drawingController.setEditingMask(false)
+        if (tool != StudioTool.LINE_EDIT) lineEditor.release()
+        if (tool == StudioTool.LINE_EDIT && activeLayer()?.type != LayerType.VECTOR) banner("선 편집은 벡터 레이어의 선에 쓸 수 있습니다. 벡터 레이어를 고르세요.")
         if (tool == StudioTool.MOVE && _uiState.value.transform == null) startTransform()
         if (tool != StudioTool.MOVE && _uiState.value.transform != null) cancelTransform()
     }
@@ -1347,7 +1354,7 @@ class StudioViewModel(
             LayerType.REFERENCE -> "참고 레이어 ${layers.size + 1}"
             LayerType.TEXT -> "텍스트 ${layers.size + 1}"
             LayerType.GROUP -> "그룹 ${layers.size + 1}"
-            LayerType.ADJUSTMENT -> return
+            LayerType.ADJUSTMENT, LayerType.TONE, LayerType.PANELS -> return
         }
         val newId = ArtiumId.newUuid()
         drawingController.execute(
@@ -1615,20 +1622,10 @@ class StudioViewModel(
     /** A new layer over the selected one that changes the colours below it; limited to the selection if there is one. */
     fun addAdjustmentLayer(kind: AdjustmentKind) {
         val state = drawingController.state.value
-        if (state.layers.size >= 64) return banner("레이어는 최대 64개까지 만들 수 있습니다.")
-        val id = ArtiumId.newUuid()
-        val at = state.layers.indexOfFirst { it.id == state.activeLayerId } + 1
-        drawingController.execute(
-            DocumentCommand.AddLayer(
-                sequenceId = drawingController.nextSeq(), timestampMs = System.currentTimeMillis(), layerId = id, layerType = LayerType.ADJUSTMENT,
-                props = LayerProps(name = kind.labelKo, adjustment = Adjustment(kind)), insertIndex = at,
-            ),
-        )
-        drawingController.selectLayer(id)
-        if (hasSelection) {
-            changeMask(id, MaskAction.SHOW_SELECTION)
-            drawingController.setEditingMask(false)
-        }
+        addMadeLayer(
+            LayerType.ADJUSTMENT, LayerProps(name = kind.labelKo, adjustment = Adjustment(kind)), state.layers.indexOfFirst { it.id == state.activeLayerId } + 1,
+            mask = if (hasSelection) MaskAction.SHOW_SELECTION else null, area = _uiState.value.selection,
+        ) ?: return
         notifyCanvasEdited()
     }
 
@@ -1813,40 +1810,163 @@ class StudioViewModel(
     }
 
     fun cancelText() {
-        _uiState.value = _uiState.value.copy(textDraftAt = null)
+        _uiState.value = _uiState.value.copy(textDraftAt = null, rewritingText = false)
+    }
+
+    // ---- lines, lettering, tones and panels (ADR-0037) ----
+
+    val lineEditor = LineEditor(drawingController, ::notifyCanvasEdited, ::banner)
+    val lettering = LetteringEditor(drawingController, ::notifyCanvasEdited, ::beginTextAt, ::rewriteText)
+    val panelEditor = PanelEditor(drawingController, ::notifyCanvasEdited, ::banner)
+    val currentColor: Long get() = drawingController.state.value.selectedColorArgb
+
+    /** What the last text was made with; the next one starts from it. */
+    var newBalloon = com.pashkite.artium.core.model.BalloonShape.NONE
+        private set
+    var newFont = ""
+        private set
+
+    fun rewriteText() { if (lettering.content != null) _uiState.value = _uiState.value.copy(rewritingText = true) }
+
+    fun commitRewrite(text: String) {
+        cancelText()
+        if (text.isBlank()) return banner("내용이 비어 있습니다. 글자를 없애려면 레이어를 삭제하세요.")
+        lettering.change { t ->
+            val next = t.copy(text = text)
+            // The balloon grows with its words but never shrinks by itself.
+            next.look?.balloon?.let { withBalloon(next, it.shape) } ?: next
+        }
     }
 
     /** Adds a new text layer with [text] where the text tool was tapped. */
-    fun commitText(text: String, sizePx: Float, bold: Boolean) {
+    fun commitText(text: String, shape: com.pashkite.artium.core.model.BalloonShape = com.pashkite.artium.core.model.BalloonShape.NONE, font: String = "") {
         val at = _uiState.value.textDraftAt ?: return
-        _uiState.value = _uiState.value.copy(textDraftAt = null)
+        cancelText()
         if (text.isBlank()) return
-        val layers = drawingController.state.value.layers
-        if (layers.size >= 64) {
-            banner("레이어는 최대 64개까지 만들 수 있습니다.")
-            return
-        }
+        newBalloon = shape; newFont = font
+        val s = drawingController.state.value
+        val size = lettering.content?.fontSizePx ?: (minOf(s.widthPx, s.heightPx) * 0.045f).coerceIn(16f, 160f)
+        // In a balloon the words are black whatever the brush is.
+        val color = if (shape == com.pashkite.artium.core.model.BalloonShape.NONE) s.selectedColorArgb else 0xFF111111
+        val t = com.pashkite.artium.core.drawing.layer.TextLayerContent(text, at, size, color, look = com.pashkite.artium.core.model.TextLook(font = font))
+        if (addTextLayer(withBalloon(t, shape))) notifyCanvasEdited()
+    }
+
+    private fun addTextLayer(t: com.pashkite.artium.core.drawing.layer.TextLayerContent): Boolean {
+        val spec = com.pashkite.artium.core.model.TextSpec(t.text, t.position, t.fontSizePx, t.colorArgb, t.bold, t.look)
+        return addMadeLayer(LayerType.TEXT, LayerProps(name = "텍스트: ${t.text.lines().first().take(12)}"), drawingController.state.value.layers.size, text = spec) != null
+    }
+
+    /** Adds and selects a layer that is made from settings; null if there are too many layers. */
+    private fun addMadeLayer(
+        type: LayerType, props: LayerProps, at: Int, text: com.pashkite.artium.core.model.TextSpec? = null, mask: MaskAction? = null, area: List<Vec2> = emptyList(),
+    ): String? {
+        if (drawingController.state.value.layers.size >= 64) { banner("레이어는 최대 64개까지 만들 수 있습니다."); return null }
         val id = ArtiumId.newUuid()
-        drawingController.execute(
-            DocumentCommand.AddLayer(
-                sequenceId = drawingController.nextSeq(),
-                timestampMs = System.currentTimeMillis(),
-                layerId = id,
-                layerType = LayerType.TEXT,
-                props = LayerProps(name = "텍스트: ${text.lines().first().take(12)}"),
-                insertIndex = layers.size,
-            ),
-        )
-        drawingController.execute(
-            DocumentCommand.SetText(
-                sequenceId = drawingController.nextSeq(),
-                timestampMs = System.currentTimeMillis(),
-                layerId = id,
-                text = com.pashkite.artium.core.model.TextSpec(text, at, sizePx.coerceIn(8f, 400f), drawingController.state.value.selectedColorArgb, bold),
-            ),
-        )
+        drawingController.execute(DocumentCommand.AddLayer(sequenceId = drawingController.nextSeq(), timestampMs = System.currentTimeMillis(), layerId = id, layerType = type, props = props, insertIndex = at, text = text, mask = mask, maskPolygon = area))
         drawingController.selectLayer(id)
+        return id
+    }
+
+    /** A tone in the selection, or one that appears where the brush paints. */
+    fun addToneLayer(kind: com.pashkite.artium.core.model.ToneKind) {
+        val s = drawingController.state.value
+        val sel = _uiState.value.selection
+        val rays = kind == com.pashkite.artium.core.model.ToneKind.FOCUS || kind == com.pashkite.artium.core.model.ToneKind.SPEED
+        val unit = minOf(s.widthPx, s.heightPx) / 1000f
+        val spec = com.pashkite.artium.core.model.ToneSpec(
+            kind = kind, spacingPx = ((if (rays) 22f else 10f) * unit).coerceIn(5f, 60f), angleDeg = if (kind == com.pashkite.artium.core.model.ToneKind.SPEED) 0f else 45f,
+            center = if (rays && sel.size >= 3) Vec2((sel.minOf { it.x } + sel.maxOf { it.x }) / 2, (sel.minOf { it.y } + sel.maxOf { it.y }) / 2) else null,
+        )
+        val mask = if (sel.size >= 3) MaskAction.SHOW_SELECTION else if (rays) null else MaskAction.HIDE_ALL
+        addMadeLayer(LayerType.TONE, LayerProps(name = kind.labelKo, tone = spec), s.layers.indexOfFirst { it.id == s.activeLayerId } + 1, mask = mask, area = sel) ?: return
+        if (sel.size >= 3) clearSelection()
+        if (mask == MaskAction.HIDE_ALL) { editMask(true); banner("브러시로 칠하면 그 자리에 톤이 나타납니다.") }
         notifyCanvasEdited()
+    }
+
+    fun previewTone(layerId: String, value: com.pashkite.artium.core.model.ToneSpec) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        drawingController.previewLayerProps(layerId, layer.props.copy(tone = value))
+    }
+
+    fun commitTone(layerId: String, value: com.pashkite.artium.core.model.ToneSpec) {
+        drawingController.endPreview()
+        updateProps(layerId) { it.copy(tone = value) }
+    }
+
+    fun makePanels(layout: com.pashkite.artium.core.drawing.tools.Panels.Layout) {
+        val s = drawingController.state.value
+        val spec = com.pashkite.artium.core.drawing.tools.Panels.layout(layout, s.widthPx, s.heightPx)
+        if (panelEditor.layer != null) panelEditor.set(spec)
+        else addMadeLayer(LayerType.PANELS, LayerProps(name = "컷", panels = spec), s.layers.size)?.let {
+            // Drawing goes on where it was, below the panels.
+            drawingController.selectLayer(s.activeLayerId)
+            notifyCanvasEdited()
+        }
+    }
+
+    /** Limits drawing to the chosen panel. */
+    fun selectPanel() {
+        val f = panelEditor.spec?.frames?.getOrNull(panelEditor.picked) ?: return
+        setSelection(f)
+        selectTool(StudioTool.BRUSH)
+        banner("이 컷 안에만 그려집니다. 선택을 풀면 다시 전체에 그릴 수 있습니다.")
+    }
+
+    // ---- the user's own fonts ----
+
+    private val fontFolder = File(appContext.filesDir, "fonts")
+    private val _ownFonts = MutableStateFlow<List<com.pashkite.artium.core.drawing.tools.FontBook.Font>>(emptyList())
+    val ownFonts: StateFlow<List<com.pashkite.artium.core.drawing.tools.FontBook.Font>> = _ownFonts
+
+    private fun fontFile(id: String) = File(fontFolder, id.removePrefix("file:") + ".font")
+
+    private fun loadFonts() {
+        _ownFonts.value = fontFolder.listFiles { f -> f.name.endsWith(".font") }.orEmpty().sortedBy { it.lastModified() }.mapNotNull { f ->
+            val id = "file:" + f.name.removeSuffix(".font")
+            if (!com.pashkite.artium.core.drawing.tools.FontBook.add(id, f)) return@mapNotNull null
+            com.pashkite.artium.core.drawing.tools.FontBook.Font(id, runCatching { File(f.path + ".name").readText() }.getOrDefault("내 글꼴"), own = true)
+        }
+    }
+
+    // Here and not in the first init: what it fills in is made just above.
+    init { loadFonts() }
+
+    private val fontBytes = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
+    /** Keeps a font in the app; null if the file is none. */
+    private fun keepFont(bytes: ByteArray, name: String): String? {
+        if (!com.pashkite.artium.core.drawing.tools.FontBook.looksLikeFont(bytes)) return null
+        val id = com.pashkite.artium.core.drawing.tools.FontBook.idOf(bytes)
+        val file = fontFile(id)
+        fontFolder.mkdirs()
+        if (!file.exists()) {
+            val part = File(file.path + ".part")
+            part.writeBytes(bytes)
+            if (!com.pashkite.artium.core.drawing.tools.FontBook.add(id, part)) { part.delete(); return null }
+            File(file.path + ".name").writeText(name)
+            check(part.renameTo(file))
+        }
+        return id
+    }
+
+    fun importFont(uri: Uri, use: (String) -> Unit) {
+        viewModelScope.launch {
+            val id = withContext(ioDispatcher) {
+                runCatching {
+                    val name = runCatching {
+                        appContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+                    val bytes = checkNotNull(appContext.contentResolver.openInputStream(uri)).use { it.readNBytesUpTo(MAX_FONT_BYTES + 1) }
+                    if (bytes.size > MAX_FONT_BYTES) null else keepFont(bytes, name.substringBeforeLast('.').ifBlank { "내 글꼴" }.take(40))
+                }.getOrNull()
+            }
+            if (id == null) return@launch banner("글꼴을 읽지 못했습니다. 40MB 이하의 TTF나 OTF 파일을 고르세요.")
+            loadFonts()
+            use(id)
+            banner("글꼴을 추가했습니다. 이 글꼴을 쓴 작품 파일에도 함께 저장되니, 파일을 남에게 줄 때는 글꼴의 사용 조건을 확인하세요.")
+        }
     }
 
     // ---- transform (move / scale / rotate / flip) ----
@@ -2568,31 +2688,26 @@ class StudioViewModel(
             banner("먼저 컷이나 말풍선을 추가하세요.")
             return
         }
-        viewModelScope.launch {
-            val pngs = withContext(ioDispatcher) {
-                listOf(
-                    "컷 테두리" to WebtoonEngine.renderFrameLayer(doc),
-                    "말풍선" to WebtoonEngine.renderBubbleLayer(doc),
-                ).map { (name, bmp) -> name to LayerFilters.encodePngBase64(bmp).also { bmp.recycle() } }
+        val drawOn = drawingController.state.value.activeLayerId
+        // As layers that the panel and text tools can still change.
+        for ((pattern, panels) in doc.panels.filter { it.screentone != null }.groupBy { it.screentone }) {
+            val kind = when (pattern) {
+                ScreentonePattern.HORIZONTAL_LINES, ScreentonePattern.DIAGONAL_HATCH -> com.pashkite.artium.core.model.ToneKind.LINES
+                ScreentonePattern.CROSSHATCH -> com.pashkite.artium.core.model.ToneKind.GRID
+                else -> com.pashkite.artium.core.model.ToneKind.DOTS
             }
-            for ((name, png) in pngs) {
-                if (name == "말풍선" && doc.bubbles.isEmpty()) continue
-                if (name == "컷 테두리" && doc.panels.isEmpty()) continue
-                drawingController.execute(
-                    DocumentCommand.PlaceImage(
-                        sequenceId = drawingController.nextSeq(),
-                        timestampMs = System.currentTimeMillis(),
-                        layerId = ArtiumId.newUuid(),
-                        name = name,
-                        pngBase64 = png,
-                        matrix = com.pashkite.artium.core.model.Matrix2D.IDENTITY,
-                        insertIndex = drawingController.state.value.layers.size,
-                    ),
-                )
-            }
-            notifyCanvasEdited()
-            banner("컷 테두리·말풍선 레이어를 캔버스 맨 위에 넣었습니다. 그 아래 레이어에 그리세요.")
+            val spec = com.pashkite.artium.core.model.ToneSpec(
+                kind = kind, spacingPx = panels.first().screentoneDensityPx.toFloat(), density = 0.2f,
+                angleDeg = when (pattern) { ScreentonePattern.HORIZONTAL_LINES -> 0f; ScreentonePattern.DIAGONAL_HATCH -> -45f; else -> 45f },
+            )
+            val areas = panels.map { p -> com.pashkite.artium.core.drawing.tools.Panels.box(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom) }
+            addMadeLayer(LayerType.TONE, LayerProps(name = "톤", tone = spec), drawingController.state.value.layers.size, mask = MaskAction.SHOW_SELECTION, area = SelectionShapes.joined(areas)) ?: return
         }
+        if (doc.panels.isNotEmpty()) addMadeLayer(LayerType.PANELS, LayerProps(name = "컷", panels = WebtoonEngine.panels(doc)), drawingController.state.value.layers.size) ?: return
+        for (b in doc.bubbles) if (!addTextLayer(WebtoonEngine.lettering(b))) return
+        drawingController.selectLayer(drawOn)
+        notifyCanvasEdited()
+        banner("컷과 말풍선을 캔버스 맨 위에 넣었습니다. 그 아래 레이어에 그리세요. 넣은 것은 컷 나누기와 텍스트 도구로 고칠 수 있습니다.")
     }
 
     /** Saves the canvas to the gallery cut into slices of [sliceHeightPx] (upload-ready webtoon images). */
@@ -2631,6 +2746,12 @@ class StudioViewModel(
         if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
             extras["webtoon.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeWebtoon(webtoon)
         }
+        // Fonts of the user travel with the artwork; those of the app are everywhere.
+        for (id in drawingController.state.value.layers.mapNotNullTo(LinkedHashSet()) { it.textContent?.look?.font?.takeIf { f -> f.startsWith("file:") } }) {
+            val bytes = fontBytes[id] ?: fontFile(id).takeIf { it.exists() }?.readBytes()?.also { fontBytes[id] = it } ?: continue
+            extras[FONT_FOLDER + id.removePrefix("file:")] = bytes
+            extras[FONT_FOLDER + id.removePrefix("file:") + ".name"] = (_ownFonts.value.firstOrNull { f -> f.id == id }?.name ?: "내 글꼴").toByteArray()
+        }
         storedPoseScene?.let { stored ->
             extras[StoredPoseScene.ENTRY] = stored.encode().toByteArray()
             for (id in stored.scene.props.mapNotNull { it.model }) documentModels[id]?.let { extras["$MODEL_FOLDER$id"] = it }
@@ -2660,6 +2781,15 @@ class StudioViewModel(
     /** Restores the animation and webtoon layout saved with an artwork (or resets them if it has none). */
     private fun restoreDocumentExtras(extras: Map<String, ByteArray>) {
         framePngCache.clear()
+        var newFonts = false
+        for ((name, bytes) in extras) if (name.startsWith(FONT_FOLDER) && !name.endsWith(".name")) {
+            val id = "file:" + name.removePrefix(FONT_FOLDER)
+            if (!fontFile(id).exists() && com.pashkite.artium.core.drawing.tools.FontBook.idOf(bytes) == id) {
+                runCatching { keepFont(bytes, extras["$name.name"]?.let { String(it).take(40) } ?: "내 글꼴") }
+                newFonts = true
+            }
+        }
+        if (newFonts) loadFonts()
         val webtoon = extras["webtoon.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(it) } ?: WebtoonDocument()
         _uiState.value = _uiState.value.copy(webtoonDoc = webtoon, poseScene = null)
         documentModels.clear()

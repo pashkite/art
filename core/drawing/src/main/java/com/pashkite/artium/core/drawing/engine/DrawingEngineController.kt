@@ -103,7 +103,8 @@ object DocumentCommandApplier {
                     props = command.props,
                     rasterBitmap = raster,
                     isPrivate = command.isPrivateOrReference,
-                )
+                    textContent = command.text?.let(::contentOf),
+                ).let { l -> command.mask?.let { LayerMasks.change(l, it, command.maskPolygon, canvasWidthPx, canvasHeightPx) } ?: l }
                 val idx = command.insertIndex.coerceIn(0, layers.size)
                 layers.add(idx, newLayer)
             }
@@ -229,6 +230,11 @@ object DocumentCommandApplier {
                     )
                     layers[idx] = layer.copy(vectorStrokes = VectorStrokeList.rebuild(layer.vectorStrokes, remaining))
                 }
+            }
+
+            is DocumentCommand.ChangeLines -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                if (idx >= 0 && layers[idx].type == LayerType.VECTOR) layers[idx] = changeLines(layers[idx], command.strokes, command.removed)
             }
 
             is DocumentCommand.EditVectorControlPoint -> {
@@ -446,18 +452,7 @@ object DocumentCommandApplier {
 
             is DocumentCommand.SetText -> {
                 val idx = layers.indexOfFirst { it.id == command.layerId }
-                if (idx >= 0) {
-                    val t = command.text
-                    layers[idx] = layers[idx].copy(
-                        textContent = com.pashkite.artium.core.drawing.layer.TextLayerContent(
-                            text = t.text,
-                            position = t.position,
-                            fontSizePx = t.fontSizePx,
-                            colorArgb = t.colorArgb,
-                            bold = t.bold,
-                        ),
-                    )
-                }
+                if (idx >= 0) layers[idx] = layers[idx].copy(textContent = contentOf(command.text))
             }
 
             is DocumentCommand.CheckpointMarker,
@@ -607,6 +602,15 @@ class DrawingEngineController(
     }
 
     private var beforePreview: List<DrawingLayer>? = null
+
+    /** Shows any change of a layer, without a step in the history; see [previewLayerProps]. */
+    fun previewLayer(layerId: String, change: (DrawingLayer) -> DrawingLayer) {
+        val s = _state.value
+        val base = beforePreview ?: s.layers.also { beforePreview = it }
+        _state.value = s.copy(layers = base.map { if (it.id == layerId) change(it) else it }, revision = s.revision + 1)
+    }
+
+    fun previewLines(layerId: String, strokes: List<com.pashkite.artium.core.model.StrokeRecord>) = previewLayer(layerId) { changeLines(it, strokes, emptyList()) }
 
     /**
      * Shows [props] on a layer while a slider moves, without a step in the history. The next command, undo
@@ -1113,3 +1117,15 @@ class DrawingEngineController(
         const val DEFAULT_MAX_UNDO_BYTES: Long = 256L * 1024L * 1024L
     }
 }
+
+internal fun changeLines(layer: DrawingLayer, strokes: List<com.pashkite.artium.core.model.StrokeRecord>, removed: List<String>): DrawingLayer {
+    val put = strokes.associateBy { it.strokeId }
+    val old = layer.vectorStrokes.mapTo(HashSet()) { it.strokeId }
+    val gone = removed.toSet()
+    val next = layer.vectorStrokes.mapNotNull { if (it.strokeId in gone) null else put[it.strokeId] ?: it } + strokes.filter { it.strokeId !in old }
+    return layer.copy(vectorStrokes = VectorStrokeList.rebuild(layer.vectorStrokes, next.map { if (it.isVector) it else it.copy(isVector = true) }))
+}
+
+private fun contentOf(t: com.pashkite.artium.core.model.TextSpec) = com.pashkite.artium.core.drawing.layer.TextLayerContent(
+    text = t.text, position = t.position, fontSizePx = t.fontSizePx, colorArgb = t.colorArgb, bold = t.bold, look = t.look,
+)

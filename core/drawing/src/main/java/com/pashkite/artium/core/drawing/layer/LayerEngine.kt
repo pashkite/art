@@ -10,7 +10,11 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import com.pashkite.artium.core.drawing.brush.StrokeDamage
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
+import com.pashkite.artium.core.drawing.tools.FontBook
+import com.pashkite.artium.core.drawing.tools.Lettering
+import com.pashkite.artium.core.drawing.tools.Panels
 import com.pashkite.artium.core.drawing.tools.PixelAdjust
+import com.pashkite.artium.core.drawing.tools.Tones
 import com.pashkite.artium.core.drawing.vector.VectorStrokeList
 import com.pashkite.artium.core.model.BlendModeType
 import com.pashkite.artium.core.model.LayerProps
@@ -28,6 +32,7 @@ data class TextLayerContent(
     val fontSizePx: Float = 42f,
     val colorArgb: Long = 0xFF1A1A1A,
     val bold: Boolean = false,
+    val look: com.pashkite.artium.core.model.TextLook? = null,
 )
 
 /**
@@ -165,6 +170,13 @@ object LayerCompositor {
                 vectorCache?.drawCachedTiles(canvas, widthPx, heightPx, layer, paint) == true
             ) continue
 
+            // Text, tones and panels are drawn once and kept until their settings change.
+            val made = if (layer.type.isMade) vectorCache?.madeTiles(widthPx, heightPx, layer) else null
+            if (made != null && !needsBase && !layer.props.hasLayerMask) {
+                made.draw(canvas, paint)
+                continue
+            }
+
             // Read-only inputs: a raster layer's own bitmap is drawn directly (no per-frame copy) and a
             // vector layer is re-rasterized only when its stroke list changed (when a cache is given).
             val layerBmp = when {
@@ -172,6 +184,7 @@ object LayerCompositor {
                     layer.rasterBitmap
                 layer.type == LayerType.VECTOR && vectorCache != null ->
                     vectorCache.get(widthPx, heightPx, layer)
+                made != null -> Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { made.draw(Canvas(it), null) }
                 else -> renderLayerToBitmap(widthPx, heightPx, layer)
             } ?: continue
 
@@ -211,7 +224,7 @@ object LayerCompositor {
                     LayerType.RASTER, LayerType.REFERENCE -> layer.rasterBitmap
                     LayerType.VECTOR -> vectorCache.imageOf(out.width, out.height, layer)
                     LayerType.ADJUSTMENT -> Unit
-                    else -> null
+                    else -> vectorCache.madeTiles(out.width, out.height, layer)
                 }
                 Piece.of(layer, source ?: return false, groupMap)
             }
@@ -230,7 +243,7 @@ object LayerCompositor {
             when (layer.type) {
                 LayerType.RASTER, LayerType.REFERENCE -> layer.rasterBitmap
                 LayerType.VECTOR -> vectorCache.imageOf(out.width, out.height, layer)
-                else -> null
+                else -> vectorCache.madeTiles(out.width, out.height, layer)
             } ?: return false
         }
         val paints = drawn.map { layer ->
@@ -369,21 +382,11 @@ object LayerCompositor {
                 }
                 bmp
             }
+            LayerType.TONE -> layer.props.tone?.let { Tones.render(widthPx, heightPx, it) }
+            LayerType.PANELS -> Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { b -> layer.props.panels?.let { Panels.draw(Canvas(b), it) } }
             LayerType.TEXT -> {
                 val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-                val content = layer.textContent ?: return bmp
-                val canvas = Canvas(bmp)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = content.colorArgb.toInt()
-                    textSize = content.fontSizePx
-                    isFakeBoldText = content.bold
-                }
-                val lines = content.text.split("\n")
-                var y = content.position.y
-                for (line in lines) {
-                    canvas.drawText(line, content.position.x, y, paint)
-                    y += content.fontSizePx * 1.3f
-                }
+                layer.textContent?.let { Lettering.draw(Canvas(bmp), it) }
                 bmp
             }
         }
@@ -491,6 +494,23 @@ class VectorLayerCache(
         for (s in layer.vectorStrokes) StrokeRasterizer.renderStroke(target = image, stroke = s, damage = damage)
         renderCount++
         return VectorTiles.crop(image, damage, null).also { slot.add(layer.vectorStrokes, it) }
+    }
+
+    private class Made(val key: Any?, val font: Int, val width: Int, val height: Int, val tiles: VectorTiles)
+    private val made = HashMap<String, Made>()
+
+    /** A text, tone or panel layer as tiles, or null if it takes more memory than is set aside. */
+    @Synchronized
+    internal fun madeTiles(width: Int, height: Int, layer: DrawingLayer): VectorTiles? {
+        if (!layer.type.isMade) return null
+        val key: Any? = when (layer.type) { LayerType.TONE -> layer.props.tone; LayerType.PANELS -> layer.props.panels; else -> layer.textContent }
+        val font = if (layer.type == LayerType.TEXT) FontBook.version else 0
+        made[layer.id]?.takeIf { it.key == key && it.font == font && it.width == width && it.height == height }?.let { return it.tiles }
+        made.remove(layer.id)
+        // Drawn without checking first: it would have to be drawn anyway, and most of it is usually empty.
+        val tiles = VectorTiles.filled(LayerCompositor.renderLayerToBitmap(width, height, layer) ?: return null)
+        if (made.values.sumOf { it.tiles.bytes } + tiles.bytes <= MADE_BYTES) made[layer.id] = Made(key, font, width, height, tiles)
+        return tiles
     }
 
     /** Current tiles of the layer being drawn on; null if [layer] is not that layer. */
@@ -629,6 +649,7 @@ class VectorLayerCache(
     @Synchronized
     fun retainOnly(layerIds: Set<String>) {
         entries.keys.retainAll(layerIds)
+        made.keys.retainAll(layerIds)
         if (active != null && active?.id !in layerIds) active = null
     }
 
@@ -638,5 +659,11 @@ class VectorLayerCache(
         active = null
         activeId = null
         entries.clear()
+        made.clear()
     }
+
+    private companion object { const val MADE_BYTES = 96L * 1024 * 1024 }
 }
+
+/** Layers whose picture is worked out from settings. */
+internal val LayerType.isMade: Boolean get() = this == LayerType.TEXT || this == LayerType.TONE || this == LayerType.PANELS
