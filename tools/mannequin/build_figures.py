@@ -408,7 +408,7 @@ def tail(f, h, root, points, radii):
 
 # ------------------------------------------------------------------------------------------ face lines
 def face_lines(f: Field, p) -> list[tuple[int, np.ndarray]]:
-    """Lines on the face: 0 = construction cross, 1 = eyes, brows and mouth, 2 = the fine line around the iris. Points lie just above the skin."""
+    """The construction cross of the face (kind 0), just above the skin. Eyes, brows and mouth are drawn by the app (FaceExpression.kt)."""
     h = p["head"]
 
     def on_skin(points):
@@ -417,19 +417,8 @@ def face_lines(f: Field, p) -> list[tuple[int, np.ndarray]]:
             q[:, 2] -= np.clip(f.value(q), 0.0, 0.01) * 0.9
         return q + (0, 0, 0.0022)
 
-    def arc(x0, y0, x1, y1, lift, n=9):
-        t = np.linspace(0, 1, n)
-        return [(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + lift * 4 * u * (1 - u)) for u in t]
-
     out = [(0, on_skin([(0, y) for y in np.linspace(0.150, -0.060, 24)]))]
     out.append((0, on_skin([(x, 0.044) for x in np.linspace(-0.074, 0.074, 25)])))
-    for k in (-1, 1):
-        out.append((1, on_skin(arc(k * 0.0165, 0.0430, k * 0.0570, 0.0480, 0.0150))))  # upper lid
-        out.append((1, on_skin(arc(k * 0.0240, 0.0300, k * 0.0500, 0.0320, -0.0035, 6))))  # lower lid
-        out.append((2, on_skin([(k * 0.0355 + 0.0105 * math.cos(a), 0.0440 + 0.0140 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 15)])))  # iris
-        out.append((1, on_skin([(k * 0.0355 + 0.0028 * math.cos(a), 0.0435 + 0.0045 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 11)])))  # pupil
-        out.append((1, on_skin(arc(k * 0.0170, 0.0730, k * 0.0590, 0.0745, 0.0060, 7))))  # brow
-    out.append((1, on_skin(arc(-0.0125, -0.0195, 0.0125, -0.0195, -0.0022, 7))))
     return out
 
 

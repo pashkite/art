@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.pashkite.artium.feature.practice.BodyShape
+import com.pashkite.artium.feature.practice.FaceExpression
 import com.pashkite.artium.feature.practice.FigureBase
 import com.pashkite.artium.feature.practice.HairStyle
 import com.pashkite.artium.feature.practice.PoseScene
@@ -103,6 +104,12 @@ class PoseSceneSession(
 
     fun setPose(rotations: Map<String, Vec3>) = editFigure(Any()) { it.copy(rotations = rotations) }
 
+    /** Also shows the faces again if they were hidden, so the change can be seen. */
+    fun setFace(key: Any, face: FaceExpression) {
+        val id = figure?.id ?: return
+        edit(id to key) { s -> s.copy(showFace = true, figures = s.figures.map { if (it.id == id) it.copy(face = face) else it }) }
+    }
+
     fun addFigure() {
         if (scene.figures.size >= PoseScene.MAX_FIGURES) return
         val id = scene.nextId()
@@ -157,9 +164,11 @@ class PoseSceneSession(
         val f = figure ?: scene.figures.firstOrNull() ?: return
         val h = PoseSceneEngine.standingHeight(f)
         // Follow the pose: a sitting figure's head is lower than a standing one's.
-        val head = PoseSceneEngine.jointPositions(f).getValue("head").y + 0.08f * f.body.head * f.scale
+        val joint = PoseSceneEngine.jointPositions(f).getValue("head")
+        val head = joint.y + 0.08f * f.body.head * f.scale
+        val close = shot == SceneShot.FACE
         val top = head / (h * SceneShot.FACE.centre)
-        editCamera(Any()) { it.copy(targetX = f.x, targetZ = f.z, targetY = h * shot.centre * top, frame = h * shot.frame) }
+        editCamera(Any()) { it.copy(targetX = if (close) joint.x else f.x, targetZ = if (close) joint.z else f.z, targetY = h * shot.centre * top, frame = h * shot.frame) }
     }
 
     fun showAll() = edit(Any()) { it.framed() }

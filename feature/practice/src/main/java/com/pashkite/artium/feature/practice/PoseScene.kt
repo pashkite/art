@@ -64,6 +64,7 @@ data class SceneFigure(
     val body: BodyShape = BodyShape(),
     val base: FigureBase = FigureBase.FEMALE,
     val hair: HairStyle = HairStyle.NONE,
+    val face: FaceExpression = FaceExpression(),
     val x: Float = 0f,
     val z: Float = 0f,
     /** Height above the floor (a jump); 0 = the lowest point of the pose touches the floor. */
@@ -117,8 +118,10 @@ data class PoseScene(
     val style: SceneStyle = SceneStyle.SOLID,
     val showGrid: Boolean = true,
     val showShadow: Boolean = true,
-    /** Eyes, mouth and the construction cross on the face. */
+    /** Eyes, brows and mouth. */
     val showFace: Boolean = true,
+    /** The construction cross on the face. */
+    val showFaceGuide: Boolean = true,
 ) {
     fun encode(): String = ArtiumJson.encodeToString(this)
 
@@ -245,6 +248,7 @@ object PoseSceneEngine {
             }
             other to Vec3(r.x, -r.y, -r.z)
         },
+        face = f.face.mirrored(),
     )
 
     // ---- forward kinematics ----
