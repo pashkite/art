@@ -46,6 +46,15 @@ data class Outfit(
     val sockColor: ClothColor = ClothColor.WHITE,
     val shoeColor: ClothColor = ClothColor.BROWN,
 ) {
+    /** How far the clothes stand off the skin where long hair lies on them. */
+    internal val thicknessAtShoulders: Float get() = when {
+        outer != OuterWear.NONE -> 0.026f
+        top == TopWear.HOODIE -> 0.060f
+        top == TopWear.SWEATER -> 0.016f
+        top != TopWear.NONE -> 0.013f
+        else -> 0f
+    }
+
     /** The same clothes, whatever their colours. */
     internal fun cut() = Outfit(top, bottom, outer, legs, shoes)
 }

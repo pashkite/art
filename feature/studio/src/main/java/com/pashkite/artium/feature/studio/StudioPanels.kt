@@ -465,9 +465,13 @@ private fun blendKo(name: String) = when (name) {
 }
 
 /** Brush families for the pen picker tabs (like CLIP STUDIO's tool groups). */
-private enum class BrushFamily(val labelKo: String) { ALL("전체"), PEN("펜"), PENCIL("연필"), PAINT("붓·채색"), AIR("에어·질감"), BLEND("섞기"), ERASER("지우개") }
+private enum class BrushFamily(val labelKo: String) { ALL("전체"), PEN("펜"), PENCIL("연필"), PAINT("붓·채색"), AIR("에어·질감"), DECO("꾸미기"), BLEND("섞기"), ERASER("지우개") }
 
-private fun BrushPreset.family(): BrushFamily = when (brushType.name) {
+private val DECO_SHAPES = with(com.pashkite.artium.core.model.TipShape.LEAF) {
+    setOf(this, com.pashkite.artium.core.model.TipShape.GRASS, com.pashkite.artium.core.model.TipShape.PETAL, com.pashkite.artium.core.model.TipShape.SPARKLE, com.pashkite.artium.core.model.TipShape.CLOUD, com.pashkite.artium.core.model.TipShape.SPLATTER)
+}
+
+private fun BrushPreset.family(): BrushFamily = if (tip?.shape in DECO_SHAPES) BrushFamily.DECO else when (brushType.name) {
     "INK_PEN", "MARKER" -> BrushFamily.PEN
     "PENCIL" -> BrushFamily.PENCIL
     "ROUND_BRUSH", "WATERCOLOR_STYLE", "OIL_STYLE" -> BrushFamily.PAINT
@@ -510,7 +514,8 @@ internal fun BrushPickerWindow(
                     }
                 }
             }
-            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // No weight: inside a scrolling column that leaves the list no height at all.
+            LazyColumn(Modifier.heightIn(max = 280.dp).testTag("brush_list"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(shown, key = { it.id }) { b ->
                     val selected = sel.id == b.id
                     Row(
@@ -565,6 +570,18 @@ internal fun BrushPickerWindow(
                 TextButton(onClick = { viewModel.deleteCustomBrush(sel.id) }) { Text("이 내 브러시 삭제") }
             }
         }
+    }
+}
+
+/** "펜 앞서 그리기" switch: the end of the line is guessed a frame ahead (ADR-0034). */
+@Composable
+internal fun PenPredictionToggle(ui: StudioUiState, viewModel: StudioViewModel, labelColor: Color = Color.Unspecified) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("펜 앞서 그리기", style = MaterialTheme.typography.bodySmall, color = labelColor)
+            Text("펜이 갈 곳을 한 발 먼저 보여줘요 · 저장되는 선은 그대로", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8E8E96))
+        }
+        androidx.compose.material3.Switch(checked = ui.penPrediction, onCheckedChange = viewModel::setPenPrediction)
     }
 }
 

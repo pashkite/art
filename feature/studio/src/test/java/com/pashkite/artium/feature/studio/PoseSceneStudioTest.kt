@@ -250,6 +250,29 @@ class PoseSceneStudioTest {
         rule.runOnIdle { assertThat(vm.drawingController.state.value.layers.last().props.name).contains("래스터") }
     }
 
+    @Test fun aModelFromAFile_goesIntoTheScene_andTravelsInsideTheArtwork() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val file = java.io.File(app.cacheDir, "chair.obj").apply { writeText("v 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 1\nf 1 2 3\nf 1 3 4\nf 1 4 2\nf 2 4 3\n") }
+        vm.openPoseScene()
+        vm.importModel(android.net.Uri.fromFile(file))
+        rule.waitUntil(5_000) { session().props().isNotEmpty() }
+        val id = checkNotNull(session().props().single().model)
+        assertThat(session().models.map { it.name }).contains("chair")
+        assertThat(session().prop!!.height).isWithin(0.01f).of(1f)
+
+        file.writeText("hello")
+        vm.importModel(android.net.Uri.fromFile(file))
+        rule.waitUntil(5_000) { session().importProblem != null }
+        assertThat(session().props()).hasSize(1)
+
+        vm.applyPoseScene()
+        rule.waitUntil(10_000) { vm.uiState.value.poseScene == null }
+        vm.saveCurrentProject()
+        rule.waitUntil(10_000) { "models3d/$id" in vm.drawingController.documentExtras.keys }
+    }
+
+    private fun PoseSceneSession.props() = scene.props
+
     @Test @Config(qualifiers = "w1280dp-h800dp-mdpi") fun tablet_composesOverTheCanvas() {
         openFromScreen { rule.onNode(androidx.compose.ui.test.hasContentDescription("3D로 구도 잡기")).performScrollTo().performClick() }
         useTheScreen("tablet")
@@ -277,7 +300,7 @@ class PoseSceneStudioTest {
     }
 }
 
-private class PoseFakeSettings : SettingsRepository {
+internal class PoseFakeSettings : SettingsRepository {
     private val flow = MutableStateFlow(UserSettings())
     override val settings: Flow<UserSettings> = flow
     override suspend fun update(transform: (UserSettings) -> UserSettings) {
@@ -288,7 +311,7 @@ private class PoseFakeSettings : SettingsRepository {
     }
 }
 
-private class PoseFakeProjects : ProjectRepository {
+internal class PoseFakeProjects : ProjectRepository {
     private val projects = MutableStateFlow<List<Project>>(emptyList())
     override fun observeActiveProjects(): Flow<List<Project>> = projects.map { list -> list.filter { !it.isTrashed } }
     override fun observeTrashedProjects(): Flow<List<Project>> = projects.map { list -> list.filter { it.isTrashed } }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -368,7 +369,7 @@ internal fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.
             Slider(
                 value = brush.spacingRatio,
                 onValueChange = { v -> viewModel.adjustSelectedBrush { it.copy(spacingRatio = v) } },
-                valueRange = 0.08f..0.5f,
+                valueRange = if (brush.tip != null) 0.02f..2f else 0.08f..0.5f,
             )
             Text("필압 → 굵기: ${(brush.pressureSizeInfluence * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(
@@ -401,6 +402,7 @@ internal fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.
                     valueRange = 0f..1f,
                 )
             }
+            BrushTipSettings(brush, viewModel)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = saveName,
@@ -417,7 +419,73 @@ internal fun BrushSettingsSection(brush: com.pashkite.artium.core.drawing.brush.
                 }) { Text("내 브러시로 저장") }
                 TextButton(onClick = viewModel::resetSelectedBrush) { Text("원래대로") }
             }
+            val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(viewModel::exportCustomBrushes) }
+            val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::importCustomBrushes) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { save.launch("artium-brushes.json") }) { Text("내 브러시 내보내기") }
+                TextButton(onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("불러오기") }
+            }
         }
+    }
+}
+
+/** Shape, surface and chance of the mark-by-mark engine (ADR-0034). */
+@Composable
+private fun BrushTipSettings(brush: com.pashkite.artium.core.drawing.brush.BrushPreset, viewModel: StudioViewModel) {
+    val tip = brush.tip
+    if (tip == null) {
+        TextButton(onClick = { viewModel.adjustSelectedBrush { it.copy(tip = com.pashkite.artium.core.model.BrushTip()) } }) { Text("모양·질감·색 섞기 설정 쓰기") }
+        return
+    }
+    fun set(change: (com.pashkite.artium.core.model.BrushTip) -> com.pashkite.artium.core.model.BrushTip) =
+        viewModel.adjustSelectedBrush { b -> b.copy(tip = b.tip?.let(change)) }
+
+    @Composable
+    fun amount(label: String, value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, show: String = "${(value * 100).roundToInt()}%", onChange: (Float) -> Unit) {
+        Text("$label: $show", style = MaterialTheme.typography.labelSmall.tnum())
+        Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
+    }
+
+    @Composable
+    fun head(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+
+    head("모양")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.pashkite.artium.core.model.TipShape.entries.forEach { k -> FilterChip(tip.shape == k, { set { it.copy(shape = k) } }, { Text(k.labelKo) }) }
+    }
+    if (tip.shape == com.pashkite.artium.core.model.TipShape.ROUND) amount("단단함", tip.hardness) { v -> set { it.copy(hardness = v) } }
+    amount("납작함", 1f - tip.roundness, 0f..0.95f) { v -> set { it.copy(roundness = 1f - v) } }
+    amount("각도", tip.angleDeg, -90f..90f, "${tip.angleDeg.roundToInt()}°") { v -> set { it.copy(angleDeg = v) } }
+    FilterChip(tip.followStroke, { set { it.copy(followStroke = !it.followStroke) } }, { Text("획 방향으로 돌기") })
+    if (!tip.smudge) {
+        amount("한 번에 칠하는 양", tip.flow, 0.01f..1f) { v -> set { it.copy(flow = v) } }
+        amount("시작 가늘게", tip.taperIn, 0f..12f, if (tip.taperIn < 0.1f) "없음" else "브러시 크기 ${tip.taperIn.roundToInt()}배") { v -> set { it.copy(taperIn = v) } }
+    }
+
+    head("표면 질감")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.pashkite.artium.core.model.GrainTexture.entries.forEach { k -> FilterChip(tip.grain == k, { set { it.copy(grain = k) } }, { Text(k.labelKo) }) }
+    }
+    if (tip.grain != com.pashkite.artium.core.model.GrainTexture.NONE) {
+        amount("질감 세기", tip.grainStrength) { v -> set { it.copy(grainStrength = v) } }
+        amount("질감 크기", tip.grainScale, 0.5f..4f) { v -> set { it.copy(grainScale = v) } }
+    }
+
+    head("흩뿌리기와 흔들림")
+    amount("흩뿌리기", tip.scatter, 0f..3f) { v -> set { it.copy(scatter = v) } }
+    amount("한 번에 찍는 개수", tip.count.toFloat(), 1f..8f, "${tip.count}개") { v -> set { it.copy(count = v.roundToInt()) } }
+    amount("크기 흔들림", tip.sizeJitter) { v -> set { it.copy(sizeJitter = v) } }
+    amount("각도 흔들림", tip.angleJitter) { v -> set { it.copy(angleJitter = v) } }
+    amount("농도 흔들림", tip.opacityJitter) { v -> set { it.copy(opacityJitter = v) } }
+
+    head("색")
+    FilterChip(tip.smudge, { set { it.copy(smudge = !it.smudge) } }, { Text("문지르기만 (색 없이)") })
+    if (!tip.smudge) {
+        amount("색 섞기", tip.mix) { v -> set { it.copy(mix = v) } }
+        if (tip.mix <= 0f) amount("가장자리 물 고임", tip.wetEdge) { v -> set { it.copy(wetEdge = v) } }
+        amount("색상 흔들림", tip.hueJitter, 0f..0.5f) { v -> set { it.copy(hueJitter = v) } }
+        amount("채도 흔들림", tip.saturationJitter) { v -> set { it.copy(saturationJitter = v) } }
+        amount("명도 흔들림", tip.valueJitter) { v -> set { it.copy(valueJitter = v) } }
     }
 }
 

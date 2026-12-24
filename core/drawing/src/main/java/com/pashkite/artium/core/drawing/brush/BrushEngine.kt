@@ -8,9 +8,12 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import com.pashkite.artium.core.drawing.input.PressureCurve
 import com.pashkite.artium.core.model.ArtiumJson
+import com.pashkite.artium.core.model.BrushTip
 import com.pashkite.artium.core.model.BrushType
+import com.pashkite.artium.core.model.GrainTexture
 import com.pashkite.artium.core.model.StrokeRecord
 import com.pashkite.artium.core.model.StrokeStyle
+import com.pashkite.artium.core.model.TipShape
 import com.pashkite.artium.core.model.Vec2
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -51,7 +54,36 @@ data class BrushPreset(
     val pressureGamma: Float = 1f,
     /** For a custom brush: the built-in brush it was made from. */
     val baseBrushId: String? = null,
+    /** Set for brushes of the mark-by-mark engine (ADR-0034). */
+    val tip: BrushTip? = null,
 ) {
+    /** The same brush with every value inside what the engine can draw; for brushes read from a file. */
+    fun withinLimits(): BrushPreset {
+        fun Float.within(from: Float, to: Float, other: Float) = if (isFinite()) coerceIn(from, to) else other
+        val small = minSizePx.within(0.5f, 50f, 1f)
+        val large = maxSizePx.within(small, 500f, 240f)
+        return copy(
+            nameKo = nameKo.take(30), minSizePx = small, maxSizePx = large, defaultSizePx = defaultSizePx.within(small, large, small),
+            defaultOpacity = defaultOpacity.within(0.05f, 1f, 1f), spacingRatio = spacingRatio.within(0.02f, 3f, 0.1f),
+            pressureSizeInfluence = pressureSizeInfluence.within(0f, 1f, 0.5f), pressureOpacityInfluence = pressureOpacityInfluence.within(0f, 1f, 0f),
+            tiltWidthInfluence = tiltWidthInfluence.within(0f, 1f, 0f), tiltSizeScale = tiltSizeScale.within(0f, 4f, 1f), tiltAspectRatio = tiltAspectRatio.within(0.2f, 1f, 1f),
+            wetness = wetness.within(0f, 1f, 0f), pressureGamma = pressureGamma.within(0.2f, 4f, 1f), defaultStabilization = defaultStabilization.coerceIn(0, 100),
+            tip = tip?.let { t ->
+                t.copy(
+                    hardness = t.hardness.within(0f, 1f, 1f), roundness = t.roundness.within(0.05f, 1f, 1f), angleDeg = t.angleDeg.within(-180f, 180f, 0f), flow = t.flow.within(0.01f, 1f, 1f),
+                    grainScale = t.grainScale.within(0.25f, 8f, 1f), grainStrength = t.grainStrength.within(0f, 1f, 0f), scatter = t.scatter.within(0f, 4f, 0f), count = t.count.coerceIn(1, 16),
+                    sizeJitter = t.sizeJitter.within(0f, 1f, 0f), angleJitter = t.angleJitter.within(0f, 1f, 0f), opacityJitter = t.opacityJitter.within(0f, 1f, 0f),
+                    hueJitter = t.hueJitter.within(0f, 1f, 0f), saturationJitter = t.saturationJitter.within(0f, 1f, 0f), valueJitter = t.valueJitter.within(0f, 1f, 0f),
+                    wetEdge = t.wetEdge.within(0f, 1f, 0f), mix = t.mix.within(0f, 1f, 0f), taperIn = t.taperIn.within(0f, 40f, 0f),
+                )
+            },
+        )
+    }
+
+    /** A see-through line of an ink pen needs its own layer too, or it darkens where its marks overlap. */
+    private fun tipFor(opacity: Float): BrushTip? =
+        tip ?: if (brushType == BrushType.INK_PEN && (opacity < 0.995f || pressureOpacityInfluence > 0.1f)) BrushTip() else null
+
     fun toStrokeStyle(
         colorArgb: Long,
         sizePx: Float = defaultSizePx,
@@ -75,6 +107,8 @@ data class BrushPreset(
         pressureOpacityInfluence = pressureOpacityInfluence,
         pressureGamma = pressureGamma,
         tiltWidthInfluence = tiltWidthInfluence,
+        tip = tipFor(opacity),
+        wetness = if (tip != null) wetness else null,
     )
 }
 
@@ -191,7 +225,7 @@ object DefaultBrushes {
             brushType = BrushType.ROUND_BRUSH,
             defaultSizePx = 22f,
             defaultOpacity = 0.92f,
-            spacingRatio = 0.12f,
+            spacingRatio = 0.08f,
             hardness = 0.78f,
             pressureSizeInfluence = 0.7f,
             pressureOpacityInfluence = 0.35f,
@@ -201,6 +235,7 @@ object DefaultBrushes {
             tiltAspectRatio = 0.52f,
             tiltOpacityReduction = 0.18f,
             defaultStabilization = 20,
+            tip = BrushTip(hardness = 0.55f, flow = 0.55f),
         ),
         BrushPreset(
             id = "brush_marker",
@@ -208,7 +243,7 @@ object DefaultBrushes {
             brushType = BrushType.MARKER,
             defaultSizePx = 32f,
             defaultOpacity = 0.75f,
-            spacingRatio = 0.14f,
+            spacingRatio = 0.05f,
             hardness = 0.9f,
             pressureSizeInfluence = 0.2f,
             pressureOpacityInfluence = 0.15f,
@@ -218,20 +253,22 @@ object DefaultBrushes {
             tiltAspectRatio = 0.35f,
             tiltOpacityReduction = 0.10f,
             defaultStabilization = 25,
+            tip = BrushTip(shape = TipShape.SQUARE, roundness = 0.45f, angleDeg = -40f),
         ),
         BrushPreset(
             id = "brush_airbrush",
             nameKo = "에어브러시",
             brushType = BrushType.AIRBRUSH,
             defaultSizePx = 64f,
-            defaultOpacity = 0.35f,
-            spacingRatio = 0.18f,
+            defaultOpacity = 1f,
+            spacingRatio = 0.06f,
             hardness = 0.15f,
             pressureSizeInfluence = 0.25f,
             pressureOpacityInfluence = 0.75f,
             tiltWidthInfluence = 0f,
             tiltSupported = false,
             defaultStabilization = 15,
+            tip = BrushTip(hardness = 0f, flow = 0.12f),
         ),
         BrushPreset(
             id = "brush_texture_charcoal",
@@ -239,7 +276,7 @@ object DefaultBrushes {
             brushType = BrushType.TEXTURE,
             defaultSizePx = 28f,
             defaultOpacity = 0.85f,
-            spacingRatio = 0.20f,
+            spacingRatio = 0.09f,
             hardness = 0.55f,
             pressureSizeInfluence = 0.5f,
             pressureOpacityInfluence = 0.5f,
@@ -250,17 +287,18 @@ object DefaultBrushes {
             tiltOpacityReduction = 0.38f,
             textureGrain = 0.8f,
             defaultStabilization = 10,
+            tip = BrushTip(shape = TipShape.CHALK, flow = 0.6f, grain = GrainTexture.PAPER, grainScale = 1.6f, grainStrength = 0.7f, angleJitter = 1f),
         ),
         BrushPreset(
             id = "brush_watercolor",
             nameKo = "수채화풍 붓",
             brushType = BrushType.WATERCOLOR_STYLE,
             defaultSizePx = 38f,
-            defaultOpacity = 0.55f,
-            spacingRatio = 0.14f,
+            defaultOpacity = 0.7f,
+            spacingRatio = 0.05f,
             hardness = 0.45f,
             pressureSizeInfluence = 0.6f,
-            pressureOpacityInfluence = 0.45f,
+            pressureOpacityInfluence = 0.15f,
             tiltWidthInfluence = 0.55f,
             tiltSupported = true,
             tiltSizeScale = 1.6f,
@@ -269,6 +307,7 @@ object DefaultBrushes {
             wetness = 0.75f,
             pigmentLoad = 0.65f,
             defaultStabilization = 20,
+            tip = BrushTip(hardness = 0.72f, flow = 0.5f, grain = GrainTexture.WATERCOLOR, grainScale = 1.5f, grainStrength = 0.16f, wetEdge = 0.95f, sizeJitter = 0.08f),
         ),
         BrushPreset(
             id = "brush_oil",
@@ -276,7 +315,7 @@ object DefaultBrushes {
             brushType = BrushType.OIL_STYLE,
             defaultSizePx = 34f,
             defaultOpacity = 0.95f,
-            spacingRatio = 0.12f,
+            spacingRatio = 0.04f,
             hardness = 0.82f,
             pressureSizeInfluence = 0.55f,
             pressureOpacityInfluence = 0.2f,
@@ -289,20 +328,24 @@ object DefaultBrushes {
             pigmentLoad = 0.85f,
             textureGrain = 0.3f,
             defaultStabilization = 18,
+            tip = BrushTip(shape = TipShape.BRISTLE, followStroke = true, mix = 0.55f, flow = 0.85f),
         ),
         BrushPreset(
             id = "brush_smudge",
             nameKo = "문지르기 (블렌더)",
             brushType = BrushType.SMUDGE,
             defaultSizePx = 30f,
-            defaultOpacity = 0.7f,
-            spacingRatio = 0.15f,
+            defaultOpacity = 0.9f,
+            spacingRatio = 0.06f,
             hardness = 0.4f,
             tiltWidthInfluence = 0f,
             tiltSupported = false,
             wetness = 0.9f,
             pigmentLoad = 0.1f,
             defaultStabilization = 15,
+            pressureOpacityInfluence = 0.5f,
+            pressureSizeInfluence = 0.3f,
+            tip = BrushTip(hardness = 0.35f, smudge = true),
         ),
         BrushPreset(
             id = "eraser_partial",
@@ -310,11 +353,12 @@ object DefaultBrushes {
             brushType = BrushType.ERASER_PARTIAL,
             defaultSizePx = 24f,
             defaultOpacity = 1f,
-            spacingRatio = 0.15f,
+            spacingRatio = 0.05f,
             hardness = 0.9f,
             tiltWidthInfluence = 0f,
             tiltSupported = false,
             defaultStabilization = 10,
+            tip = BrushTip(hardness = 0.92f),
         ),
         BrushPreset(
             id = "eraser_stroke",
@@ -362,31 +406,142 @@ object DefaultBrushes {
         ),
         BrushPreset(
             id = "brush_flat", nameKo = "평붓 (기울기)", brushType = BrushType.ROUND_BRUSH,
-            defaultSizePx = 28f, defaultOpacity = 0.9f, spacingRatio = 0.1f, pressureSizeInfluence = 0.4f,
+            defaultSizePx = 28f, defaultOpacity = 0.9f, spacingRatio = 0.05f, pressureSizeInfluence = 0.4f,
             pressureOpacityInfluence = 0.3f, tiltWidthInfluence = 1f, tiltSupported = true, tiltSizeScale = 2.8f,
             tiltAspectRatio = 0.25f, tiltOpacityReduction = 0.2f, defaultStabilization = 10,
+            tip = BrushTip(shape = TipShape.BRISTLE, followStroke = true, flow = 0.7f),
         ),
         BrushPreset(
             id = "brush_soft_air", nameKo = "부드러운 에어브러시 (큰)", brushType = BrushType.AIRBRUSH,
-            defaultSizePx = 90f, maxSizePx = 300f, defaultOpacity = 0.35f, spacingRatio = 0.08f,
+            defaultSizePx = 90f, maxSizePx = 300f, defaultOpacity = 1f, spacingRatio = 0.05f,
             pressureSizeInfluence = 0.2f, pressureOpacityInfluence = 0.8f, tiltWidthInfluence = 0f, defaultStabilization = 5,
+            tip = BrushTip(hardness = 0f, flow = 0.06f),
         ),
         BrushPreset(
             id = "brush_crayon", nameKo = "크레용", brushType = BrushType.TEXTURE,
-            defaultSizePx = 16f, defaultOpacity = 0.9f, spacingRatio = 0.14f, pressureSizeInfluence = 0.35f,
+            defaultSizePx = 16f, defaultOpacity = 0.9f, spacingRatio = 0.1f, pressureSizeInfluence = 0.35f,
             pressureOpacityInfluence = 0.45f, tiltWidthInfluence = 0.5f, tiltSupported = true, textureGrain = 0.9f,
             defaultStabilization = 8,
+            tip = BrushTip(shape = TipShape.CHALK, grain = GrainTexture.ROUGH, grainScale = 1.2f, grainStrength = 0.75f, angleJitter = 1f, flow = 0.8f),
         ),
         BrushPreset(
             id = "brush_flat_marker", nameKo = "넓은 마커 (채색)", brushType = BrushType.MARKER,
-            defaultSizePx = 40f, maxSizePx = 300f, defaultOpacity = 1f, spacingRatio = 0.1f,
+            defaultSizePx = 40f, maxSizePx = 300f, defaultOpacity = 1f, spacingRatio = 0.05f,
             pressureSizeInfluence = 0.1f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10,
+            tip = BrushTip(hardness = 0.94f),
         ),
         BrushPreset(
             id = "brush_watercolor_wash", nameKo = "수채 번짐 (넓게)", brushType = BrushType.WATERCOLOR_STYLE,
-            defaultSizePx = 60f, maxSizePx = 300f, defaultOpacity = 0.45f, spacingRatio = 0.16f,
+            defaultSizePx = 60f, maxSizePx = 300f, defaultOpacity = 0.6f, spacingRatio = 0.06f,
             pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.5f, tiltWidthInfluence = 0.4f, tiltSupported = true,
             wetness = 0.8f, defaultStabilization = 8,
+            tip = BrushTip(hardness = 0.25f, flow = 0.25f, grain = GrainTexture.WATERCOLOR, grainScale = 2f, grainStrength = 0.22f, wetEdge = 0.6f, sizeJitter = 0.15f),
+        ),
+        // Brushes of the mark-by-mark engine (ADR-0034).
+        BrushPreset(
+            id = "brush_cel", nameKo = "셀 채색 (경계 또렷)", brushType = BrushType.ROUND_BRUSH, defaultSizePx = 36f,
+            defaultOpacity = 1f, spacingRatio = 0.06f, pressureSizeInfluence = 0.35f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(hardness = 0.97f),
+        ),
+        BrushPreset(
+            id = "brush_soft_paint", nameKo = "부드러운 채색", brushType = BrushType.ROUND_BRUSH, defaultSizePx = 48f,
+            defaultOpacity = 1f, spacingRatio = 0.06f, pressureSizeInfluence = 0.3f, pressureOpacityInfluence = 0.7f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(hardness = 0.2f, flow = 0.35f),
+        ),
+        BrushPreset(
+            id = "brush_anime_blend", nameKo = "번짐 채색 (색 섞기)", brushType = BrushType.OIL_STYLE, defaultSizePx = 44f,
+            defaultOpacity = 1f, spacingRatio = 0.05f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.4f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f, wetness = 0.8f,
+            tip = BrushTip(hardness = 0.45f, mix = 0.8f, flow = 0.55f),
+        ),
+        BrushPreset(
+            id = "brush_taper_pen", nameKo = "선화 펜 (입 끝 가늘게)", brushType = BrushType.INK_PEN, defaultSizePx = 9f,
+            defaultOpacity = 1f, spacingRatio = 0.04f, pressureSizeInfluence = 0.85f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 40, maxSizePx = 400f,
+            tip = BrushTip(hardness = 0.95f, taperIn = 6f),
+        ),
+        BrushPreset(
+            id = "brush_rough_ink", nameKo = "거친 잉크 펜", brushType = BrushType.INK_PEN, defaultSizePx = 12f,
+            defaultOpacity = 1f, spacingRatio = 0.06f, pressureSizeInfluence = 0.85f, pressureOpacityInfluence = 0.25f, tiltWidthInfluence = 0f, defaultStabilization = 25, maxSizePx = 400f,
+            tip = BrushTip(hardness = 0.9f, grain = GrainTexture.PAPER, grainScale = 1.3f, grainStrength = 0.42f, sizeJitter = 0.18f),
+        ),
+        BrushPreset(
+            id = "brush_calligraphy", nameKo = "캘리그래피 펜", brushType = BrushType.INK_PEN, defaultSizePx = 22f,
+            defaultOpacity = 1f, spacingRatio = 0.03f, pressureSizeInfluence = 0.15f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 25, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.SQUARE, roundness = 0.16f, angleDeg = -45f),
+        ),
+        BrushPreset(
+            id = "brush_dry", nameKo = "마른 붓", brushType = BrushType.OIL_STYLE, defaultSizePx = 46f,
+            defaultOpacity = 1f, spacingRatio = 0.04f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.6f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.BRISTLE, followStroke = true, grain = GrainTexture.CANVAS, grainScale = 1.2f, grainStrength = 0.6f),
+        ),
+        BrushPreset(
+            id = "brush_gouache", nameKo = "과슈 (불투명 물감)", brushType = BrushType.OIL_STYLE, defaultSizePx = 40f,
+            defaultOpacity = 1f, spacingRatio = 0.05f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.2f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.CHALK, followStroke = true, mix = 0.25f, flow = 0.8f, angleJitter = 0.15f),
+        ),
+        BrushPreset(
+            id = "brush_chalk", nameKo = "분필·파스텔", brushType = BrushType.TEXTURE, defaultSizePx = 34f,
+            defaultOpacity = 1f, spacingRatio = 0.09f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.6f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.CHALK, grain = GrainTexture.WATERCOLOR, grainScale = 1.2f, grainStrength = 0.6f, angleJitter = 1f, flow = 0.5f),
+        ),
+        BrushPreset(
+            id = "brush_sponge", nameKo = "스펀지", brushType = BrushType.TEXTURE, defaultSizePx = 70f,
+            defaultOpacity = 1f, spacingRatio = 0.3f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.5f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.SPONGE, angleJitter = 1f, opacityJitter = 0.4f, sizeJitter = 0.25f, flow = 0.6f),
+        ),
+        BrushPreset(
+            id = "brush_splatter", nameKo = "물감 튀기기", brushType = BrushType.TEXTURE, defaultSizePx = 90f,
+            defaultOpacity = 1f, spacingRatio = 0.6f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.SPLATTER, angleJitter = 1f, scatter = 0.5f, sizeJitter = 0.5f),
+        ),
+        BrushPreset(
+            id = "brush_cloud", nameKo = "구름·연기", brushType = BrushType.AIRBRUSH, defaultSizePx = 120f,
+            defaultOpacity = 1f, spacingRatio = 0.14f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.6f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.CLOUD, angleJitter = 1f, scatter = 0.25f, sizeJitter = 0.4f, opacityJitter = 0.4f, flow = 0.22f),
+        ),
+        BrushPreset(
+            id = "brush_leaves", nameKo = "나뭇잎", brushType = BrushType.TEXTURE, defaultSizePx = 42f,
+            defaultOpacity = 1f, spacingRatio = 0.45f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.LEAF, angleJitter = 1f, scatter = 1.1f, count = 2, sizeJitter = 0.5f, hueJitter = 0.06f, valueJitter = 0.22f, saturationJitter = 0.15f),
+        ),
+        BrushPreset(
+            id = "brush_grass", nameKo = "풀밭", brushType = BrushType.TEXTURE, defaultSizePx = 70f,
+            defaultOpacity = 1f, spacingRatio = 0.22f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.GRASS, angleJitter = 0.06f, scatter = 0.25f, sizeJitter = 0.45f, hueJitter = 0.04f, valueJitter = 0.18f),
+        ),
+        BrushPreset(
+            id = "brush_petals", nameKo = "꽃잎 날리기", brushType = BrushType.TEXTURE, defaultSizePx = 38f,
+            defaultOpacity = 1f, spacingRatio = 1.3f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.PETAL, angleJitter = 1f, scatter = 2.2f, sizeJitter = 0.55f, opacityJitter = 0.35f, valueJitter = 0.08f, saturationJitter = 0.12f),
+        ),
+        BrushPreset(
+            id = "brush_sparkle", nameKo = "반짝이", brushType = BrushType.AIRBRUSH, defaultSizePx = 64f,
+            defaultOpacity = 1f, spacingRatio = 0.7f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.SPARKLE, scatter = 1.4f, sizeJitter = 0.75f, opacityJitter = 0.4f),
+        ),
+        BrushPreset(
+            id = "brush_hair", nameKo = "머리카락 결", brushType = BrushType.TEXTURE, defaultSizePx = 40f,
+            defaultOpacity = 1f, spacingRatio = 0.03f, pressureSizeInfluence = 0.7f, pressureOpacityInfluence = 0.3f, tiltWidthInfluence = 0f, defaultStabilization = 30, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.HAIR, followStroke = true, taperIn = 1.5f),
+        ),
+        BrushPreset(
+            id = "brush_blur_blend", nameKo = "경계 풀기 (약하게)", brushType = BrushType.SMUDGE, defaultSizePx = 60f,
+            defaultOpacity = 0.55f, spacingRatio = 0.08f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.6f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f, wetness = 0.5f,
+            tip = BrushTip(hardness = 0.1f, smudge = true),
+        ),
+        BrushPreset(
+            id = "brush_bristle_blend", nameKo = "붓자국 섞기", brushType = BrushType.SMUDGE, defaultSizePx = 50f,
+            defaultOpacity = 1f, spacingRatio = 0.05f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.3f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f, wetness = 0.85f,
+            tip = BrushTip(shape = TipShape.BRISTLE, followStroke = true, smudge = true),
+        ),
+        BrushPreset(
+            id = "eraser_soft", nameKo = "부드러운 지우개", brushType = BrushType.ERASER_PARTIAL, defaultSizePx = 70f,
+            defaultOpacity = 1f, spacingRatio = 0.06f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.7f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(hardness = 0.05f, flow = 0.3f),
+        ),
+        BrushPreset(
+            id = "eraser_rough", nameKo = "거친 지우개", brushType = BrushType.ERASER_PARTIAL, defaultSizePx = 44f,
+            defaultOpacity = 1f, spacingRatio = 0.1f, pressureSizeInfluence = 0.5f, pressureOpacityInfluence = 0.5f, tiltWidthInfluence = 0f, defaultStabilization = 10, maxSizePx = 400f,
+            tip = BrushTip(shape = TipShape.CHALK, grain = GrainTexture.PAPER, grainScale = 1.5f, grainStrength = 0.55f, angleJitter = 1f),
         ),
     )
 
@@ -433,6 +588,8 @@ object DefaultBrushes {
             pressureOpacityInfluence = style.pressureOpacityInfluence ?: base.pressureOpacityInfluence,
             pressureGamma = style.pressureGamma ?: base.pressureGamma,
             tiltWidthInfluence = style.tiltWidthInfluence ?: base.tiltWidthInfluence,
+            tip = style.tip,
+            wetness = style.wetness ?: base.wetness,
         )
     }
 
@@ -570,6 +727,12 @@ object StrokeRasterizer {
             stroke.rawPoints.map { Vec2(it.x, it.y) }
         }
         if (points.isEmpty()) return
+
+        val tip = stroke.style.tip
+        if (tip != null && transform == null) {
+            TipStroke.paint(listOf(TipStroke(target, stroke, preset, tip, alphaLock, clipPolygon, prngSeed, damage)), listOf(stroke))
+            return
+        }
 
         val canvas = Canvas(target)
         if (transform != null) canvas.setMatrix(transform)

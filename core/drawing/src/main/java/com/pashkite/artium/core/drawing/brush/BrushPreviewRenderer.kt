@@ -55,7 +55,9 @@ object BrushPreviewRenderer {
         val isEraser = preset.brushType == BrushType.ERASER_STROKE ||
             preset.brushType == BrushType.ERASER_PARTIAL ||
             preset.brushType == BrushType.ERASER_INTERSECTION
-        val shown = if (isEraser) preset.copy(brushType = BrushType.INK_PEN) else preset
+        var shown = if (isEraser) preset.copy(brushType = BrushType.INK_PEN) else preset
+        // One or two far-flung marks would say little about the brush in a strip this small.
+        shown.tip?.let { t -> if (t.scatter > 0.4f) shown = shown.copy(spacingRatio = shown.spacingRatio.coerceAtMost(0.7f), tip = t.copy(scatter = 0.4f)) }
         val ink = if (isEraser) (inkArgb and 0x00FFFFFF) or (0x80 shl 24) else inkArgb
 
         // Size: a thick-enough line to show texture, never thicker than the strip allows.
@@ -89,6 +91,12 @@ object BrushPreviewRenderer {
             ),
             createdAtMs = 0L,
         )
+        if (shown.tip?.smudge == true) {
+            // It has no colour of its own: give it bars of ink to drag.
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint().apply { color = ink }
+            for (k in 0..3) c.drawRect(w * (0.06f + 0.24f * k), h * 0.12f, w * (0.14f + 0.24f * k), h * 0.88f, p)
+        }
         StrokeRasterizer.renderStroke(bmp, stroke, preset = shown, prngSeed = 7L)
         return bmp
     }

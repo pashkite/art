@@ -529,6 +529,7 @@ internal fun StudioPreferenceControls(ui: StudioUiState, viewModel: StudioViewMo
             .testTag("studio_preferences"),
     ) {
         PostCorrectionToggle(ui, viewModel, labelColor = if (compact) Color(0xFFA9A9B0) else Color.Unspecified)
+        PenPredictionToggle(ui, viewModel, labelColor = if (compact) Color(0xFFA9A9B0) else Color.Unspecified)
         SheetChoice(
             "스튜디오 모드",
             listOf("간단" to (ui.studioMode == StudioMode.BEGINNER), "전문가" to (ui.studioMode == StudioMode.ADVANCED)),

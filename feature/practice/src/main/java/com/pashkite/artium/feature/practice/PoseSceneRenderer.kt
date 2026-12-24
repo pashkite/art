@@ -36,7 +36,7 @@ object PoseSceneRenderer {
     private const val FRINGE = 0.045f
     private val PROP_TINT = floatArrayOf(206f, 208f, 214f)
 
-    private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray, val part: Int = 0, val alt: FloatArray? = null, val altTint: FloatArray = tint)
+    private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray, val part: Int = 0, val alt: FloatArray? = null, val altTint: FloatArray = tint, val colors: IntArray? = null)
 
     private class Face(val obj: Int, val ink: Int, val thick: Float, val points: FloatArray, val rows: Int, val through: Float = 0f)
 
@@ -89,8 +89,9 @@ object PoseSceneRenderer {
             }
             f.hair.mesh?.let(SkinnedMesh::load)?.let { hair ->
                 // Hair was modelled on the female head; both heads have the same joint and skull.
+                val hung = PoseSceneEngine.hair(f, hair)
                 meshes += Mesh(
-                    PoseSceneEngine.onHead(f, hair, hair.positions), PoseSceneEngine.onHead(f, hair, hair.normals, directions = true),
+                    hung.vertices, hung.normals,
                     hair.triangles, null, HAIR_TINTS[i % HAIR_TINTS.size], part = 7,
                 )
                 ids += f.id
@@ -204,7 +205,11 @@ object PoseSceneRenderer {
                         val l = lit[a] * w0 + lit[b] * w1 + lit[c] * w2
                         val tint = if (m.alt != null && m.alt[a] * w0 + m.alt[b] * w1 + m.alt[c] * w2 > 0f) m.altTint else m.tint
                         val g = shade(l, style)
-                        t.px[i] = (255 shl 24) or
+                        if (m.colors != null) {
+                            val ca = m.colors[a]; val cb = m.colors[b]; val cc = m.colors[c]
+                            fun ch(s: Int) = min(255, (((ca shr s and 255) * w0 + (cb shr s and 255) * w1 + (cc shr s and 255) * w2) * g).toInt())
+                            t.px[i] = (255 shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+                        } else t.px[i] = (255 shl 24) or
                             (min(255, (tint[0] * g).toInt()) shl 16) or
                             (min(255, (tint[1] * g).toInt()) shl 8) or
                             min(255, (tint[2] * g).toInt())
@@ -401,7 +406,25 @@ object PoseSceneRenderer {
         }
     }
 
+    /** An imported model at its size, turned, and standing on the floor again. */
+    private fun modelMesh(p: SceneProp, model: SceneModel): Mesh {
+        val turn = Mat3.rotY(p.yawDeg) * Mat3.rotX(p.pitchDeg) * Mat3.rotZ(p.rollDeg)
+        val size = floatArrayOf(p.width, p.height, p.depth)
+        val v = FloatArray(model.positions.size); val n = FloatArray(v.size)
+        var low = Float.MAX_VALUE
+        for (i in 0 until model.vertexCount) {
+            val q = turn * Vec3(model.positions[i * 3] * size[0], (model.positions[i * 3 + 1] - 0.5f) * size[1], model.positions[i * 3 + 2] * size[2])
+            val m = (turn * Vec3(model.normals[i * 3] / size[0], model.normals[i * 3 + 1] / size[1], model.normals[i * 3 + 2] / size[2])).norm()
+            v[i * 3] = q.x + p.x; v[i * 3 + 1] = q.y; v[i * 3 + 2] = q.z + p.z
+            n[i * 3] = m.x; n[i * 3 + 1] = m.y; n[i * 3 + 2] = m.z
+            low = min(low, q.y)
+        }
+        for (i in 0 until model.vertexCount) v[i * 3 + 1] += p.y - low
+        return Mesh(v, n, model.triangles, model.parts, PROP_TINT, colors = model.colors)
+    }
+
     private fun propMesh(p: SceneProp): Mesh {
+        SceneModels[p.model]?.let { return modelMesh(p, it) }
         val v = ArrayList<Float>()
         val n = ArrayList<Float>()
         val tri = ArrayList<Short>()
@@ -413,7 +436,8 @@ object PoseSceneRenderer {
         fun quad(a: Int, b: Int, c: Int, d: Int) { for (i in intArrayOf(a, b, c, a, c, d)) tri += i.toShort() }
         val rx = p.width / 2; val rz = p.depth / 2
         when (p.kind) {
-            PropKind.BOX -> {
+            // A model that is missing is shown as the box it filled.
+            PropKind.BOX, PropKind.MODEL -> {
                 val faces = listOf(
                     listOf(Vec3(1f, 0f, 0f), Vec3(0f, 1f, 0f), Vec3(0f, 0f, 1f)), listOf(Vec3(-1f, 0f, 0f), Vec3(0f, 1f, 0f), Vec3(0f, 0f, -1f)),
                     listOf(Vec3(0f, 1f, 0f), Vec3(1f, 0f, 0f), Vec3(0f, 0f, 1f)), listOf(Vec3(0f, -1f, 0f), Vec3(1f, 0f, 0f), Vec3(0f, 0f, -1f)),

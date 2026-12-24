@@ -71,6 +71,8 @@ data class UserSettings(
      * shown is what is kept, as in Clip Studio Paint, Krita, ibisPaint (real time) and MediBang.
      */
     val strokePostCorrection: Boolean = false,
+    /** Draws the end of the line a frame ahead, where the pen is expected to be. */
+    val penPrediction: Boolean = false,
     /**
      * Shows the pen diagnostics button in the studio (live pressure, tilt and orientation as the device
      * reports them), so a user can check on their own device whether its pen sends tilt. Off by default.

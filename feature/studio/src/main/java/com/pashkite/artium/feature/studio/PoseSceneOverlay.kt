@@ -86,6 +86,7 @@ import com.pashkite.artium.feature.practice.PropKind
 import com.pashkite.artium.feature.practice.RenderedScene
 import com.pashkite.artium.feature.practice.SavedMannequinPose
 import com.pashkite.artium.feature.practice.SceneAngle
+import com.pashkite.artium.feature.practice.SceneModels
 import com.pashkite.artium.feature.practice.ScenePoses
 import com.pashkite.artium.feature.practice.SceneShot
 import com.pashkite.artium.feature.practice.SceneStyle
@@ -117,6 +118,9 @@ internal fun PoseSceneOverlay(
     onApply: () -> Unit,
     onSavePose: (String) -> Unit,
     onLoadPose: (SavedMannequinPose) -> Unit,
+    onImportModel: (android.net.Uri) -> Unit = {},
+    onPlaceModel: (String) -> Unit = {},
+    onForgetModel: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var picture by remember(session) { mutableStateOf<Pair<RenderedScene, Bitmap>?>(null) }
@@ -125,7 +129,7 @@ internal fun PoseSceneOverlay(
         val w = max(1, (session.docWidth * scale).roundToInt())
         val h = max(1, (session.docHeight * scale).roundToInt())
         // Always the newest scene; the ones passed over while a frame was being drawn are skipped.
-        snapshotFlow { session.scene }.conflate().collect { scene ->
+        snapshotFlow { session.scene to session.modelsRead }.conflate().collect { (scene, _) ->
             picture = withContext(Dispatchers.Default) { PoseSceneRenderer.render(scene, w, h).let { it to it.toBitmap() } }
         }
     }
@@ -240,7 +244,7 @@ internal fun PoseSceneOverlay(
             }
         }
         PoseScenePanel(
-            session, onSavePose, onLoadPose, wide,
+            session, onSavePose, onLoadPose, ModelActions(onImportModel, onPlaceModel, onForgetModel), wide,
             (if (wide) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter)).onSizeChanged { panel = it }
                 .then(if (wide) Modifier.padding(12.dp).width(340.dp) else Modifier.fillMaxWidth()),
         )
@@ -263,6 +267,7 @@ private fun PoseScenePanel(
     session: PoseSceneSession,
     onSavePose: (String) -> Unit,
     onLoadPose: (SavedMannequinPose) -> Unit,
+    models: ModelActions,
     wide: Boolean,
     modifier: Modifier,
 ) {
@@ -283,7 +288,7 @@ private fun PoseScenePanel(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when (open) {
-                    SceneTab.OBJECTS -> ObjectsTab(session)
+                    SceneTab.OBJECTS -> ObjectsTab(session, models)
                     SceneTab.POSE -> PoseTab(session, onSavePose, onLoadPose)
                     SceneTab.FACE -> FaceTab(session)
                     SceneTab.JOINT -> JointTab(session)
@@ -322,20 +327,33 @@ private val metres: (Float) -> String = { "%.2f".format(it) }
 @Composable
 private fun NoFigure() = Hint("캔버스에서 인물을 눌러 고르거나 '인물·소품'에서 추가하세요.")
 
+/** What can be done with 3D files. */
+private class ModelActions(val import: (android.net.Uri) -> Unit, val place: (String) -> Unit, val forget: (String) -> Unit)
+
 @Composable
-private fun ObjectsTab(session: PoseSceneSession) {
+private fun ObjectsTab(session: PoseSceneSession, models: ModelActions) {
     val scene = session.scene
     Chips {
         scene.figures.forEachIndexed { i, f -> FilterChip(session.selectedId == f.id, { session.select(f.id) }, { Text("인물 ${i + 1}") }) }
-        scene.props.forEach { p -> FilterChip(session.selectedId == p.id, { session.select(p.id) }, { Text(p.kind.labelKo) }) }
+        scene.props.forEach { p -> FilterChip(session.selectedId == p.id, { session.select(p.id) }, { Text(SceneModels[p.model]?.name ?: p.kind.labelKo, maxLines = 1) }) }
     }
     Chips {
         OutlinedButton(onClick = session::addFigure, enabled = scene.figures.size < PoseScene.MAX_FIGURES) { Text("+ 인물") }
-        PropKind.entries.forEach { k ->
+        PropKind.entries.filter { it != PropKind.MODEL }.forEach { k ->
             OutlinedButton(onClick = { session.addProp(k) }, enabled = scene.props.size < PoseScene.MAX_PROPS) { Text("+ ${k.labelKo}") }
         }
         if (session.selectedId != null) TextButton(onClick = session::removeSelected) { Text("삭제") }
     }
+    Label("외부 3D 파일")
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(models.import) }
+    val room = scene.props.size < PoseScene.MAX_PROPS
+    Chips {
+        // Few file managers know the types of 3D files, so every file can be picked and is checked when read.
+        OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = room && !session.importing) { Text(if (session.importing) "읽는 중…" else "3D 파일 불러오기") }
+        session.models.forEach { m -> OutlinedButton(onClick = { models.place(m.id) }, enabled = room) { Text("+ ${m.name}", maxLines = 1) } }
+    }
+    session.importProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    Hint("GLB, VRM, OBJ, STL을 읽습니다. 쓸 권리가 있는 파일만 불러오세요.")
     Label("두 사람 배치")
     Chips { PairLayout.entries.forEach { p -> OutlinedButton(onClick = { session.arrange(p) }) { Text(p.labelKo) } } }
     Hint("바닥의 파란 점을 끌면 고른 인물이나 소품이 움직입니다.")
@@ -346,6 +364,17 @@ private fun ObjectsTab(session: PoseSceneSession) {
     }
     session.prop?.let { p ->
         Amount("방향", p.yawDeg, -180f..180f, degrees) { v -> session.editProp("yaw") { it.copy(yawDeg = v) } }
+        if (p.kind == PropKind.MODEL) {
+            val large = maxOf(p.width, p.height, p.depth)
+            Amount("크기", large, 0.05f..8f, metres) { v -> session.editProp("size") { q -> (v / maxOf(q.width, q.height, q.depth)).let { k -> q.copy(width = q.width * k, height = q.height * k, depth = q.depth * k) } } }
+            Amount("앞뒤 기울기", p.pitchDeg, -180f..180f, degrees) { v -> session.editProp("pitch") { it.copy(pitchDeg = v) } }
+            Amount("좌우 기울기", p.rollDeg, -180f..180f, degrees) { v -> session.editProp("roll") { it.copy(rollDeg = v) } }
+            Chips {
+                // Files disagree about which way is up.
+                OutlinedButton(onClick = { session.editProp(Any()) { it.copy(pitchDeg = if (it.pitchDeg >= 90f) it.pitchDeg - 270f else it.pitchDeg + 90f) } }) { Text("앞으로 90° 세우기") }
+                if (session.models.any { it.id == p.model }) TextButton(onClick = { models.forget(p.model!!) }) { Text("내 목록에서 지우기") }
+            }
+        }
         Amount("너비", p.width, 0.05f..4f, metres) { v -> session.editProp("w") { it.copy(width = v) } }
         Amount("높이", p.height, 0.02f..3f, metres) { v -> session.editProp("h") { it.copy(height = v) } }
         Amount("깊이", p.depth, 0.05f..4f, metres) { v -> session.editProp("d") { it.copy(depth = v) } }
