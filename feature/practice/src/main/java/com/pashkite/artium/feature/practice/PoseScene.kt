@@ -9,7 +9,16 @@ import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.tan
 
-/** Proportions of a figure; 1 = the mannequin as modelled (about 7.7 heads tall). */
+@Serializable
+enum class FigureBase(val labelKo: String, internal val mesh: String) { FEMALE("여성형", "female"), MALE("남성형", "male") }
+
+@Serializable
+enum class HairStyle(val labelKo: String, internal val mesh: String?) {
+    NONE("없음", null), SHORT("짧은 머리", "hair_short"), BOB("단발", "hair_bob"), LONG("긴 머리", "hair_long"),
+    PONYTAIL("포니테일", "hair_ponytail"), TWIN("양갈래", "hair_twin"), BUN("올림머리", "hair_bun")
+}
+
+/** Proportions of a figure; 1 = the mannequin as modelled (about 7.8 heads tall). */
 @Serializable
 data class BodyShape(
     val head: Float = 1f,
@@ -40,8 +49,8 @@ data class BodyShape(
 enum class BodyPreset(val labelKo: String, val shape: BodyShape) {
     STANDARD("기본", BodyShape()),
     TALL("8등신", BodyShape(head = 0.97f, legs = 1.05f, arms = 1.02f)),
-    FEMALE("여성형", BodyShape(head = 0.98f, shoulders = 0.86f, hips = 1.06f, bulk = 0.88f, hands = 0.92f, feet = 0.92f)),
-    MALE("남성형", BodyShape(head = 0.97f, shoulders = 1.14f, hips = 0.98f, bulk = 1.1f, hands = 1.05f, feet = 1.05f)),
+    HERO("근육형", BodyShape(head = 0.98f, legs = 1.03f, shoulders = 1.12f, bulk = 1.16f, hands = 1.06f, feet = 1.06f)),
+    SLIM("마른 체형", BodyShape(shoulders = 0.96f, hips = 0.95f, bulk = 0.86f)),
     TEEN("6등신", BodyShape(head = 1.2f, torso = 0.92f, legs = 0.9f, arms = 0.92f, shoulders = 0.9f, bulk = 0.9f)),
     CHILD("어린이", BodyShape(head = 1.3f, torso = 0.8f, legs = 0.74f, arms = 0.78f, shoulders = 0.8f, hips = 0.86f, bulk = 0.84f)),
     CHIBI("SD 3등신", BodyShape(head = 1.62f, torso = 0.56f, legs = 0.42f, arms = 0.52f, shoulders = 0.74f, hips = 0.84f, bulk = 0.86f)),
@@ -53,6 +62,8 @@ data class SceneFigure(
     val id: Int,
     val rotations: Map<String, Vec3> = emptyMap(),
     val body: BodyShape = BodyShape(),
+    val base: FigureBase = FigureBase.FEMALE,
+    val hair: HairStyle = HairStyle.NONE,
     val x: Float = 0f,
     val z: Float = 0f,
     /** Height above the floor (a jump); 0 = the lowest point of the pose touches the floor. */
@@ -98,7 +109,7 @@ enum class SceneStyle(val labelKo: String) { SOLID("입체"), CEL("셀 명암"),
 
 @Serializable
 data class PoseScene(
-    val figures: List<SceneFigure> = listOf(SceneFigure(1)),
+    val figures: List<SceneFigure> = listOf(SceneFigure(1, ScenePoses.RELAXED.rotations, hair = HairStyle.BOB)),
     val props: List<SceneProp> = emptyList(),
     val camera: SceneCamera = SceneCamera(),
     val lightAzimuthDeg: Float = 45f,
@@ -106,6 +117,8 @@ data class PoseScene(
     val style: SceneStyle = SceneStyle.SOLID,
     val showGrid: Boolean = true,
     val showShadow: Boolean = true,
+    /** Eyes, mouth and the construction cross on the face. */
+    val showFace: Boolean = true,
 ) {
     fun encode(): String = ArtiumJson.encodeToString(this)
 
@@ -237,7 +250,17 @@ object PoseSceneEngine {
     // ---- forward kinematics ----
 
     /** Joints in the figure's own space: pelvis at the origin, not yet standing on the floor. */
-    internal fun local(rotations: Map<String, Vec3>, body: BodyShape): Map<String, JointPose> {
+    /** Where each joint sits on its parent, for one of the two figures. */
+    private val offsets: Map<FigureBase, Map<String, Vec3>> by lazy {
+        FigureBase.entries.associateWith { base ->
+            val mesh = checkNotNull(SkinnedMesh.load(base.mesh)) { "mannequin mesh is missing" }
+            val rest = mesh.boneNames.zip(mesh.restPositions).toMap()
+            skeleton.associate { j -> j.id to (j.parentId?.let { rest.getValue(j.id) - rest.getValue(it) } ?: Vec3(0f, 0f, 0f)) }
+        }
+    }
+
+    internal fun local(rotations: Map<String, Vec3>, body: BodyShape, base: FigureBase): Map<String, JointPose> {
+        val offset = offsets.getValue(base)
         val out = LinkedHashMap<String, JointPose>(skeleton.size * 2)
         for (j in skeleton) {
             val r = rotations[j.id]
@@ -247,25 +270,34 @@ object PoseSceneEngine {
                 JointPose(Vec3(0f, 0f, 0f), own)
             } else {
                 val s = body.scaleOf(j.parentId)
-                val o = j.localOffset
+                val o = offset.getValue(j.id)
                 JointPose(parent.position + parent.rotation * Vec3(o.x * s.x, o.y * s.y, o.z * s.z), parent.rotation * own)
             }
         }
         return out
     }
 
+    /**
+     * The mesh for [base] with these proportions. Figures with young or stylised proportions (fewer than
+     * [ADULT_HEADS] heads tall) always get the plain body, whatever was chosen; it has the female joints.
+     */
+    internal fun meshOf(base: FigureBase, body: BodyShape): String =
+        if (base == FigureBase.FEMALE && headsTall(body, base) < ADULT_HEADS) "plain" else base.mesh
+
+    private const val ADULT_HEADS = 7f
+
     private class Skin(val joints: Map<String, JointPose>, val vertices: FloatArray, val normals: FloatArray, val low: Float, val high: Float)
 
     /** Skinning is the slow part and does not depend on where the figure stands or on the camera. */
-    private val cache = object : LinkedHashMap<Pair<Map<String, Vec3>, BodyShape>, Skin>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Map<String, Vec3>, BodyShape>, Skin>?) = size > 8
+    private val cache = object : LinkedHashMap<Triple<Map<String, Vec3>, BodyShape, FigureBase>, Skin>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<Map<String, Vec3>, BodyShape, FigureBase>, Skin>?) = size > 8
     }
 
-    private fun skin(rotations: Map<String, Vec3>, body: BodyShape): Skin {
-        val key = rotations to body
+    private fun skin(rotations: Map<String, Vec3>, body: BodyShape, base: FigureBase): Skin {
+        val key = Triple(rotations, body, base)
         synchronized(cache) { cache[key]?.let { return it } }
-        val joints = local(rotations, body)
-        val mesh = checkNotNull(SkinnedMesh.bundled) { "mannequin mesh is missing" }
+        val joints = local(rotations, body, base)
+        val mesh = checkNotNull(SkinnedMesh.load(meshOf(base, body))) { "mannequin mesh is missing" }
         val nb = mesh.boneNames.size
         // Per bone: rotation * scale (positions), rotation / scale (normals), and the translation.
         val m = FloatArray(nb * 9)
@@ -317,7 +349,7 @@ object PoseSceneEngine {
     }
 
     internal fun pose(f: SceneFigure): PosedFigure {
-        val s = skin(f.rotations, f.body)
+        val s = skin(f.rotations, f.body, f.base)
         val turn = Mat3.rotY(f.yawDeg)
         val dy = f.lift - s.low * f.scale
         val c = turn.m[0]; val sn = turn.m[2]
@@ -339,24 +371,47 @@ object PoseSceneEngine {
     }
 
     private fun jointsOf(f: SceneFigure): Map<String, JointPose> {
-        val s = skin(f.rotations, f.body)
+        val s = skin(f.rotations, f.body, f.base)
         val turn = Mat3.rotY(f.yawDeg)
         val origin = Vec3(f.x, f.lift - s.low * f.scale, f.z)
         return s.joints.mapValues { (_, p) -> JointPose(origin + turn * (p.position * f.scale), turn * p.rotation) }
     }
 
+    /** Moves rest-pose points that belong to the head (hair, face lines) to where the head is now. */
+    internal fun onHead(f: SceneFigure, mesh: SkinnedMesh, points: FloatArray, directions: Boolean = false): FloatArray {
+        val pose = jointsOf(f).getValue("head")
+        val rest = mesh.restPositions[mesh.boneNames.indexOf("head")]
+        val k = f.body.head * f.scale
+        val m = pose.rotation.m
+        val out = FloatArray(points.size)
+        var i = 0
+        while (i < points.size) {
+            val x = if (directions) points[i] else (points[i] - rest.x) * k
+            val y = if (directions) points[i + 1] else (points[i + 1] - rest.y) * k
+            val z = if (directions) points[i + 2] else (points[i + 2] - rest.z) * k
+            out[i] = m[0] * x + m[1] * y + m[2] * z + if (directions) 0f else pose.position.x
+            out[i + 1] = m[3] * x + m[4] * y + m[5] * z + if (directions) 0f else pose.position.y
+            out[i + 2] = m[6] * x + m[7] * y + m[8] * z + if (directions) 0f else pose.position.z
+            i += 3
+        }
+        return out
+    }
+
     /** Joint centres in the scene. */
     fun jointPositions(f: SceneFigure): Map<String, Vec3> = jointsOf(f).mapValues { it.value.position }
 
-    /** Height when standing straight. */
-    fun standingHeight(f: SceneFigure): Float = skin(emptyMap(), f.body).let { (it.high - it.low) * f.scale }
+    /** From the head joint to just above the crown: the head's handle sits there, clear of the face. */
+    fun crown(f: SceneFigure): Vec3 = jointsOf(f).getValue("head").rotation * Vec3(0f, 0.235f * f.body.head * f.scale, 0f)
 
-    /** How many heads tall the figure is (등신). */
-    fun headsTall(body: BodyShape): Float {
-        val s = skin(emptyMap(), body)
-        // In the mesh the jaw ends this far below the head joint.
-        val chin = s.joints.getValue("head").position.y - 0.065f * body.head
-        return (s.high - s.low) / max(1e-3f, s.high - chin)
+    /** Height when standing straight. */
+    fun standingHeight(f: SceneFigure): Float = skin(emptyMap(), f.body, f.base).let { (it.high - it.low) * f.scale }
+
+    /** How many heads tall the figure is (등신), from the joints: sole, jaw and crown sit at fixed distances from them. */
+    fun headsTall(body: BodyShape, base: FigureBase = FigureBase.FEMALE): Float {
+        val joints = local(emptyMap(), body, base)
+        val head = joints.getValue("head").position.y
+        val sole = joints.getValue("ankle_L").position.y - 0.068f * body.feet
+        return (head + 0.198f * body.head - sole) / (0.264f * body.head)
     }
 
     // ---- dragging ----
@@ -390,31 +445,31 @@ object PoseSceneEngine {
         val here = now[joint]?.position ?: return f
         if (joint == "pelvis") return dragHips(f, target - here)
         val inverse = Mat3.rotY(-f.yawDeg)
-        val own = local(f.rotations, f.body)
+        val own = local(f.rotations, f.body, f.base)
         val goal = own.getValue(joint).position + (inverse * (target - here)) * (1f / f.scale)
-        var rot = solve(f.rotations, f.body, joint, goal, chain(joint))
+        var rot = solve(f.rotations, f, joint, goal, chain(joint))
         val extra = reach(joint)
-        if (extra.isNotEmpty() && (local(rot, f.body).getValue(joint).position - goal).len() > 0.03f) {
-            rot = solve(rot, f.body, joint, goal, extra + chain(joint))
+        if (extra.isNotEmpty() && (local(rot, f.body, f.base).getValue(joint).position - goal).len() > 0.03f) {
+            rot = solve(rot, f, joint, goal, extra + chain(joint))
         }
-        if (joint.startsWith("ankle")) rot = keepFoot(rot, f.body, joint, own.getValue(joint).rotation)
+        if (joint.startsWith("ankle")) rot = keepFoot(rot, f, joint, own.getValue(joint).rotation)
         return f.copy(rotations = rot)
     }
 
     private fun dragHips(f: SceneFigure, move: Vec3): SceneFigure {
         val step = (Mat3.rotY(-f.yawDeg) * move) * (1f / f.scale)
-        val before = local(f.rotations, f.body)
+        val before = local(f.rotations, f.body, f.base)
         var rot = f.rotations
         for (s in listOf("L", "R")) {
             val ankle = before.getValue("ankle_$s")
-            rot = solve(rot, f.body, "ankle_$s", ankle.position - step, chain("ankle_$s"))
-            rot = keepFoot(rot, f.body, "ankle_$s", ankle.rotation)
+            rot = solve(rot, f, "ankle_$s", ankle.position - step, chain("ankle_$s"))
+            rot = keepFoot(rot, f, "ankle_$s", ankle.rotation)
         }
         return f.copy(rotations = rot, x = f.x + move.x, z = f.z + move.z)
     }
 
-    private fun keepFoot(rot: Map<String, Vec3>, body: BodyShape, ankle: String, wanted: Mat3): Map<String, Vec3> {
-        val knee = local(rot, body).getValue("knee_${ankle.takeLast(1)}").rotation
+    private fun keepFoot(rot: Map<String, Vec3>, f: SceneFigure, ankle: String, wanted: Mat3): Map<String, Vec3> {
+        val knee = local(rot, f.body, f.base).getValue("knee_${ankle.takeLast(1)}").rotation
         val e = toEuler(transpose(knee) * wanted)
         val j = byId.getValue(ankle).withClampedRotation(e.x, e.y, e.z)
         return rot + (ankle to Vec3(j.rotXDeg, j.rotYDeg, j.rotZDeg))
@@ -435,7 +490,7 @@ object PoseSceneEngine {
     /** Damped least squares over the free axes of [joints]; every step stays inside the joint limits. */
     private fun solve(
         start: Map<String, Vec3>,
-        body: BodyShape,
+        f: SceneFigure,
         end: String,
         goal: Vec3,
         joints: List<Pair<String, Vec3>>,
@@ -444,7 +499,7 @@ object PoseSceneEngine {
         // A straight knee or elbow cannot start to bend by itself: every small turn moves the end sideways.
         val hinge = joints.lastOrNull()?.first?.takeIf { it.startsWith("elbow") || it.startsWith("knee") }
         if (hinge != null) {
-            val pose = local(rot, body)
+            val pose = local(rot, f.body, f.base)
             val root = pose.getValue(joints[joints.lastIndex - 1].first).position
             val r = rot[hinge] ?: Vec3(0f, 0f, 0f)
             if (abs(r.x) < 6f && (goal - root).len() < (pose.getValue(end).position - root).len() * 0.995f) {
@@ -452,7 +507,7 @@ object PoseSceneEngine {
             }
         }
         repeat(24) {
-            val pose = local(rot, body)
+            val pose = local(rot, f.body, f.base)
             val tip = pose.getValue(end).position
             var error = goal - tip
             val far = error.len()
@@ -512,6 +567,9 @@ class SceneProjector(val camera: SceneCamera, val width: Float, val height: Floa
     private val unit = minOf(width, height) * 0.5f / half
     val distance: Float = camera.frame * 0.5f / half
     private val m = view.m
+
+    /** Screen size of one unit at distance 1. */
+    internal val pixelsPerUnit: Float get() = unit
 
     /** Writes screen x, y and the distance in front of the camera (not visible if below [NEAR]) to [out] at [at]. */
     internal fun project(x: Float, y: Float, z: Float, out: FloatArray, at: Int) {

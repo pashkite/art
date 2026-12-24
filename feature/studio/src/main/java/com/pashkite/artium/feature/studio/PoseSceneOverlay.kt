@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pashkite.artium.core.drawing.input.ViewportTransform
 import com.pashkite.artium.feature.practice.BodyPreset
+import com.pashkite.artium.feature.practice.FigureBase
+import com.pashkite.artium.feature.practice.HairStyle
 import com.pashkite.artium.feature.practice.HandPose
 import com.pashkite.artium.feature.practice.Mannequin3DEngine
 import com.pashkite.artium.feature.practice.PoseScene
@@ -65,6 +67,7 @@ import com.pashkite.artium.feature.practice.PropKind
 import com.pashkite.artium.feature.practice.RenderedScene
 import com.pashkite.artium.feature.practice.SavedMannequinPose
 import com.pashkite.artium.feature.practice.SceneAngle
+import com.pashkite.artium.feature.practice.ScenePoses
 import com.pashkite.artium.feature.practice.SceneShot
 import com.pashkite.artium.feature.practice.SceneStyle
 import com.pashkite.artium.feature.practice.Vec3
@@ -76,7 +79,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 private enum class SceneTab(val labelKo: String) {
-    OBJECTS("인물·소품"), POSE("자세"), JOINT("관절·손"), BODY("체형"), CAMERA("구도"), LOOK("빛·표시")
+    OBJECTS("인물·소품"), POSE("자세"), JOINT("관절·손"), BODY("몸·머리"), CAMERA("구도"), LOOK("빛·표시")
 }
 
 private val HandleColor = Color(0xFF3D6FD8)
@@ -333,7 +336,9 @@ private fun ObjectsTab(session: PoseSceneSession) {
 private fun PoseTab(session: PoseSceneSession, onSavePose: (String) -> Unit, onLoadPose: (SavedMannequinPose) -> Unit) {
     if (session.figure == null) return NoFigure()
     Hint("손·발·팔꿈치·무릎·머리·가슴·골반의 점을 끌면 몸이 따라 움직입니다.")
-    Label("기본 자세")
+    Label("자세")
+    Chips { ScenePoses.entries.forEach { p -> OutlinedButton(onClick = { session.setPose(p.rotations) }) { Text(p.labelKo) } } }
+    Label("기본 자세 (연습 화면과 같음)")
     Chips { Mannequin3DEngine.PRESETS.forEach { p -> OutlinedButton(onClick = { session.setPose(p.jointRotations) }) { Text(p.nameKo) } } }
     Chips { OutlinedButton(onClick = { session.editFigure(Any()) { PoseSceneEngine.mirrored(it) } }) { Text("좌우 뒤집기") } }
     Label("내 자세")
@@ -382,7 +387,11 @@ private val MAIN_JOINTS = listOf("head", "neck", "chest", "spine", "pelvis") +
 private fun BodyTab(session: PoseSceneSession) {
     val f = session.figure ?: return NoFigure()
     val b = f.body
-    Label("체형 · 약 ${"%.1f".format(PoseSceneEngine.headsTall(b))}등신")
+    Label("몸")
+    Chips { FigureBase.entries.forEach { k -> FilterChip(f.base == k, { session.editFigure(Any()) { it.copy(base = k) } }, { Text(k.labelKo) }) } }
+    Label("머리 모양")
+    Chips { HairStyle.entries.forEach { k -> FilterChip(f.hair == k, { session.editFigure(Any()) { it.copy(hair = k) } }, { Text(k.labelKo) }) } }
+    Label("체형 · 약 ${"%.1f".format(PoseSceneEngine.headsTall(b, f.base))}등신")
     Chips { BodyPreset.entries.forEach { p -> FilterChip(b == p.shape, { session.editFigure(Any()) { it.copy(body = p.shape) } }, { Text(p.labelKo) }) } }
     fun set(key: String, v: com.pashkite.artium.feature.practice.BodyShape) = session.editFigure("body$key") { it.copy(body = v) }
     Amount("머리", b.head, 0.8f..2.4f) { set("head", b.copy(head = it)) }
@@ -428,6 +437,7 @@ private fun LookTab(session: PoseSceneSession) {
     Chips {
         FilterChip(s.showGrid, { session.edit(Any()) { it.copy(showGrid = !it.showGrid) } }, { Text("바닥 격자·지평선") })
         FilterChip(s.showShadow, { session.edit(Any()) { it.copy(showShadow = !it.showShadow) } }, { Text("바닥 그림자") })
+        FilterChip(s.showFace, { session.edit(Any()) { it.copy(showFace = !it.showFace) } }, { Text("눈·입·얼굴 기준선") })
     }
     Amount("빛 방향", s.lightAzimuthDeg, -180f..180f, degrees) { v -> session.edit("azimuth") { it.copy(lightAzimuthDeg = v) } }
     Amount("빛 높이", s.lightElevationDeg, 5f..89f, degrees) { v -> session.edit("elevation") { it.copy(lightElevationDeg = v) } }

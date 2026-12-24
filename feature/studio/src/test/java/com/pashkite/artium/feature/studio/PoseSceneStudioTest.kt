@@ -85,6 +85,11 @@ class PoseSceneStudioTest {
         val now = s.jointHandles().first { it.first == joint }.second
         assertThat(now.x).isWithin(8f).of(at.x + 60f)
         assertThat(now.y).isWithin(8f).of(at.y - 180f)
+        // The head is held above the crown and still follows.
+        val top = s.jointHandles().first { it.first == "head" }.second
+        s.drag(s.grab(top.x, top.y, 40f), top.x + 40f, top.y + 10f, 40f, 10f, "g1b")
+        assertThat(s.jointHandles().first { it.first == "head" }.second.x).isGreaterThan(top.x + 15f)
+        s.undo()
         // So does the ring on the floor.
         val ring = checkNotNull(s.groundHandle())
         s.drag(s.grab(ring.x, ring.y, 40f), ring.x - 120f, ring.y + 50f, -120f, 50f, "g2")
@@ -216,7 +221,7 @@ class PoseSceneStudioTest {
         rule.onNodeWithText("앙각").performScrollTo().performClick()
         shot("$name-3-low")
         rule.onNodeWithText("되돌리기").performClick()
-        rule.onNodeWithText("체형").performScrollTo().performClick()
+        rule.onNodeWithText("몸·머리").performScrollTo().performClick()
         rule.onNodeWithText("SD 3등신").performScrollTo().performClick()
         shot("$name-4-body")
         rule.onNodeWithTag("pose_scene_apply").performClick()

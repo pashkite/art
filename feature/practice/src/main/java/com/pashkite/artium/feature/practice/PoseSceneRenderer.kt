@@ -24,13 +24,19 @@ class RenderedScene(val pixels: IntArray, val width: Int, val height: Int, priva
 object PoseSceneRenderer {
     private const val LINE = 0xFF2E3340.toInt()
 
-    /** One tint per figure, so overlapping people can be told apart. */
-    private val TINTS = arrayOf(
-        floatArrayOf(232f, 216f, 198f), floatArrayOf(188f, 208f, 236f), floatArrayOf(238f, 196f, 204f), floatArrayOf(196f, 226f, 198f),
+    /** The figures wear a plain suit, one colour each, so overlapping people can be told apart. */
+    private val SUITS = arrayOf(
+        floatArrayOf(196f, 206f, 222f), floatArrayOf(168f, 204f, 196f), floatArrayOf(212f, 186f, 214f), floatArrayOf(222f, 210f, 150f),
+    )
+    private val SKIN = floatArrayOf(246f, 224f, 206f)
+    private val HAIR_TINTS = arrayOf(
+        floatArrayOf(134f, 112f, 104f), floatArrayOf(92f, 104f, 138f), floatArrayOf(160f, 98f, 104f), floatArrayOf(98f, 124f, 100f),
     )
     private val PROP_TINT = floatArrayOf(206f, 208f, 214f)
 
-    private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray)
+    private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray, val part: Int = 0, val bare: FloatArray? = null)
+
+    private class Face(val obj: Int, val kind: Int, val points: FloatArray)
 
     private class Target(val w: Int, val h: Int) {
         val px = IntArray(w * h)
@@ -45,11 +51,23 @@ object PoseSceneRenderer {
         val proj = SceneProjector(scene.camera, w.toFloat(), h.toFloat())
         val meshes = ArrayList<Mesh>()
         val ids = ArrayList<Int>()
+        val faces = ArrayList<Face>()
         scene.figures.forEachIndexed { i, f ->
-            val body = SkinnedMesh.bundled ?: return@forEachIndexed
+            val body = SkinnedMesh.load(PoseSceneEngine.meshOf(f.base, f.body)) ?: return@forEachIndexed
             val p = PoseSceneEngine.pose(f)
-            meshes += Mesh(p.vertices, p.normals, body.triangles, body.parts, TINTS[i % TINTS.size])
+            meshes += Mesh(p.vertices, p.normals, body.triangles, body.parts, SUITS[i % SUITS.size], bare = body.bare)
             ids += f.id
+            if (scene.showFace) {
+                for (l in body.lines) faces += Face(meshes.size, l.kind, PoseSceneEngine.onHead(f, body, l.points))
+            }
+            f.hair.mesh?.let(SkinnedMesh::load)?.let { hair ->
+                // Hair was modelled on the female head; both heads have the same joint and skull.
+                meshes += Mesh(
+                    PoseSceneEngine.onHead(f, hair, hair.positions), PoseSceneEngine.onHead(f, hair, hair.normals, directions = true),
+                    hair.triangles, null, HAIR_TINTS[i % HAIR_TINTS.size], part = 7,
+                )
+                ids += f.id
+            }
         }
         for (p in scene.props) {
             meshes += propMesh(p)
@@ -68,6 +86,7 @@ object PoseSceneRenderer {
         }
         meshes.forEachIndexed { i, m -> solid(t, proj, m, light, i + 1, scene.style) }
         outline(t, max(1, min(w, h) / 700))
+        for (f in faces) face(t, proj, f)
         return RenderedScene(t.px, w, h, t.obj, ids)
     }
 
@@ -115,7 +134,7 @@ object PoseSceneRenderer {
             val a = m.tri[k * 3].toInt() and 0xFFFF
             val b = m.tri[k * 3 + 1].toInt() and 0xFFFF
             val c = m.tri[k * 3 + 2].toInt() and 0xFFFF
-            val part = (m.parts?.get(a) ?: (k / 2 % 100)).let { it.toByte() }
+            val part = m.parts?.get(a) ?: m.part.toByte()
             triangle(t.w, t.h, s, a, b, c) { i, w0, w1, w2, near ->
                 if (near > t.near[i]) {
                     t.near[i] = near
@@ -125,11 +144,12 @@ object PoseSceneRenderer {
                         t.px[i] = 0
                     } else {
                         val l = lit[a] * w0 + lit[b] * w1 + lit[c] * w2
+                        val tint = if (m.bare != null && m.bare[a] * w0 + m.bare[b] * w1 + m.bare[c] * w2 > 0f) SKIN else m.tint
                         val g = if (style == SceneStyle.CEL) (if (l > 0.12f) 1.04f else 0.7f) else 0.54f + 0.52f * max(0f, l)
                         t.px[i] = (255 shl 24) or
-                            (min(255, (m.tint[0] * g).toInt()) shl 16) or
-                            (min(255, (m.tint[1] * g).toInt()) shl 8) or
-                            min(255, (m.tint[2] * g).toInt())
+                            (min(255, (tint[0] * g).toInt()) shl 16) or
+                            (min(255, (tint[1] * g).toInt()) shl 8) or
+                            min(255, (tint[2] * g).toInt())
                     }
                 }
             }
@@ -214,6 +234,36 @@ object PoseSceneRenderer {
                 val px = x + dx - thickness / 2
                 val py = y + dy - thickness / 2
                 if (px in 0 until w && py in 0 until h) t.px[py * w + px] = LINE
+            }
+        }
+    }
+
+    /** Draws a line of the face where the skin just behind it is what is seen. */
+    private fun face(t: Target, proj: SceneProjector, f: Face) {
+        val color = if (f.kind == 0) 0x90B4553A.toInt() else LINE
+        // As thick as a pen line would be on a head this large.
+        val size = proj.project(Vec3(f.points[0], f.points[1], f.points[2])).let { if (it.z < SceneProjector.NEAR) return else 0.264f * proj.pixelsPerUnit / it.z }
+        val thick = max(1, (size / if (f.kind == 1) 80f else 170f).toInt())
+        val a = FloatArray(3)
+        val b = FloatArray(3)
+        for (i in 0 until f.points.size / 3 - 1) {
+            proj.project(f.points[i * 3], f.points[i * 3 + 1], f.points[i * 3 + 2], a, 0)
+            proj.project(f.points[i * 3 + 3], f.points[i * 3 + 4], f.points[i * 3 + 5], b, 0)
+            if (a[2] < SceneProjector.NEAR || b[2] < SceneProjector.NEAR) continue
+            val n = max(1, max(abs(b[0] - a[0]), abs(b[1] - a[1])).toInt())
+            if (n > t.w + t.h) continue
+            for (s in 0..n) {
+                val k = s.toFloat() / n
+                val x = (a[0] + (b[0] - a[0]) * k).toInt()
+                val y = (a[1] + (b[1] - a[1]) * k).toInt()
+                val d = a[2] + (b[2] - a[2]) * k
+                for (dy in 0 until thick) for (dx in 0 until thick) {
+                    val px = x + dx
+                    val py = y + dy
+                    if (px !in 0 until t.w || py !in 0 until t.h) continue
+                    val q = py * t.w + px
+                    if (t.obj[q].toInt() == f.obj && d <= 1f / t.near[q] + 0.004f) t.px[q] = over(color, t.px[q])
+                }
             }
         }
     }

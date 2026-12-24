@@ -12,8 +12,8 @@ import kotlin.math.sqrt
 /**
  * Solid 3D mannequin renderer (G03, ADR-0006).
  *
- * The body is a mesh modelled in Blender (tools/mannequin/build_mannequin.py → resources/mannequin/body.bin):
- * one smooth skin with anatomical masses plus rigid finger phalanges, deformed by linear blend skinning from
+ * The body is one closed skin with separate fingers (tools/mannequin/build_figures.py →
+ * resources/mannequin/male.bin, ADR-0030), deformed by linear blend skinning from
  * the forward-kinematics pose. If the mesh resource cannot be read, a capsule body is built instead. The
  * posed mesh is rasterised in software with a
  * depth buffer: per-pixel Lambert shading from a world-fixed light, a cast shadow on the floor along the
@@ -56,7 +56,10 @@ internal fun Vec3.cross(o: Vec3) = Vec3(y * o.z - z * o.y, z * o.x - x * o.z, x 
 internal fun Vec3.len() = sqrt(dot(this))
 internal fun Vec3.norm(): Vec3 { val l = len(); return if (l < 1e-6f) Vec3(0f, 1f, 0f) else this * (1f / l) }
 
-/** Skinned body mesh read from `resources/mannequin/body.bin` (format written by tools/mannequin/build_mannequin.py). */
+/** A line drawn on the skin. [kind]: 0 construction cross of the face, 1 eye, brow or mouth, 2 finer line (iris). */
+internal class SurfaceLine(val kind: Int, val points: FloatArray)
+
+/** Skinned mesh read from `resources/mannequin/` (written by tools/mannequin/build_figures.py). */
 internal class SkinnedMesh(
     val boneNames: List<String>,
     val restPositions: List<Vec3>,
@@ -66,18 +69,31 @@ internal class SkinnedMesh(
     val boneIndices: ByteArray,
     val boneWeights: ByteArray,
     val triangles: ShortArray,
+    val lines: List<SurfaceLine> = emptyList(),
 ) {
     val vertexCount: Int get() = parts.size
     val triangleCount: Int get() = triangles.size / 3
 
+    /** Above 0 where a figure in a plain suit is bare: beyond the collar and the cuffs. Straight edges, unlike [parts]. */
+    val bare: FloatArray by lazy {
+        val neck = restPositions[boneNames.indexOf("neck")].y
+        val wrist = restPositions[boneNames.indexOf("wrist_R")]
+        FloatArray(vertexCount) { i ->
+            val x = kotlin.math.abs(positions[i * 3])
+            val y = positions[i * 3 + 1]
+            val collar = y - (neck + 0.028f - 0.35f * positions[i * 3 + 2])
+            val cuff = if (parts[i].toInt() == 5 || parts[i].toInt() == 3 && x > wrist.x - 0.07f) wrist.y + 0.016f - y else -1f
+            kotlin.math.max(collar, cuff)
+        }
+    }
+
     companion object {
-        const val RESOURCE = "/mannequin/body.bin"
 
         fun read(bytes: ByteArray): SkinnedMesh {
             val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             val magic = ByteArray(4).also { b.get(it) }
             require(String(magic, Charsets.US_ASCII) == "ARTM") { "not a mannequin mesh" }
-            require(b.short.toInt() == 1) { "unsupported mannequin mesh version" }
+            require(b.short.toInt() == 2) { "unsupported mannequin mesh version" }
             val nBones = b.short.toInt() and 0xFFFF
             val names = ArrayList<String>(nBones)
             val rest = ArrayList<Vec3>(nBones)
@@ -98,15 +114,26 @@ internal class SkinnedMesh(
             }
             val nt = b.int
             val tris = ShortArray(nt * 3) { b.short }
-            return SkinnedMesh(names, rest, pos, nrm, part, idx, wts, tris)
+            val lines = List(b.short.toInt() and 0xFFFF) {
+                val kind = b.get().toInt()
+                val points = FloatArray((b.get().toInt() and 0xFF) * 3)
+                for (k in points.indices) points[k] = b.float
+                SurfaceLine(kind, points)
+            }
+            return SkinnedMesh(names, rest, pos, nrm, part, idx, wts, tris, lines)
         }
 
         /** Loaded once from the classpath (packaged as a Java resource, so it also works in JVM tests). */
-        val bundled: SkinnedMesh? by lazy {
-            runCatching {
-                SkinnedMesh::class.java.getResourceAsStream(RESOURCE)?.use { read(it.readBytes()) }
-            }.getOrNull()
+        fun load(name: String): SkinnedMesh? = synchronized(loaded) {
+            loaded.getOrPut(name) {
+                runCatching { SkinnedMesh::class.java.getResourceAsStream("/mannequin/$name.bin")?.use { read(it.readBytes()) } }.getOrNull()
+            }
         }
+
+        private val loaded = HashMap<String, SkinnedMesh?>()
+
+        /** The figure of the practice screen. */
+        val bundled: SkinnedMesh? get() = load("male")
     }
 }
 

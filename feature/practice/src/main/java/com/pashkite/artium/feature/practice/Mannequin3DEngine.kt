@@ -76,12 +76,15 @@ data class MannequinPosePreset(
  */
 object Mannequin3DEngine {
 
+    private data class Finger(val id: String, val nameKo: String, val knuckle: Vec3, val first: Float, val second: Float)
+
+    /** Joints of the male figure; its rest positions are those of tools/mannequin/build_figures.py. */
     fun createDefaultSkeleton(): List<ArticulatedJoint> = buildList {
         add(ArticulatedJoint("pelvis", "골반", null, Vec3(0f, 0f, 0f), radius = 0.14f))
         add(ArticulatedJoint("spine", "허리", "pelvis", Vec3(0f, 0.25f, 0f), limits = JointLimits(-45f, 45f, -35f, 35f, -30f, 30f), radius = 0.12f))
         add(ArticulatedJoint("chest", "흉곽", "spine", Vec3(0f, 0.28f, 0f), limits = JointLimits(-30f, 35f, -30f, 30f, -25f, 25f), radius = 0.15f))
-        add(ArticulatedJoint("neck", "목", "chest", Vec3(0f, 0.20f, 0f), limits = JointLimits(-45f, 50f, -65f, 65f, -35f, 35f), radius = 0.07f))
-        add(ArticulatedJoint("head", "머리", "neck", Vec3(0f, 0.18f, 0f), limits = JointLimits(-35f, 40f, -50f, 50f, -25f, 25f), radius = 0.12f))
+        add(ArticulatedJoint("neck", "목", "chest", Vec3(0f, 0.19f, 0f), limits = JointLimits(-45f, 50f, -65f, 65f, -35f, 35f), radius = 0.07f))
+        add(ArticulatedJoint("head", "머리", "neck", Vec3(0f, 0.155f, 0f), limits = JointLimits(-35f, 40f, -50f, 50f, -25f, 25f), radius = 0.12f))
 
         for (side in listOf("L" to -1f, "R" to 1f)) {
             val s = side.first
@@ -92,33 +95,33 @@ object Mannequin3DEngine {
 
             // Arms (with anatomical clavicle for shoulder elevation/shrug)
             add(ArticulatedJoint("clavicle_$s", "${sideKo}쇄골", "chest", Vec3(sign * 0.08f, 0.14f, 0f), limits = JointLimits(-20f, 20f, -25f, 25f, -25f, 30f), radius = 0.06f))
-            add(ArticulatedJoint("shoulder_$s", "${sideKo}어깨", "clavicle_$s", Vec3(sign * 0.14f, 0f, 0f), limits = JointLimits(-170f, 170f, -90f, 90f, -150f, 150f), radius = 0.08f))
-            add(ArticulatedJoint("elbow_$s", "${sideKo}팔꿈치", "shoulder_$s", Vec3(sign * 0.04f, -0.28f, 0f), limits = JointLimits(-145f, 0f, -20f, 20f, -10f, 10f), radius = 0.06f))
-            add(ArticulatedJoint("wrist_$s", "${sideKo}손목", "elbow_$s", Vec3(0f, -0.26f, 0f), limits = JointLimits(-70f, 70f, -45f, 45f, -35f, 35f), radius = 0.045f))
+            add(ArticulatedJoint("shoulder_$s", "${sideKo}어깨", "clavicle_$s", Vec3(sign * 0.135f, 0f, 0f), limits = JointLimits(-170f, 170f, -90f, 90f, -150f, 150f), radius = 0.08f))
+            add(ArticulatedJoint("elbow_$s", "${sideKo}팔꿈치", "shoulder_$s", Vec3(sign * 0.035f, -0.30f, 0f), limits = JointLimits(-145f, 0f, -20f, 20f, -10f, 10f), radius = 0.06f))
+            add(ArticulatedJoint("wrist_$s", "${sideKo}손목", "elbow_$s", Vec3(sign * 0.018f, -0.27f, 0f), limits = JointLimits(-70f, 70f, -45f, 45f, -35f, 35f), radius = 0.045f))
 
             // 5 Fingers × 3 phalanges per hand (B09 hand/finger rig requirement!)
             val fingers = listOf(
-                Triple("thumb", "엄지", -0.04f),
-                Triple("index", "검지", -0.02f),
-                Triple("middle", "중지", 0.0f),
-                Triple("ring", "약지", 0.02f),
-                Triple("pinky", "새끼", 0.04f),
+                // Knuckle from the wrist (x away from the body), then the lengths of the first two bones.
+                Finger("thumb", "엄지", Vec3(-0.036f, -0.040f, -0.020f), 0.036f, 0.028f),
+                Finger("index", "검지", Vec3(-0.034f, -0.094f, 0.002f), 0.040f, 0.026f),
+                Finger("middle", "중지", Vec3(-0.011f, -0.098f, 0.004f), 0.045f, 0.029f),
+                Finger("ring", "약지", Vec3(0.012f, -0.095f, 0.002f), 0.041f, 0.027f),
+                Finger("pinky", "새끼", Vec3(0.034f, -0.086f, -0.002f), 0.032f, 0.021f),
             )
-            for ((fId, fKo, fOff) in fingers) {
+            for ((fId, fKo, knuckle, first, second) in fingers) {
                 val baseId = "${fId}_1_$s"
                 val midId = "${fId}_2_$s"
                 val tipId = "${fId}_3_$s"
-                // The thumb sits lower on the palm and slightly toward the palm side (palm faces back when the arm hangs).
-                val baseOffset = if (fId == "thumb") Vec3(sign * -0.035f, -0.035f, -0.022f) else Vec3(sign * fOff, -0.07f, 0.01f)
+                val baseOffset = Vec3(sign * knuckle.x, knuckle.y, knuckle.z)
                 add(ArticulatedJoint(baseId, "${sideKo}$fKo 기절", "wrist_$s", baseOffset, limits = JointLimits(0f, 90f, -15f, 15f, -20f, 20f), radius = 0.014f))
-                add(ArticulatedJoint(midId, "${sideKo}$fKo 중절", baseId, Vec3(0f, -0.035f, 0f), limits = JointLimits(0f, 105f, 0f, 0f, 0f, 0f), radius = 0.012f))
-                add(ArticulatedJoint(tipId, "${sideKo}$fKo 말절", midId, Vec3(0f, -0.028f, 0f), limits = JointLimits(0f, 80f, 0f, 0f, 0f, 0f), radius = 0.010f))
+                add(ArticulatedJoint(midId, "${sideKo}$fKo 중절", baseId, Vec3(0f, -first, 0f), limits = JointLimits(0f, 105f, 0f, 0f, 0f, 0f), radius = 0.012f))
+                add(ArticulatedJoint(tipId, "${sideKo}$fKo 말절", midId, Vec3(0f, -second, 0f), limits = JointLimits(0f, 80f, 0f, 0f, 0f, 0f), radius = 0.010f))
             }
 
             // Legs
-            add(ArticulatedJoint("hip_$s", "${sideKo}고관절", "pelvis", Vec3(sign * 0.12f, -0.06f, 0f), limits = JointLimits(-120f, 45f, -45f, 45f, -45f, 45f), radius = 0.09f))
-            add(ArticulatedJoint("knee_$s", "${sideKo}무릎", "hip_$s", Vec3(0f, -0.42f, 0f), limits = JointLimits(0f, 145f, 0f, 0f, 0f, 0f), radius = 0.07f))
-            add(ArticulatedJoint("ankle_$s", "${sideKo}발목", "knee_$s", Vec3(0f, -0.40f, 0f), limits = JointLimits(-45f, 55f, -20f, 20f, -25f, 25f), radius = 0.055f))
+            add(ArticulatedJoint("hip_$s", "${sideKo}고관절", "pelvis", Vec3(sign * 0.10f, -0.06f, 0f), limits = JointLimits(-120f, 45f, -45f, 45f, -45f, 45f), radius = 0.09f))
+            add(ArticulatedJoint("knee_$s", "${sideKo}무릎", "hip_$s", Vec3(0f, -0.45f, 0f), limits = JointLimits(0f, 145f, 0f, 0f, 0f, 0f), radius = 0.07f))
+            add(ArticulatedJoint("ankle_$s", "${sideKo}발목", "knee_$s", Vec3(0f, -0.42f, 0f), limits = JointLimits(-45f, 55f, -20f, 20f, -25f, 25f), radius = 0.055f))
             add(ArticulatedJoint("foot_$s", "${sideKo}발끝", "ankle_$s", Vec3(0f, -0.05f, 0.14f), limits = JointLimits(-30f, 45f, 0f, 0f, 0f, 0f), radius = 0.045f))
         }
     }
