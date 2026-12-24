@@ -50,6 +50,10 @@ import com.pashkite.artium.core.model.StudioMode
 import com.pashkite.artium.core.model.Vec2
 import com.pashkite.artium.core.model.repository.ProjectRepository
 import com.pashkite.artium.core.model.repository.SettingsRepository
+import com.pashkite.artium.feature.practice.PoseScene
+import com.pashkite.artium.feature.practice.PoseSceneEngine
+import com.pashkite.artium.feature.practice.PoseSceneRenderer
+import com.pashkite.artium.feature.practice.StoredPoseScene
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -165,6 +169,8 @@ data class StudioUiState(
     val diagMaxTiltDegrees: Float = 0f,
     /** Panel layout; starts empty and is sized to the open canvas when panels are added. */
     val webtoonDoc: WebtoonDocument = WebtoonDocument(),
+    /** 3D composition being edited over the canvas; null = closed. */
+    val poseScene: PoseSceneSession? = null,
     val statusBannerKo: String? = null,
 )
 
@@ -1058,6 +1064,7 @@ class StudioViewModel(
                 }
                 res.onSuccess { (psd, doc) ->
                     drawingController.loadDocument(doc)
+                    restoreDocumentExtras(doc.extras)
                     val saved = persistCurrentLocked(isAutoSave = true)
                     beginAutoRecording(enabled = true)
                     val warn = if (psd.warnings.isEmpty()) "" else " 참고: " + psd.warnings.joinToString(" ")
@@ -1870,6 +1877,148 @@ class StudioViewModel(
         }
     }
 
+    // ---- 3D composition (ADR-0029) ----
+
+    /** The scene last put on the canvas; saved with the artwork so it can be edited again. */
+    private var storedPoseScene: StoredPoseScene? = null
+
+    private val poseStore = com.pashkite.artium.feature.practice.MannequinPoseStore(File(appContext.filesDir, "mannequin_poses"))
+
+    /** Opens the 3D composition over the canvas: the one already in this artwork, or a new one. */
+    fun openPoseScene() {
+        if (_uiState.value.poseScene != null) return
+        if (_uiState.value.transform != null) cancelTransform()
+        val st = drawingController.state.value
+        val stored = storedPoseScene
+        val session = PoseSceneSession(
+            initial = stored?.scene ?: PoseScene().framed(),
+            docWidth = st.widthPx.toFloat(),
+            docHeight = st.heightPx.toFloat(),
+            replacesLayer = stored?.layerId?.takeIf { id -> st.layers.any { it.id == id } },
+        )
+        _uiState.value = _uiState.value.copy(
+            poseScene = session,
+            showLayerPanel = false,
+            showBrushPanel = false,
+            showColorPanel = false,
+            showTimelapsePanel = false,
+            showFilePanel = false,
+            showEditPanel = false,
+        )
+        viewModelScope.launch { session.savedPoses = withContext(ioDispatcher) { poseStore.list() } }
+    }
+
+    fun closePoseScene() {
+        _uiState.value = _uiState.value.copy(poseScene = null)
+    }
+
+    fun savePose(name: String) {
+        val session = _uiState.value.poseScene ?: return
+        val figure = session.figure ?: return
+        viewModelScope.launch {
+            withContext(ioDispatcher) { runCatching { poseStore.save(name, PoseSceneEngine.skeletonOf(figure)).name to poseStore.list() } }
+                .onSuccess { (saved, all) ->
+                    session.savedPoses = all
+                    banner("자세 '$saved'을(를) 저장했습니다. 연습 화면의 3D 인체에서도 쓸 수 있습니다.")
+                }
+                .onFailure { banner("자세를 저장하지 못했습니다: ${it.message}") }
+        }
+    }
+
+    fun loadPose(pose: com.pashkite.artium.feature.practice.SavedMannequinPose) {
+        val session = _uiState.value.poseScene ?: return
+        viewModelScope.launch {
+            withContext(ioDispatcher) { runCatching { poseStore.load(pose, com.pashkite.artium.feature.practice.Mannequin3DEngine.createDefaultSkeleton()) } }
+                .onSuccess { session.setPose(PoseSceneEngine.rotationsOf(it)) }
+                .onFailure { banner("자세를 불러오지 못했습니다: ${it.message}") }
+        }
+    }
+
+    /**
+     * Puts the scene on its own layer. Edited again, it takes the place of the layer it was on, with
+     * that layer's opacity and visibility; the layer being drawn on stays selected.
+     */
+    fun applyPoseScene() {
+        val session = _uiState.value.poseScene ?: return
+        if (session.applying) return
+        session.applying = true
+        val scene = session.scene
+        val st = drawingController.state.value
+        viewModelScope.launch {
+            val made = withContext(ioDispatcher) {
+                runCatching {
+                    val bmp = PoseSceneRenderer.renderSmooth(scene, st.widthPx, st.heightPx)
+                    val size = bmp.width to bmp.height
+                    val png = LayerFilters.encodePngBase64(bmp)
+                    bmp.recycle()
+                    png to size
+                }
+            }
+            session.applying = false
+            val (png, size) = made.getOrElse {
+                banner("3D 구도를 그리지 못했습니다: ${it.message}")
+                return@launch
+            }
+            // The user may have closed the editor or opened another artwork while it was drawn.
+            if (_uiState.value.poseScene !== session) return@launch
+            val now = drawingController.state.value
+            val old = now.layers.firstOrNull { it.id == session.replacesLayer }
+            val reference = session.asReference
+            val id = ArtiumId.newUuid()
+            fun time() = System.currentTimeMillis()
+            drawingController.execute(
+                DocumentCommand.PlaceImage(
+                    sequenceId = drawingController.nextSeq(),
+                    timestampMs = time(),
+                    layerId = id,
+                    isPrivateOrReference = reference,
+                    name = "3D 구도",
+                    pngBase64 = png,
+                    matrix = com.pashkite.artium.core.model.Matrix2D(
+                        listOf(st.widthPx.toFloat() / size.first, 0f, 0f, 0f, st.heightPx.toFloat() / size.second, 0f, 0f, 0f, 1f),
+                    ),
+                    insertIndex = old?.let { now.layers.indexOf(it) } ?: now.layers.size,
+                    asReferenceLayer = reference,
+                ),
+            )
+            val placed = drawingController.state.value.layers.first { it.id == id }.props
+            val opacity = old?.props?.opacity ?: if (reference) 0.5f else 1f
+            val visible = old?.props?.visible ?: true
+            if (opacity != placed.opacity || visible != placed.visible) {
+                drawingController.execute(
+                    DocumentCommand.UpdateLayerProps(
+                        sequenceId = drawingController.nextSeq(),
+                        timestampMs = time(),
+                        layerId = id,
+                        isPrivateOrReference = reference,
+                        props = placed.copy(opacity = opacity, visible = visible),
+                    ),
+                )
+            }
+            if (old != null) {
+                drawingController.execute(
+                    DocumentCommand.DeleteLayer(
+                        sequenceId = drawingController.nextSeq(),
+                        timestampMs = time(),
+                        layerId = old.id,
+                        isPrivateOrReference = old.isExcludedFromTimelapse(),
+                    ),
+                )
+                drawingController.selectLayer(if (now.activeLayerId == old.id) id else now.activeLayerId)
+            } else {
+                addLayer(LayerType.RASTER)
+            }
+            storedPoseScene = StoredPoseScene(scene, id)
+            closePoseScene()
+            notifyCanvasEdited()
+            banner(
+                if (old != null) "3D 구도 레이어를 바꿨습니다."
+                else if (reference) "3D 구도를 참고 레이어로 깔고 위에 새 레이어를 만들었습니다. 내보내기에는 들어가지 않습니다."
+                else "3D 구도를 레이어로 넣고 위에 새 레이어를 만들었습니다.",
+            )
+        }
+    }
+
     // ---- guides ----
 
     fun updateGuides(transform: (GuideSettings) -> GuideSettings) {
@@ -2262,6 +2411,7 @@ class StudioViewModel(
         if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
             extras["webtoon.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeWebtoon(webtoon)
         }
+        storedPoseScene?.let { extras[StoredPoseScene.ENTRY] = it.encode().toByteArray() }
         val anim = animationController.state.value
         if (anim.frames.isNotEmpty()) {
             val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(
@@ -2288,7 +2438,8 @@ class StudioViewModel(
     private fun restoreDocumentExtras(extras: Map<String, ByteArray>) {
         framePngCache.clear()
         val webtoon = extras["webtoon.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(it) } ?: WebtoonDocument()
-        _uiState.value = _uiState.value.copy(webtoonDoc = webtoon)
+        _uiState.value = _uiState.value.copy(webtoonDoc = webtoon, poseScene = null)
+        storedPoseScene = extras[StoredPoseScene.ENTRY]?.let { runCatching { StoredPoseScene.decode(String(it)) }.getOrNull() }
 
         val meta = extras["animation.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(it) }
         val st = drawingController.state.value

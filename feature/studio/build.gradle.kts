@@ -47,6 +47,8 @@ dependencies {
     implementation(project(":core:content"))
     // Lesson cards (diagram, stroke demo, references) shown beside the canvas (ADR-0017).
     implementation(project(":feature:learning"))
+    // The 3D figures of the composition tool are the practice screen's mannequin (ADR-0029).
+    implementation(project(":feature:practice"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

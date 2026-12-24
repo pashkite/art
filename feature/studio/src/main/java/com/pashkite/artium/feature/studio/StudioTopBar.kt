@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
@@ -471,6 +472,7 @@ internal fun StudioMoreSheet(
                 tint = if (ui.timelapseState == TimelapseRecordingState.RECORDING) RecRed else null,
                 onClick = act(viewModel::toggleTimelapsePanel),
             )
+            SheetAction(Icons.Filled.Accessibility, "3D로 구도 잡기", "인물·소품·카메라를 캔버스 위에서 바로 배치", onClick = act(viewModel::openPoseScene))
             if (!wide) {
                 SheetAction(Icons.Filled.Brush, "브러시", canvas.selectedBrush.nameKo, onClick = act(viewModel::toggleBrushPanel))
                 SheetAction(Icons.Filled.AutoAwesome, "선택·필터·불러오기·가이드", null, onClick = act(viewModel::toggleEditPanel))

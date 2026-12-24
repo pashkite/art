@@ -460,7 +460,8 @@ class DrawingEngineController(
 ) {
     private var nextSequenceId: Long = 1L
     private val commandHistory = mutableListOf<DocumentCommand>()
-    private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes)
+    private val copyAhead = LayerCopyAhead()
+    private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes, copyBitmap = { copyAhead.copyOf(it) })
     private val vectorCache = VectorLayerCache()
 
     /** Where the pixels of a raster layer changed in the last command, undo or redo ([renderScreen]). */
@@ -526,9 +527,9 @@ class DrawingEngineController(
             val idx = working.indexOfFirst { it.id == command.layerId }
             val bmp = working.getOrNull(idx)?.rasterBitmap
             if (bmp != null) {
-                val copy = bmp.copy(Bitmap.Config.ARGB_8888, true)
+                val copy = copyAhead.copyOf(bmp)
                 working[idx] = working[idx].copy(rasterBitmap = copy)
-                if (command is DocumentCommand.AddStroke && bmp.config == Bitmap.Config.ARGB_8888 && copy != null) {
+                if (command is DocumentCommand.AddStroke && bmp.config == Bitmap.Config.ARGB_8888) {
                     damage = StrokeDamage(bmp, copy)
                 }
             }
@@ -724,6 +725,7 @@ class DrawingEngineController(
     ) {
         history.clear()
         lastRasterChange = null
+        copyAhead.clear()
         vectorCache.clear()
         commandHistory.clear()
         documentExtras = emptyMap()
@@ -768,6 +770,7 @@ class DrawingEngineController(
     fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
         history.clear()
         lastRasterChange = null
+        copyAhead.clear()
         vectorCache.clear()
         commandHistory.clear()
         documentExtras = data.extras
@@ -848,6 +851,8 @@ class DrawingEngineController(
         if (!live.refresh(s.layers, s.activeLayerId, vectorCache, lastRasterChange)) {
             live.show(renderComposite(), s.layers, s.activeLayerId, vectorCache)
         }
+        // Only a document on screen gets the next stroke soon enough to be worth a spare copy.
+        copyAhead.prepare(s.layers.firstOrNull { it.id == s.activeLayerId }?.rasterBitmap)
         return live.bitmap
     }
 

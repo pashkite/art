@@ -32,6 +32,8 @@ import com.pashkite.artium.core.drawing.layer.SparseRaster
 internal class LayerUndoHistory(
     private val maxDepth: Int,
     private val maxBytes: Long,
+    /** Makes the mutable copy of a layer bitmap that undo and redo paste into. */
+    private val copyBitmap: (Bitmap) -> Bitmap = { it.copy(Bitmap.Config.ARGB_8888, true) },
 ) {
     class PixelPatch(val left: Int, val top: Int, val before: Bitmap, val after: Bitmap) {
         val bytes: Long get() = before.allocationByteCount.toLong() + after.allocationByteCount.toLong()
@@ -174,7 +176,7 @@ internal class LayerUndoHistory(
             val changed = step.patches[layer.id]
             when {
                 changed != null -> {
-                    val copy = currentBitmap(layer.id).copy(Bitmap.Config.ARGB_8888, true)
+                    val copy = copyBitmap(currentBitmap(layer.id))
                     for (patch in changed) {
                         paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
                     }

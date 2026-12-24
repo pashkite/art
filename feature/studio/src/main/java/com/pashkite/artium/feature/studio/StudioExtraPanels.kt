@@ -599,6 +599,8 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
             val pickWindow = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
                 if (uri != null) viewModel.openReferenceWindow(uri)
             }
+            Text("3D 구도 (인물·소품·카메라)", style = MaterialTheme.typography.labelLarge)
+            Button(onClick = viewModel::openPoseScene) { Text("3D로 구도 잡기") }
             Text("참고 창 (캔버스 위에 띄우는 그림)", style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = { pickWindow.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("사진 띄우기") }
