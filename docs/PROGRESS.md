@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 획 끝 끊김 수정
+
+Studio 캔버스가 펜을 뗀 좌표를 획·올가미·도형 끝점에 넣는다. 뗄 때 필압이 0이면 직전 필압을 쓴다. 실제 화면 구성요소에 MotionEvent를 보내는 StudioCanvasInputTest를 추가했다(수정 전 5개 중 4개 실패). JVM 테스트 300개와 lintDebug 통과. S펜 실기기 확인은 남아 있다.
+
 ## 화면 이미지 타일 갱신 (ADR-0027)
 
 Studio 화면이 비트맵 하나를 유지하고 바뀐 타일만 다시 합성한다. 4K 64층 10만 획에서 펜 시작 p50 36→1ms, 획 확정 54→6ms, Undo 49→1ms, 래스터 8층 획 확정 145→27ms(JVM). JVM 테스트 295개와 lintDebug 통과. RC 유지.

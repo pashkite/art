@@ -332,6 +332,35 @@ fun StudioCanvasView(
         return LiveStrokePoints(preview.strokeId, preview.committedRawPoints, preview.committedRenderedPoints)
     }
 
+    /** Extends the drag in progress (stroke, selection, shape, transform) by [pts]. */
+    fun followPointer(event: MotionEvent, pts: List<RawStylusPoint>) {
+        if (pts.isEmpty()) return
+        if (activeTool == StudioTool.MOVE && editing.transform != null && activeRawPoints.isNotEmpty()) {
+            val prev = activeRawPoints.last()
+            editing.onTransformDrag(pts.last().x - prev.x, pts.last().y - prev.y)
+        }
+        activeRawPoints.addAll(pts)
+        emitTelemetryIfEnabled(event, pts.last(), pts)
+        if (preview.isActive) {
+            preview.add(pts)
+            showPreviewChanges()
+        }
+    }
+
+    /**
+     * Follows the pointer to where it was lifted. When the app falls behind, the moves just before the
+     * lift may never arrive, and only the lift itself says where the line ends.
+     */
+    fun followToLift(event: MotionEvent, pointerIndex: Int) {
+        val last = activeRawPoints.lastOrNull() ?: return
+        if (pointerIndex < 0) return
+        val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, pointerIndex, viewState.viewport)
+        val lift = pts.last()
+        if (hypot(lift.x - last.x, lift.y - last.y) < 0.01f) return
+        // A lifted pen usually reports no pressure: that is not a light touch, so keep the last one.
+        followPointer(event, if (lift.pressure > 0f) pts else pts.dropLast(1) + lift.copy(pressure = last.pressure))
+    }
+
     fun startNavigation(event: MotionEvent) {
         cancelActiveStroke()
         for (k in 0..1) {
@@ -514,23 +543,14 @@ fun StudioCanvasView(
                         } else if (activePointerId != -1) {
                             val idx = event.findPointerIndex(activePointerId)
                             if (idx >= 0) {
-                                val pts = StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, viewport)
-                                if (activeTool == StudioTool.MOVE && editing.transform != null && activeRawPoints.isNotEmpty() && pts.isNotEmpty()) {
-                                    val prev = activeRawPoints.last()
-                                    editing.onTransformDrag(pts.last().x - prev.x, pts.last().y - prev.y)
-                                }
-                                activeRawPoints.addAll(pts)
-                                pts.lastOrNull()?.let { emitTelemetryIfEnabled(event, it, pts) }
-                                if (preview.isActive) {
-                                    preview.add(pts)
-                                    showPreviewChanges()
-                                }
+                                followPointer(event, StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, viewport))
                             }
                         }
                         true
                     }
                     MotionEvent.ACTION_POINTER_UP -> {
                         val liftedId = event.getPointerId(event.actionIndex)
+                        if (liftedId == activePointerId) followToLift(event, event.actionIndex)
                         if (liftedId == activePointerId && activeRawPoints.isNotEmpty() && activeTool !in GEOMETRY_TOOLS) {
                             // The pen left the screen before the resting hand did: finish the stroke now.
                             commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection, finishPreview(), postCorrection)
@@ -549,6 +569,7 @@ fun StudioCanvasView(
                         val tapDuration = event.eventTime - gestureStartTimeMs
                         val wasTap = !gestureMoved
                         var edited = false
+                        if (activePointerId != -1) followToLift(event, event.findPointerIndex(activePointerId))
                         if (maxPointersInGesture == 2 && wasTap && tapDuration < 280L && twoFingerUndoEnabled) {
                             edited = controller.undo()
                         } else if (maxPointersInGesture >= 3 && wasTap && tapDuration < 320L && threeFingerRedoEnabled) {

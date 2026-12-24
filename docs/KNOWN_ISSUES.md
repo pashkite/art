@@ -48,7 +48,7 @@ Artium은 자동화 테스트 통과와 실기기 검증 완료를 엄격히 구
 | [문제 1] 작품 저장·불러오기·자동 저장·PNG 갤러리 내보내기 | **자동화 테스트 통과 / 실기기 검증 대기** | `filesDir/artworks/*.artium` 저장·불러오기·3.5초 자동 저장·`MediaStore.Images` PNG 내보내기 구현 및 단위 테스트 통과. 갤럭시 탭 실기기 재검증 대기. |
 | [문제 2] S펜 기울기 및 방향 브러시 표현 | **자동화 테스트 통과 / 실기기 검증 대기** | `StylusMotionExtractor`·`BrushTiltDynamics`·`StrokeRasterizer` 타원형 측면 셰이딩 및 `DEBUG` 진단 HUD 구현·합성 테스트 통과. 실제 S펜 하드웨어 검증 대기. |
 | [문제 3] 타임랩스 녹화 및 MP4 갤러리 저장 | **자동화 테스트 통과 / 실기기 검증 대기** | `COLOR_FormatSurface` `MediaCodec`+`MediaMuxer`, `Mp4VideoValidator`, `MediaStore.Video` 등록 및 UI 연결 완료. 실제 갤럭시 탭 하드웨어 인코딩·재생 검증 대기. |
-| [정상 1] 펜을 뗄 때 선 끝점 입력 (`ACTION_UP`) | **실기기 검증 완료 (회귀 테스트 유지)** | 기존 로직 유지 및 회귀 테스트 확보. RC2 설치 후 재확인 권장. |
+| [정상 1] 펜을 뗄 때 선 끝점 입력 (`ACTION_UP`) | **수정, 실기기 재확인 필요 (2026-12-24)** | Studio 캔버스가 `ACTION_UP` 좌표를 쓰지 않아, 이동 이벤트가 밀리면 획 끝이 잘렸다. 뗀 위치까지 잇도록 고쳤고 `StudioCanvasInputTest`로 확인한다. |
 | [정상 2] 팜 리젝션 | **실기기 검증 완료 (회귀 테스트 유지)** | 기존 `InputFilterPolicy` 유지 및 회귀 테스트 확보. RC2 설치 후 재확인 권장. |
 
 ## 2. 개발 환경 제약 (DevBox / CI)
