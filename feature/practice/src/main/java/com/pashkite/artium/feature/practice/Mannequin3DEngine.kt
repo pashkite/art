@@ -86,7 +86,9 @@ object Mannequin3DEngine {
         for (side in listOf("L" to -1f, "R" to 1f)) {
             val s = side.first
             val sign = side.second
-            val sideKo = if (s == "L") "왼" else "오른"
+            // The figure faces +z, so its own right side is at -x: "L"/"R" in the ids are as seen by the viewer
+            // (kept, because saved poses use them), the names shown are the figure's own sides.
+            val sideKo = if (s == "L") "오른" else "왼"
 
             // Arms (with anatomical clavicle for shoulder elevation/shrug)
             add(ArticulatedJoint("clavicle_$s", "${sideKo}쇄골", "chest", Vec3(sign * 0.08f, 0.14f, 0f), limits = JointLimits(-20f, 20f, -25f, 25f, -25f, 30f), radius = 0.06f))

@@ -145,6 +145,8 @@ fun StudioScreen(
     lessonId: String? = null,
     viewModel: StudioViewModel = hiltViewModel(),
     lessonGuideViewModel: LessonGuideViewModel = hiltViewModel(),
+    /** Zoom and position of the drawing canvas; null = its own, fitted when the canvas opens. */
+    canvasView: CanvasViewState? = null,
 ) {
     val ui by viewModel.uiState.collectAsState()
     val canvasState by viewModel.drawingController.state.collectAsState()
@@ -187,9 +189,11 @@ fun StudioScreen(
     val wide = maxWidth >= 900.dp
     val roomy = maxWidth >= 1100.dp
     var moreOpen by rememberMoreSheetOpen()
+    // Only the canvas: focus mode, or the 3D composition, which brings its own controls.
+    val plain = ui.focusMode || ui.poseScene != null
     val projectDpi = activeProjects.firstOrNull { it.id == canvasState.projectId }?.dpi
     Column(modifier = Modifier.fillMaxSize()) {
-        if (!ui.focusMode) {
+        if (!plain) {
             StudioUnifiedTopBar(
                 ui = ui,
                 canvas = canvasState,
@@ -201,7 +205,7 @@ fun StudioScreen(
                 onMore = { moreOpen = true },
             )
         }
-        if (moreOpen && !ui.focusMode) {
+        if (moreOpen && !plain) {
             StudioMoreSheet(
                 ui = ui,
                 canvas = canvasState,
@@ -232,6 +236,7 @@ fun StudioScreen(
                 lesson = lessonGuide?.let { g ->
                     LessonGuideState(g, lessonStep, lessonGuideViewModel::setStep, lessonGuideViewModel::close)
                 },
+                givenView = canvasView,
             )
             StudioWorkspaceTab.GALLERY -> GalleryWorkspaceContent(
                 activeProjects = activeProjects,
@@ -299,10 +304,12 @@ private fun DrawingWorkspaceContent(
     ui: StudioUiState,
     viewModel: StudioViewModel,
     lesson: LessonGuideState? = null,
+    givenView: CanvasViewState? = null,
 ) {
+    val canvasView = givenView ?: rememberCanvasViewState()
+    val plain = ui.focusMode || ui.poseScene != null
     val canvasState by viewModel.drawingController.state.collectAsState()
     val context = LocalContext.current
-    val canvasView = rememberCanvasViewState()
     val psdPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -331,7 +338,7 @@ private fun DrawingWorkspaceContent(
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        if (wide && !ui.focusMode) {
+        if (wide && !plain) {
             StudioToolStrip(ui, viewModel, subToolOpen = subToolOpen, onToggleSubTool = toggleSubTool)
             if (subToolOpen) SubToolPanel(ui, canvasState, viewModel, onCollapse = toggleSubTool)
         }
@@ -373,7 +380,7 @@ private fun DrawingWorkspaceContent(
                 ),
                 modifier = Modifier.fillMaxSize(),
             )
-            CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp).alpha(pillAlpha))
+            if (ui.poseScene == null) CanvasNavigationBar(canvasView, Modifier.align(Alignment.BottomStart).padding(10.dp).alpha(pillAlpha))
             ui.transform?.let { t ->
                 TransformBar(t, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
@@ -387,7 +394,7 @@ private fun DrawingWorkspaceContent(
                 PenDiagnosticsPanel(ui, canvasState.selectedBrush, Modifier.align(Alignment.TopStart).padding(12.dp))
             }
 
-            if (ui.focusMode) {
+            if (ui.focusMode && ui.poseScene == null) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     tonalElevation = 4.dp,
@@ -404,7 +411,7 @@ private fun DrawingWorkspaceContent(
 
             // Phone modes (top bar 간단 | 전문가): 간단 floats size/opacity on the thumb side's edge; 전문가 shows the
             // micro tool rail on the other edge. Both fade while a stroke is drawn.
-            if (!ui.focusMode && !wide) {
+            if (!plain && !wide) {
                 val leftHanded = ui.handMode == HandMode.LEFT
                 if (ui.studioMode == StudioMode.BEGINNER) {
                     FloatingSizeOpacitySliders(
@@ -706,7 +713,7 @@ private fun DrawingWorkspaceContent(
                     onClose = viewModel::closeReferenceWindow,
                 )
             }
-            if (lesson != null && !wide && !ui.focusMode) {
+            if (lesson != null && !wide && !plain) {
                 LessonPipCard(
                     guide = lesson.guide,
                     step = lesson.step,
@@ -716,6 +723,18 @@ private fun DrawingWorkspaceContent(
                     // Opposite the 간단 sliders / 전문가 tool rail, so the card never covers them.
                     atStart = lessonPipAtStart(ui.studioMode, ui.handMode),
                     modifier = Modifier.matchParentSize().padding(8.dp),
+                )
+            }
+            ui.poseScene?.let { session ->
+                PoseSceneOverlay(
+                    session = session,
+                    viewState = canvasView,
+                    wide = wide,
+                    onClose = viewModel::closePoseScene,
+                    onApply = viewModel::applyPoseScene,
+                    onSavePose = viewModel::savePose,
+                    onLoadPose = viewModel::loadPose,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
             quickMenuAt?.let { at ->
@@ -734,10 +753,10 @@ private fun DrawingWorkspaceContent(
                 )
             }
         }
-        if (lesson != null && wide && !ui.focusMode) {
+        if (lesson != null && wide && !plain) {
             LessonSplitPane(lesson.guide, lesson.step, lesson.onStep, lesson.onClose, viewModel)
         }
-        if (wide && !ui.focusMode) {
+        if (wide && !plain) {
             if (ui.colorLayerPanelExpanded) {
                 ColorAndLayerPanel(ui, canvasState, viewModel, onCollapse = { viewModel.setColorLayerPanelExpanded(false) })
             } else {
@@ -745,7 +764,7 @@ private fun DrawingWorkspaceContent(
             }
         }
         }
-        if (!wide && !ui.focusMode) {
+        if (!wide && !plain) {
             if (ui.studioMode == StudioMode.BEGINNER) {
                 SimpleThumbDock(ui, canvasState, viewModel)
             } else {

@@ -1,5 +1,6 @@
 package com.pashkite.artium.feature.studio
 
+import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Gradient
@@ -160,6 +161,17 @@ internal fun StudioToolStrip(
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFFE6E6E8))
+        }
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (ui.poseScene != null) Color(0xFF3D6FD8) else Color.Transparent)
+                .clickable { viewModel.openPoseScene() }
+                .semantics { contentDescription = "3D로 구도 잡기" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Accessibility, contentDescription = null, tint = Color(0xFFE6E6E8))
         }
     }
 }

@@ -31,6 +31,7 @@
 | F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·입체 렌더, ADR-0006) | `feature/practice/.../Mannequin3DEngine.kt`, `MannequinSolidRenderer.kt`, `MannequinPoseStore.kt`, `tools/mannequin/build_mannequin.py` | `PracticeEngineTest`, `MannequinSolidRendererTest`, `MannequinPoseStoreTest` | 구현(2026-12-03, 실기기 확인 대기) — Blender 메시 + 스키닝 + 소프트웨어 렌더(명암·바닥 그림자), 회전·이동·확대, 시점·직교/원근, 빛, 관절별 회전, 포즈 저장·불러오기, PNG 저장. OpenGL ES 3.0 대신 소프트웨어 렌더 채택 → ADR-0006 |
 | F22 | 모작(트레이싱 분리 기록)·종이 스케치 4점 원근 보정(B03) | `feature/practice/.../CopyStudyAndPaperSketchEngine.kt` | `PracticeEngineTest` | 완료 |
 | F23 | 3D 관절 마네킹(52관절·손가락 리깅 B09·20프리셋·소프트웨어 입체 렌더, ADR-0010) | `feature/practice/.../Mannequin3DEngine.kt`, `MannequinRenderer.kt` | `PracticeEngineTest`, `MannequinKinematicsAndRenderTest` | 코드 구현(2026-12-04), 실기기 확인 대기 → `KNOWN_ISSUES` G03 |
+| F23 | Studio 3D 구도 설정기(여러 인물·소품·IK·체형·카메라, ADR-0029) | `feature/practice/.../PoseScene.kt`, `PoseSceneRenderer.kt`, `feature/studio/.../PoseSceneOverlay.kt`, `PoseSceneSession.kt` | `PoseSceneTest`, `PoseSceneStudioTest` | 코드 구현(2026-12-24), 실기기 확인 대기 |
 | F24 | 연습 허브(UI05/07-10/14) | `feature/practice/.../PracticeHubScreen.kt`, `PracticeViewModel.kt` | `PracticeEngineTest` | 완료 |
 | F25 | 외부 자료실(105개 검증 링크·Wikimedia·SSRF/MIME/라이선스 보안) | `feature/library/.../ExternalSecurityAndCuratedLibrary.kt` | `LibrarySecurityTest` | 완료 |
 | F26 | 멀티 레퍼런스 보드(PureRef형 B11·오프라인 저장) | `feature/library/.../LibraryScreen.kt` | `LibrarySecurityTest` | 완료 |
