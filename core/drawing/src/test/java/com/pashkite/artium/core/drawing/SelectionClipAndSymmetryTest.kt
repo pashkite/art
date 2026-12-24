@@ -26,7 +26,7 @@ class SelectionClipAndSymmetryTest {
         strokeId = "s$y", layerId = layerId,
         rawPoints = (0..30).map { RawStylusPoint(5f + it * 3f, y, it.toLong(), 1f, 0f, 0f, StylusToolType.STYLUS) },
         renderedPoints = (0..30).map { Vec2(5f + it * 3f, y) },
-        style = DefaultBrushes.byType(BrushType.MARKER).toStrokeStyle(0xFF000000, sizePx = 6f),
+        style = DefaultBrushes.byType(BrushType.MARKER).toStrokeStyle(0xFF000000, sizePx = 6f, opacity = 1f),
         createdAtMs = 0L,
     )
 

@@ -84,6 +84,28 @@ enum class StudioTool {
     RULER,
 }
 
+/** The predicted end of the line, for plain brushes only: a grainy or scattered mark cannot be guessed. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAhead(
+    to: Offset,
+    preview: LiveStrokePreview,
+    state: com.pashkite.artium.core.drawing.engine.CanvasState,
+    tool: StudioTool,
+    vp: ViewportTransform,
+) {
+    val brush = state.selectedBrush
+    val tip = brush.tip
+    val plain = tip == null || (tip.shape == com.pashkite.artium.core.model.TipShape.ROUND && tip.hardness > 0.8f && !tip.mixes &&
+        tip.grain == com.pashkite.artium.core.model.GrainTexture.NONE && tip.scatter == 0f)
+    if (tool != StudioTool.BRUSH || !plain || state.stabilization > 40 || state.brushOpacity < 0.98f) return
+    val from = preview.committedRenderedPoints.lastOrNull() ?: return
+    val pressure = preview.committedRawPoints.lastOrNull()?.pressure ?: return
+    val p = vp.documentToScreen(from.x, from.y)
+    // A wild guess is worse than a late line.
+    if (hypot(to.x - p.x, to.y - p.y) > 90f) return
+    val width = com.pashkite.artium.core.drawing.brush.StrokeRasterizer.pressureWidth(brush, state.brushSizePx, pressure) * vp.scale
+    drawLine(Color(state.selectedColorArgb), Offset(p.x, p.y), to, strokeWidth = width.coerceAtLeast(1f), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+}
+
 /** Tools whose one-finger drag defines geometry instead of painting a stroke. */
 private val GEOMETRY_TOOLS = setOf(StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER)
 
@@ -186,6 +208,8 @@ fun StudioCanvasView(
      * the pen is lifted. Off (default): stabilized while drawing, and what is shown is what is kept.
      */
     postCorrection: Boolean = false,
+    /** Shows the end of the line a frame ahead of the pen. The kept line never contains the guess. */
+    penPrediction: Boolean = false,
     onStylusTelemetry: (com.pashkite.artium.core.drawing.input.StylusDebugTelemetry) -> Unit = {},
     onColorPicked: (Long) -> Unit = {},
     onStrokeCommitted: (StrokeRecord) -> Unit = {},
@@ -225,6 +249,9 @@ fun StudioCanvasView(
     // opacity, blend mode, alpha lock, mask and clipping), as it will be once committed.
     val live = remember(state.widthPx, state.heightPx) { LiveStrokeComposite(state.widthPx, state.heightPx) }
     var previewVersion by remember { mutableLongStateOf(0L) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val predictor = remember(view, penPrediction) { if (penPrediction) com.pashkite.artium.core.drawing.input.PenPredictor(view) else null }
+    var ahead by remember { mutableStateOf<Offset?>(null) }
 
     // Between strokes [live] holds the picture on screen; only the tiles an edit changed are redrawn.
     remember(state.revision, live) { controller.renderScreen(live) }
@@ -285,7 +312,7 @@ fun StudioCanvasView(
         ).let { it.copy(isEraser = erasing || it.brushType.name.startsWith("ERASER")) }.takeIf {
             // Strokes that will be re-shaped on commit (auto shapes, rulers, perspective) show their
             // snapped path instead of the raw brush preview.
-            LiveStrokePreview.supports(it, inLayer) && !state.shapeAutoCorrectionEnabled &&
+            LiveStrokePreview.supports(it, inLayer, copies = state.guides.symmetryMode != SymmetryMode.NONE) && !state.shapeAutoCorrectionEnabled &&
                 state.guides.ruler == null && !state.guides.perspective.enabled
         }
     }
@@ -310,6 +337,7 @@ fun StudioCanvasView(
     fun cancelActiveStroke() {
         setDrawingActive(false)
         activePointerId = -1
+        ahead = null
         activeRawPoints.clear()
         preview.clear()
         live.end()
@@ -406,6 +434,7 @@ fun StudioCanvasView(
             }
             .pointerInteropFilter { event ->
                 val viewport = viewState.viewport
+                predictor?.record(event)
                 when (event.actionMasked) {
                     MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                         val cursor = StylusMotionExtractor.hoverCursor(event, viewport)
@@ -448,6 +477,8 @@ fun StudioCanvasView(
                         if (!policy.shouldAcceptPointer(tool, event.getTouchMajor(0), isStylusActive && tool == StylusToolType.FINGER)) {
                             return@pointerInteropFilter true
                         }
+                        // Pen samples come as they are made instead of being held back until the next frame.
+                        view.requestUnbufferedDispatch(event)
                         activePointerId = event.getPointerId(0)
                         activeRawPoints.clear()
                         setDrawingActive(true)
@@ -544,6 +575,7 @@ fun StudioCanvasView(
                             val idx = event.findPointerIndex(activePointerId)
                             if (idx >= 0) {
                                 followPointer(event, StylusMotionExtractor.extractHistoricalAndCurrent(event, idx, viewport))
+                                ahead = if (preview.isActive) predictor?.ahead()?.let { Offset(it.first, it.second) } else null
                             }
                         }
                         true
@@ -681,6 +713,9 @@ fun StudioCanvasView(
                     )
                 }
             }
+
+            // A guess at the piece of line the pen is drawing right now; gone as soon as the real one is there.
+            ahead?.let { to -> if (previewVersion >= 0L) drawAhead(to, preview, state, activeTool, vp) }
 
             // Draw grid / symmetry / perspective guide overlays (never persisted to canvas)
             val guides = state.guides

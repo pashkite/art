@@ -61,7 +61,7 @@ class BrushSettingsTest {
     fun olderStrokesWithoutRecordedSettings_useTheBuiltInValues() {
         val legacy = StrokeStyle(brushId = "brush_round", brushType = BrushType.ROUND_BRUSH, colorArgb = 0xFF000000, sizePx = 10f)
         val preset = DefaultBrushes.effectivePreset(legacy)
-        assertThat(preset).isEqualTo(DefaultBrushes.byId("brush_round"))
+        assertThat(preset).isEqualTo(DefaultBrushes.byId("brush_round").copy(tip = null))
         assertThat(DefaultBrushes.pressureCurveFor(legacy).gamma).isEqualTo(1f)
     }
 }

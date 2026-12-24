@@ -359,6 +359,7 @@ private fun DrawingWorkspaceContent(
                 twoFingerUndoEnabled = ui.twoFingerUndoEnabled,
                 threeFingerRedoEnabled = ui.threeFingerRedoEnabled,
                 postCorrection = ui.strokePostCorrection,
+                penPrediction = ui.penPrediction,
                 debugTelemetryEnabled = ui.penDiagnosticsAvailable && ui.showStylusDebugHud,
                 onStylusTelemetry = viewModel::updateStylusTelemetry,
                 onStrokeCommitted = { viewModel.notifyCanvasEdited() },
@@ -734,6 +735,9 @@ private fun DrawingWorkspaceContent(
                     onApply = viewModel::applyPoseScene,
                     onSavePose = viewModel::savePose,
                     onLoadPose = viewModel::loadPose,
+                    onImportModel = viewModel::importModel,
+                    onPlaceModel = viewModel::placeModel,
+                    onForgetModel = viewModel::forgetModel,
                     modifier = Modifier.matchParentSize(),
                 )
             }

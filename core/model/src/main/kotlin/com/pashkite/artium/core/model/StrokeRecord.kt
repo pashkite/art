@@ -62,6 +62,9 @@ data class StrokeStyle(
     val pressureOpacityInfluence: Float? = null,
     val pressureGamma: Float? = null,
     val tiltWidthInfluence: Float? = null,
+    /** Settings of the mark-by-mark engine; null = the earlier engine (older strokes, pencils). */
+    val tip: BrushTip? = null,
+    val wetness: Float? = null,
 ) {
     init {
         require(stabilization in 0..100) { "stabilization must be in 0..100, got $stabilization" }

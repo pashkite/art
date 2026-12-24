@@ -76,7 +76,7 @@ data class SceneFigure(
 )
 
 @Serializable
-enum class PropKind(val labelKo: String) { BOX("상자"), CYLINDER("원기둥"), BALL("공") }
+enum class PropKind(val labelKo: String) { BOX("상자"), CYLINDER("원기둥"), BALL("공"), MODEL("3D 파일") }
 
 /** A simple object: a seat, a table, a wall, a ball. Sizes are in the figure's units (a person is about 1.9 tall). */
 @Serializable
@@ -90,6 +90,10 @@ data class SceneProp(
     val width: Float = 0.5f,
     val height: Float = 0.5f,
     val depth: Float = 0.5f,
+    /** For [PropKind.MODEL]: which of the [SceneModels]. */
+    val model: String? = null,
+    val pitchDeg: Float = 0f,
+    val rollDeg: Float = 0f,
 )
 
 @Serializable

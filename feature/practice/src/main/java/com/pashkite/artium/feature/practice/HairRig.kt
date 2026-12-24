@@ -192,7 +192,7 @@ internal class HairRig private constructor(private val mesh: SkinnedMesh, privat
         }
 
         /** The strands in front of the ears, down to [low]. */
-        private fun locks(low: Float) = listOf(-1f, 1f).map { k -> Strand(List(5) { Vec3(k * 0.080f, mix(0.030f, low, it / 4f), 0.045f) }, FloatArray(5) { 0.012f }, sheet = false) }
+        private fun locks(low: Float) = listOf(-1f, 1f).map { k -> Strand(List(5) { Vec3(k * 0.080f, mix(0.030f, low, it / 4f), 0.045f) }, FloatArray(5) { 0.022f }, sheet = false) }
 
         private val PONYTAIL = listOf(Vec3(0f, 0.148f, -0.150f), Vec3(0f, 0.140f, -0.195f), Vec3(0f, 0.050f, -0.225f), Vec3(0f, -0.090f, -0.215f), Vec3(0f, -0.230f, -0.185f), Vec3(0f, -0.345f, -0.150f))
         private val TWIN = listOf(Vec3(0.112f, 0.124f, -0.048f), Vec3(0.146f, 0.112f, -0.052f), Vec3(0.166f, 0.020f, -0.054f), Vec3(0.166f, -0.110f, -0.046f), Vec3(0.156f, -0.240f, -0.034f), Vec3(0.142f, -0.350f, -0.022f))

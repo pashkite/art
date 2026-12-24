@@ -16,6 +16,8 @@ import com.pashkite.artium.feature.practice.SavedMannequinPose
 import com.pashkite.artium.feature.practice.SceneAngle
 import com.pashkite.artium.feature.practice.SceneCamera
 import com.pashkite.artium.feature.practice.SceneFigure
+import com.pashkite.artium.feature.practice.SceneModel
+import com.pashkite.artium.feature.practice.SceneModelStore
 import com.pashkite.artium.feature.practice.ScenePoses
 import com.pashkite.artium.feature.practice.SceneProjector
 import com.pashkite.artium.feature.practice.SceneProp
@@ -46,6 +48,16 @@ class PoseSceneSession(
     var asReference by mutableStateOf(true)
     var applying by mutableStateOf(false)
     var savedPoses by mutableStateOf<List<SavedMannequinPose>>(emptyList())
+
+    /** 3D files the user has brought in, newest first. */
+    var models by mutableStateOf<List<SceneModelStore.Entry>>(emptyList())
+    var importing by mutableStateOf(false)
+
+    /** Why the last file could not be used. */
+    var importProblem by mutableStateOf<String?>(null)
+
+    /** Goes up when a model the scene refers to has been read, so that the picture is drawn again. */
+    var modelsRead by mutableIntStateOf(0)
 
     private val undoStack = ArrayDeque<PoseScene>()
     private var undoCount by mutableIntStateOf(0)
@@ -135,6 +147,18 @@ class PoseSceneSession(
         val near = figure ?: scene.figures.firstOrNull()
         edit(Any()) { s -> s.copy(props = s.props + SceneProp(id, kind, x = (near?.x ?: 0f) + 0.7f, z = near?.z ?: 0f)) }
         select(id)
+    }
+
+    /** Puts an imported model beside the selected figure, as large as its file says. */
+    fun addModel(id: String, model: SceneModel) {
+        if (scene.props.size >= PoseScene.MAX_PROPS) return
+        val near = figure ?: scene.figures.firstOrNull()
+        val prop = SceneProp(
+            scene.nextId(), PropKind.MODEL, x = (near?.x ?: 0f) + 0.45f + model.width / 2, z = near?.z ?: 0f,
+            width = model.width, height = model.height, depth = model.depth, model = id,
+        )
+        edit(Any()) { s -> s.copy(props = s.props + prop).framed() }
+        select(prop.id)
     }
 
     fun removeSelected() {

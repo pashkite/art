@@ -57,6 +57,9 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
     private val target: Bitmap get() = externalTarget ?: bitmap
     private var alphaLock = false
 
+    /** The stroke and its symmetry copies on the mark-by-mark engine, kept while the pen is down. */
+    private var tipStrokes: List<TipStroke>? = null
+
     /** Id of the stroke being previewed; pass it to the committed [StrokeRecord] (same grain). */
     var strokeId: String = ""
         private set
@@ -101,6 +104,7 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
         raw.clear()
         smoothed.clear()
         renderedUpTo = 0
+        tipStrokes = null
         this.style = style
         val level = stabilization.coerceIn(0, 100)
         alpha = if (level == 0) 1f else (1.0f - (level / 100f) * 0.82f).coerceIn(0.15f, 1.0f)
@@ -144,6 +148,11 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
             val st = style ?: return
             val stroke = StrokeRecord(strokeId, "", raw, smoothed, st, createdAtMs = 0L)
             val all = copies?.invoke(stroke) ?: listOf(stroke)
+            if (st.tip != null) {
+                paintTips(all, st)
+                renderedUpTo = 1
+                return
+            }
             val rects = ArrayList<Rect>(all.size)
             for (s in all) {
                 StrokeRasterizer.renderStroke(target = target, stroke = s, alphaLock = alphaLock, clipPolygon = clip)
@@ -176,6 +185,11 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
             createdAtMs = 0L,
         )
         val all = copies?.invoke(stroke) ?: listOf(stroke)
+        if (st.tip != null) {
+            paintTips(all, st)
+            renderedUpTo = to
+            return
+        }
         val rects = ArrayList<Rect>(all.size)
         for (s in all) {
             StrokeRasterizer.renderStroke(target = target, stroke = s, alphaLock = alphaLock, clipPolygon = clip, segmentFrom = from)
@@ -183,6 +197,13 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
         }
         renderedUpTo = to
         dirtyRects = rects
+        version++
+    }
+
+    private fun paintTips(all: List<StrokeRecord>, st: StrokeStyle) {
+        val preset = DefaultBrushes.effectivePreset(st)
+        val tips = tipStrokes ?: TipStroke.Under(target).let { under -> all.map { TipStroke(target, it, preset, checkNotNull(st.tip), alphaLock, clip, 0L, under = under) } }.also { tipStrokes = it }
+        dirtyRects = TipStroke.paint(tips, all)
         version++
     }
 
@@ -219,6 +240,7 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
         copies = null
         externalTarget = null
         alphaLock = false
+        tipStrokes = null
         dirtyRects = emptyList()
         version++
     }
@@ -226,11 +248,15 @@ class LiveStrokePreview(val widthPx: Int, val heightPx: Int) {
     companion object {
         /**
          * Whether the stroke can be shown while drawing. An eraser only can when it is stamped onto the
-         * layer's working copy ([inLayer]); smudge and oil, which carry colour from stamp to stamp, never.
+         * layer's working copy ([inLayer]); smudge and oil of the earlier engine, which carry colour from
+         * stamp to stamp, never.
          */
-        fun supports(style: StrokeStyle, inLayer: Boolean = false): Boolean =
+        fun supports(style: StrokeStyle, inLayer: Boolean = false, copies: Boolean = false): Boolean = style.tip?.let { tip ->
+            // Mixing brushes read the layer, so they need it; with symmetry each copy reads what the others left.
+            if (tip.mixes) inLayer && !copies else inLayer || !style.isEraser
+        } ?: (
             (inLayer || (!style.isEraser && !style.brushType.name.startsWith("ERASER"))) &&
                 style.brushType != com.pashkite.artium.core.model.BrushType.SMUDGE &&
-                style.brushType != com.pashkite.artium.core.model.BrushType.OIL_STYLE
+                style.brushType != com.pashkite.artium.core.model.BrushType.OIL_STYLE)
     }
 }

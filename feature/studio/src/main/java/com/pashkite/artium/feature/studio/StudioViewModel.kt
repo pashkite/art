@@ -101,6 +101,10 @@ enum class TimelapseRecordingState(val labelKo: String) {
     CANCELLED("녹화 취소됨"),
 }
 
+/** Where an artwork keeps the 3D models of its scene. */
+private const val MODEL_FOLDER = "models3d/"
+private const val MAX_BRUSH_FILE_BYTES = 2 * 1024 * 1024
+
 data class StudioUiState(
     // The studio opens on the works list + new canvas (no blank default canvas pushed on the user).
     val workspaceTab: StudioWorkspaceTab = StudioWorkspaceTab.GALLERY,
@@ -117,6 +121,7 @@ data class StudioUiState(
     val threeFingerRedoEnabled: Boolean = true,
     /** "나중에 보정": smooth the line on pen-up instead of while drawing (UserSettings.strokePostCorrection). */
     val strokePostCorrection: Boolean = false,
+    val penPrediction: Boolean = false,
     val activeTool: StudioTool = StudioTool.BRUSH,
     val brushes: List<BrushPreset> = DefaultBrushes.ALL,
     /** Brushes the user saved from adjusted settings (stored in app files). */
@@ -246,6 +251,7 @@ class StudioViewModel(
                     twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
                     threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
                     strokePostCorrection = settings.strokePostCorrection,
+                    penPrediction = settings.penPrediction,
                     penDiagnosticsAvailable = BuildConfig.DEBUG || settings.penDiagnosticsEnabled,
                     showStylusDebugHud = _uiState.value.showStylusDebugHud && (BuildConfig.DEBUG || settings.penDiagnosticsEnabled),
                 )
@@ -342,6 +348,11 @@ class StudioViewModel(
     }
 
     /** "나중에 보정" on or off; saved, so it stays as chosen. */
+    fun setPenPrediction(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(penPrediction = enabled)
+        viewModelScope.launch { settingsRepository.update { it.copy(penPrediction = enabled) } }
+    }
+
     fun setStrokePostCorrection(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(strokePostCorrection = enabled)
         viewModelScope.launch { settingsRepository.update { it.copy(strokePostCorrection = enabled) } }
@@ -1488,6 +1499,45 @@ class StudioViewModel(
         banner("'$name' 브러시를 저장했습니다.")
     }
 
+    /** Writes the user's own brushes to a file they chose. */
+    fun exportCustomBrushes(uri: Uri) {
+        val list = _uiState.value.customBrushes
+        if (list.isEmpty()) return banner("내보낼 내 브러시가 없습니다.")
+        viewModelScope.launch {
+            val ok = withContext(ioDispatcher) {
+                runCatching { checkNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use { it.write(DefaultBrushes.encodePresets(list).toByteArray()) } }.isSuccess
+            }
+            banner(if (ok) "내 브러시 ${list.size}개를 내보냈습니다." else "브러시 파일을 저장하지 못했습니다.")
+        }
+    }
+
+    /** Adds the brushes of a file made by [exportCustomBrushes]; the ones already there stay. */
+    fun importCustomBrushes(uri: Uri) {
+        viewModelScope.launch {
+            val added = withContext(ioDispatcher) {
+                runCatching {
+                    val bytes = checkNotNull(appContext.contentResolver.openInputStream(uri)).use { it.readNBytesUpTo(MAX_BRUSH_FILE_BYTES + 1) }
+                    require(bytes.size <= MAX_BRUSH_FILE_BYTES)
+                    DefaultBrushes.decodePresets(bytes.toString(Charsets.UTF_8)).take(200).map(BrushPreset::withinLimits).map { it.copy(id = "custom_" + ArtiumId.newUuid(), isCustom = true, baseBrushId = it.baseBrushId ?: "brush_round") }
+                }.getOrNull()
+            }
+            if (added.isNullOrEmpty()) return@launch banner("Artium 브러시 파일이 아니거나 비어 있습니다. 다른 앱의 브러시 파일은 읽을 수 없습니다.")
+            persistCustomBrushes(_uiState.value.customBrushes + added)
+            banner("브러시 ${added.size}개를 불러왔습니다.")
+        }
+    }
+
+    private fun java.io.InputStream.readNBytesUpTo(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (out.size() < limit) {
+            val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (n < 0) break
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     fun deleteCustomBrush(id: String) {
         persistCustomBrushes(_uiState.value.customBrushes.filterNot { it.id == id })
     }
@@ -1906,6 +1956,63 @@ class StudioViewModel(
             showEditPanel = false,
         )
         viewModelScope.launch { session.savedPoses = withContext(ioDispatcher) { poseStore.list() } }
+        viewModelScope.launch {
+            // Models that came with the artwork join the user's own.
+            withContext(ioDispatcher) {
+                for (id in session.scene.props.mapNotNull { it.model }) {
+                    if (modelStore.load(id) == null) documentModels[id]?.let { runCatching { modelStore.save(it) } }
+                }
+            }
+            session.modelsRead++
+            session.models = withContext(ioDispatcher) { modelStore.list() }
+        }
+    }
+
+    private val modelStore = com.pashkite.artium.feature.practice.SceneModelStore(File(appContext.filesDir, "models3d"))
+
+    /** Encoded models of the scene in this artwork, by id; saved inside the artwork. */
+    private val documentModels = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
+    /** Reads a 3D file the user picked and puts it into the scene (ADR-0035). */
+    fun importModel(uri: Uri) {
+        val session = _uiState.value.poseScene ?: return
+        if (session.importing) return
+        session.importing = true
+        session.importProblem = null
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    val name = runCatching {
+                        appContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+                    val limit = com.pashkite.artium.feature.practice.ModelImport.MAX_FILE_BYTES
+                    val bytes = checkNotNull(appContext.contentResolver.openInputStream(uri)).use { it.readNBytesUpTo(limit + 1) }
+                    modelStore.save(com.pashkite.artium.feature.practice.ModelImport.read(name, bytes).encode()) to modelStore.list()
+                }
+            }
+            session.importing = false
+            result.onSuccess { (entry, all) ->
+                session.models = all
+                placeModel(entry.id)
+            }.onFailure {
+                session.importProblem = (it as? com.pashkite.artium.feature.practice.ModelImport.Refused)?.message ?: "파일을 읽지 못했습니다."
+            }
+        }
+    }
+
+    /** Puts a model brought in earlier into the scene. */
+    fun placeModel(id: String) {
+        val session = _uiState.value.poseScene ?: return
+        viewModelScope.launch {
+            val model = withContext(ioDispatcher) { modelStore.load(id) }
+            if (model == null) session.importProblem = "모델 파일을 찾지 못했습니다. 다시 불러와 주세요." else session.addModel(id, model)
+        }
+    }
+
+    /** Removes a model from the list. Artworks that use it carry their own copy. */
+    fun forgetModel(id: String) {
+        val session = _uiState.value.poseScene ?: return
+        viewModelScope.launch { session.models = withContext(ioDispatcher) { modelStore.delete(id); modelStore.list() } }
     }
 
     fun closePoseScene() {
@@ -2009,6 +2116,7 @@ class StudioViewModel(
                 addLayer(LayerType.RASTER)
             }
             storedPoseScene = StoredPoseScene(scene, id)
+            for (m in scene.props.mapNotNull { it.model }) if (!documentModels.containsKey(m)) modelStore.bytes(m)?.let { documentModels[m] = it }
             closePoseScene()
             notifyCanvasEdited()
             banner(
@@ -2411,7 +2519,10 @@ class StudioViewModel(
         if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
             extras["webtoon.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeWebtoon(webtoon)
         }
-        storedPoseScene?.let { extras[StoredPoseScene.ENTRY] = it.encode().toByteArray() }
+        storedPoseScene?.let { stored ->
+            extras[StoredPoseScene.ENTRY] = stored.encode().toByteArray()
+            for (id in stored.scene.props.mapNotNull { it.model }) documentModels[id]?.let { extras["$MODEL_FOLDER$id"] = it }
+        }
         val anim = animationController.state.value
         if (anim.frames.isNotEmpty()) {
             val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(
@@ -2439,6 +2550,11 @@ class StudioViewModel(
         framePngCache.clear()
         val webtoon = extras["webtoon.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(it) } ?: WebtoonDocument()
         _uiState.value = _uiState.value.copy(webtoonDoc = webtoon, poseScene = null)
+        documentModels.clear()
+        for ((name, bytes) in extras) if (name.startsWith(MODEL_FOLDER)) name.removePrefix(MODEL_FOLDER).let { id ->
+            // The id is a fingerprint of the bytes, so a damaged copy is not taken for the real one.
+            if (com.pashkite.artium.feature.practice.SceneModels.idOf(bytes) == id) documentModels[id] = bytes
+        }
         storedPoseScene = extras[StoredPoseScene.ENTRY]?.let { runCatching { StoredPoseScene.decode(String(it)) }.getOrNull() }
 
         val meta = extras["animation.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(it) }
