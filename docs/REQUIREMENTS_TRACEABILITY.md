@@ -12,7 +12,7 @@
 | F04 | 로컬 Room v1(14 엔티티)·DataStore·Keystore·30일 휴지통 | `core/data/src/main/kotlin/com/pashkite/artium/core/data/*` | `ArtiumDatabaseTest`, `SettingsRepositoryImplTest`, `SecretStoreImplTest`, `ProjectTrashAndCacheTest` | 완료 |
 | F05 | 5탭 Material 3 적응형 셸 및 전체 화면 연동 | `app/src/main/java/com/pashkite/artium/ui/ArtiumApp.kt`, `ArtiumDestination.kt` | `ArtiumShellTest` | 완료 |
 | F06 | 하이브리드 스타일러스 파이프라인·필압·기울기·호버·팜리젝션 | `core/drawing/.../input/StylusInputPipeline.kt`, `feature/studio/.../StudioCanvasView.kt` | `DrawingEngineAndVectorTest` (JVM/Robolectric) | 코드 완료 / 실기기 S펜 검증 대기 |
-| F07 | 5종 타입 레이어·5종 블렌드·알파잠금·클리핑·마스크·타일 | `core/drawing/.../layer/LayerEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
+| F07 | 6종 타입 레이어·17종 블렌드·알파잠금·클리핑·마스크·타일 | `core/drawing/.../layer/LayerEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F08 | 벡터 선화 제어점 편집 및 교차점 지우개(S07-S08, B14) | `core/drawing/.../vector/VectorLineartEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F09 | 12종 프로 브러시·수채/유화/블렌더·팔레트·스포이트 | `core/drawing/.../brush/BrushEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |
 | F10 | 참조 레이어 스마트 채색·틈 닫기·선택·변형·리퀴파이·메시·HSB | `core/drawing/.../tools/SmartFillEngine.kt`, `SelectionAndDeformEngine.kt` | `DrawingEngineAndVectorTest` | 완료 |

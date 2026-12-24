@@ -282,6 +282,6 @@ object LayeredPsdReader {
         "scrn" -> BlendModeType.SCREEN
         "over" -> BlendModeType.OVERLAY
         "lddg" -> BlendModeType.ADD
-        else -> null
+        else -> PsdBlend.fromKey(key)?.let { BlendModeType.valueOf(it.name) }
     }
 }

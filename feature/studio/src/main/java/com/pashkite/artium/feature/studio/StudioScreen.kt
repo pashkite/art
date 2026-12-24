@@ -372,11 +372,14 @@ private fun DrawingWorkspaceContent(
                     selection = ui.selection,
                     transform = ui.transform,
                     shapeKind = ui.shapeKind,
-                    onSelection = viewModel::setSelection,
+                    onSelection = viewModel::select,
+                    onSelectSimilar = viewModel::selectSimilar,
+                    onCannotPaint = viewModel::cannotPaint,
                     onGradient = viewModel::drawGradient,
                     onShape = viewModel::drawShape,
                     onTextTap = viewModel::beginTextAt,
                     onTransformDrag = viewModel::dragTransform,
+                    onTransformHold = viewModel::holdTransform,
                     onRuler = viewModel::placeRuler,
                 ),
                 modifier = Modifier.fillMaxSize(),
@@ -385,7 +388,7 @@ private fun DrawingWorkspaceContent(
             ui.transform?.let { t ->
                 TransformBar(t, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
-            if (ui.activeTool == StudioTool.GRADIENT || ui.activeTool == StudioTool.SHAPE || ui.activeTool == StudioTool.RULER) {
+            if (ui.activeTool == StudioTool.GRADIENT || ui.activeTool == StudioTool.SHAPE || ui.activeTool == StudioTool.RULER || ui.activeTool in SELECTION_TOOLS) {
                 ToolOptionsBar(ui, viewModel, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
             ui.textDraftAt?.let { TextEntryDialog(viewModel) }

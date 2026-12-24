@@ -57,14 +57,6 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     var version: Long = 0L
         private set
 
-    private class Entry(
-        val source: Bitmap,
-        val mask: Bitmap?,
-        val clipping: Boolean,
-        val alpha: Int,
-        val blend: android.graphics.BlendMode,
-    )
-
     /** Working copy of the active layer that the stroke in progress is stamped onto. */
     private var layerWork: Bitmap? = null
 
@@ -83,10 +75,10 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     /** The layers under the active one that [below] was drawn from. */
     private var belowLayers: List<DrawingLayer>? = null
     private var belowActiveId: String? = null
-    private var entries: List<Entry> = emptyList()
+    private var entries: List<LayerCompositor.Piece> = emptyList()
 
     /** Last visible non-clipping layer under the active one (the clipping base for clipped layers above). */
-    private var baseUnder: Entry? = null
+    private var baseUnder: LayerCompositor.Piece? = null
 
     /**
      * Starts a live stroke on [activeLayerId].
@@ -102,12 +94,15 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         current: Bitmap,
         vectorCache: VectorLayerCache? = null,
         backgroundColorArgb: Int = Color.WHITE,
+        /** The stroke goes onto the layer's mask instead of its picture. */
+        onMask: Boolean = false,
     ): Boolean {
         end()
         val activeIdx = layers.indexOfFirst { it.id == activeLayerId }
         if (activeIdx < 0) return false
         val active = layers[activeIdx]
-        if (active.type != LayerType.RASTER && active.type != LayerType.REFERENCE && active.type != LayerType.VECTOR) return false
+        val mask = if (onMask) active.maskBitmap?.takeIf { active.props.hasLayerMask && it.width == widthPx && it.height == heightPx } ?: return false else null
+        if (mask == null && active.type != LayerType.RASTER && active.type != LayerType.REFERENCE && active.type != LayerType.VECTOR) return false
         if (current.width != widthPx || current.height != heightPx) return false
 
         // Raster backdrops are evaluated on demand only where the preview changes.
@@ -149,11 +144,11 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // The stroke is stamped onto a copy of the active layer, as the commit will stamp it onto the layer.
         val work = layerWork?.takeIf { !it.isRecycled }
             ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { layerWork = it }
-        loadWork(work, active, vectorCache)
+        loadWork(work, active, vectorCache, mask)
         // Raster strokes honour alpha lock (DrawingEngineController); vector strokes do not.
-        strokeAlphaLock = active.type != LayerType.VECTOR && active.props.alphaLock
+        strokeAlphaLock = mask == null && active.type != LayerType.VECTOR && active.props.alphaLock
 
-        val list = ArrayList<Entry>()
+        val list = ArrayList<LayerCompositor.Piece>()
         baseUnder = null
         // Only a clipped first visible entry can consume a base from below the active layer.
         val needsBase = (activeIdx..layers.lastIndex).any { layers[it].props.clippingMask }
@@ -164,21 +159,16 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
             if (!visible) continue
             val isActiveLayer = index == activeIdx
             val source = when {
-                isActiveLayer -> work
+                isActiveLayer && mask == null -> work
+                layer.type == LayerType.ADJUSTMENT -> Unit
                 (layer.type == LayerType.RASTER || layer.type == LayerType.REFERENCE) && layer.rasterBitmap != null ->
                     layer.rasterBitmap
                 layer.type == LayerType.VECTOR && vectorCache != null -> vectorCache.get(widthPx, heightPx, layer)
                 else -> LayerCompositor.renderLayerToBitmap(widthPx, heightPx, layer)
             } ?: continue
-            val entry = Entry(
-                source = source,
-                mask = if (layer.props.hasLayerMask) layer.maskBitmap else null,
-                clipping = layer.props.clippingMask,
-                alpha = (LayerCompositor.effectiveOpacity(layer, groupMap) * 255f).roundToInt().coerceIn(0, 255),
-                blend = LayerCompositor.toAndroidBlendMode(layer.props.blendMode),
-            )
+            val entry = LayerCompositor.Piece.of(layer, source, groupMap, if (isActiveLayer && mask != null) work else layer.maskBitmap)
             if (index < activeIdx) {
-                if (!entry.clipping || baseUnder == null) baseUnder = entry
+                if (entry.adjust == null && entry.source !== Unit && (!entry.clipping || baseUnder == null)) baseUnder = entry
             } else {
                 list += entry
             }
@@ -186,7 +176,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // If the active layer is hidden the stroke is stamped but not shown, as after the commit.
         entries = list
         // A non-clipping first entry immediately becomes the new base. Avoid a redundant crop.
-        if (list.firstOrNull()?.clipping != true) baseUnder = null
+        if (list.firstOrNull()?.let { !it.clipping && it.adjust == null } != false) baseUnder = null
 
         if (current !== picture) {
             Canvas(bitmap).drawBitmap(current, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) })
@@ -199,14 +189,14 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
     }
 
     /** Makes [work] a copy of [active]'s image, redrawing only what differs from the last stroke's copy. */
-    private fun loadWork(work: Bitmap, active: DrawingLayer, vectorCache: VectorLayerCache?) {
+    private fun loadWork(work: Bitmap, active: DrawingLayer, vectorCache: VectorLayerCache?, mask: Bitmap?) {
         val canvas = Canvas(work)
         val copy = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
         val previous = workSource
         val stale = HashSet(workTouched)
         workSource = null
         workTouched.clear()
-        if (active.type == LayerType.VECTOR) {
+        if (mask == null && active.type == LayerType.VECTOR) {
             val tiles = vectorCache?.tilesOfActive(widthPx, heightPx, active)
             if (tiles == null) {
                 val image = if (vectorCache != null) vectorCache.get(widthPx, heightPx, active)
@@ -231,7 +221,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
             workSource = tiles
             return
         }
-        val source = active.rasterBitmap
+        val source = mask ?: active.rasterBitmap
         val covers = source != null && source.width >= widthPx && source.height >= heightPx
         if (source != null && source === previous) {
             for (key in stale) inTile(canvas, key) { canvas.drawBitmap(source, 0f, 0f, copy) }
@@ -250,7 +240,7 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         // Do not keep a deleted or replaced layer image alive.
         val source = workSource
         val activeTiles = tilesOf(layers, activeLayerId, vectorCache)
-        if (source !== activeTiles && layers.none { it.rasterBitmap === source }) workSource = null
+        if (source !== activeTiles && layers.none { it.rasterBitmap === source || it.maskBitmap === source }) workSource = null
         shown = Shown(layers, activeLayerId, activeTiles)
         version++
     }
@@ -281,10 +271,11 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         if (changed >= 0) {
             val a = old.layers[changed]
             val b = layers[changed]
-            if (a.id != b.id || a.type != b.type || a.props != b.props || a.maskBitmap !== b.maskBitmap ||
-                a.textContent !== b.textContent
-            ) return false
-            val area = if (b.type == LayerType.VECTOR) {
+            if (a.id != b.id || a.type != b.type || a.props != b.props || a.textContent !== b.textContent) return false
+            val area = if (a.maskBitmap !== b.maskBitmap) {
+                if (a.rasterBitmap !== b.rasterBitmap || a.vectorStrokes !== b.vectorStrokes) return false
+                rasterChange?.tiles(a.maskBitmap ?: return false, b.maskBitmap ?: return false) ?: return false
+            } else if (b.type == LayerType.VECTOR) {
                 if (b.id != activeLayerId || old.activeId != activeLayerId || old.tiles == null || tiles == null) return false
                 tiles.changedFrom(old.tiles)
             } else {
@@ -297,10 +288,11 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         if (dirty.isNotEmpty() && !LayerCompositor.redrawTiles(bitmap, dirty, layers, vectorCache)) return false
         if (changed >= 0) {
             // Let the working copy follow, so the next stroke starts by copying these tiles only.
-            val from: Any? = if (layers[changed].type == LayerType.VECTOR) old.tiles else old.layers[changed].rasterBitmap
+            val onMask = old.layers[changed].maskBitmap !== layers[changed].maskBitmap
+            val from: Any? = if (onMask) old.layers[changed].maskBitmap else if (layers[changed].type == LayerType.VECTOR) old.tiles else old.layers[changed].rasterBitmap
             if (from != null && workSource === from) {
                 workTouched += dirty
-                workSource = if (layers[changed].type == LayerType.VECTOR) tiles else layers[changed].rasterBitmap
+                workSource = if (onMask) layers[changed].maskBitmap else if (layers[changed].type == LayerType.VECTOR) tiles else layers[changed].rasterBitmap
             }
         }
         touched.clear()
@@ -325,9 +317,6 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
         for (r0 in rects) {
             val r = Rect(r0)
             if (!r.intersect(0, 0, widthPx, heightPx)) continue
-            val w = r.width()
-            val h = r.height()
-            val local = Rect(0, 0, w, h)
             // Wider than the stamps' own margin: a missed tile would stay on screen after the stroke.
             for (row in (r.top - SPARE).coerceAtLeast(0) / SIDE..(r.bottom - 1 + SPARE).coerceAtMost(heightPx - 1) / SIDE) {
                 for (col in (r.left - SPARE).coerceAtLeast(0) / SIDE..(r.right - 1 + SPARE).coerceAtMost(widthPx - 1) / SIDE) {
@@ -339,52 +328,9 @@ class LiveStrokeComposite(val widthPx: Int, val heightPx: Int) {
 
             if (underneath != null) canvas.drawBitmap(underneath, r, r, copyPaint)
             else tiles.draw(canvas, r, copyPaint)
-            var base: Bitmap? = baseUnder?.let { masked(it, r, local, w, h) }
-            for (e in entries) {
-                val layerPx = masked(e, r, local, w, h)
-                val shown = if (e.clipping && base != null) {
-                    // Clip to the base's crop, which must stay unclipped for the layers after this one.
-                    val clipped = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    val c = Canvas(clipped)
-                    c.drawBitmap(layerPx, 0f, 0f, null)
-                    c.drawBitmap(base, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
-                    clipped
-                } else {
-                    base = layerPx
-                    layerPx
-                }
-                canvas.drawBitmap(
-                    shown,
-                    r.left.toFloat(),
-                    r.top.toFloat(),
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        alpha = e.alpha
-                        blendMode = e.blend
-                    },
-                )
-            }
+            LayerCompositor.drawPieces(bitmap, canvas, r, entries, baseUnder)
         }
         version++
-    }
-
-    /** The layer's pixels in [r], with its mask applied. */
-    private fun masked(e: Entry, r: Rect, local: Rect, w: Int, h: Int): Bitmap {
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(out)
-        c.drawBitmap(e.source, r, local, null)
-        val mask = e.mask
-        if (mask != null) {
-            val sx = mask.width.toFloat() / widthPx
-            val sy = mask.height.toFloat() / heightPx
-            val src = Rect(
-                (r.left * sx).toInt(),
-                (r.top * sy).toInt(),
-                (r.right * sx).roundToInt().coerceAtMost(mask.width),
-                (r.bottom * sy).roundToInt().coerceAtMost(mask.height),
-            )
-            c.drawBitmap(mask, src, local, Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
-        }
-        return out
     }
 
     fun end() {

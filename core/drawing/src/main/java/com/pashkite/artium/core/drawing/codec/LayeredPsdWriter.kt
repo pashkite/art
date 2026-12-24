@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 object LayeredPsdWriter {
 
     fun write(widthPx: Int, heightPx: Int, layers: List<DrawingLayer>, out: OutputStream) {
-        val exportable = layers.filter { it.type != LayerType.GROUP }
+        val exportable = layers.filter { it.type != LayerType.GROUP && it.type != LayerType.ADJUSTMENT }
         val data = DataOutputStream(out.buffered())
 
         // --- header ---
@@ -109,6 +109,7 @@ object LayeredPsdWriter {
         BlendModeType.SCREEN -> "scrn"
         BlendModeType.OVERLAY -> "over"
         BlendModeType.ADD -> "lddg" // linear dodge (add)
+        else -> PsdBlend.valueOf(mode.name).key
     }
 
     /** Pascal string padded so that (length byte + text) is a multiple of 4; non-ASCII becomes '?'. */

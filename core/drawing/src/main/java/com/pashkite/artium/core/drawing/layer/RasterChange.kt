@@ -20,11 +20,15 @@ internal class RasterChange private constructor(
         /** Null if [step] replaced the bitmap of no layer or of several, or one whose changes it does not list. */
         fun of(step: LayerUndoHistory.Step, from: List<DrawingLayer>, to: List<DrawingLayer>): RasterChange? {
             val old = from.associateBy { it.id }
-            val layer = to.singleOrNull { it.rasterBitmap != null && it.rasterBitmap !== old[it.id]?.rasterBitmap } ?: return null
-            val before = old[layer.id]?.rasterBitmap ?: return null
-            val after = checkNotNull(layer.rasterBitmap)
+            // A layer has up to two pictures: its own and its mask.
+            val replaced = to.flatMap { layer ->
+                listOf(Triple(layer.id, old[layer.id]?.rasterBitmap, layer.rasterBitmap), Triple(LayerUndoHistory.maskKey(layer.id), old[layer.id]?.maskBitmap, layer.maskBitmap))
+            }.singleOrNull { (_, before, after) -> after != null && before !== after } ?: return null
+            val (key, first, second) = replaced
+            val before = first ?: return null
+            val after = checkNotNull(second)
             // Shared: the command drew on a copy without changing a pixel, such as erasing where nothing is.
-            val patches = step.patches[layer.id] ?: if (layer.id in step.shared) emptyList() else return null
+            val patches = step.patches[key] ?: if (key in step.shared) emptyList() else return null
             val side = SparseRaster.SIDE
             val keys = HashSet<TileKey>()
             for (p in patches) {

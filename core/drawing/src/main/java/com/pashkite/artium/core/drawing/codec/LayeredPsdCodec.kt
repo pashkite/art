@@ -29,6 +29,18 @@ enum class PsdBlend(val key: String) {
     SCREEN("scrn"),
     OVERLAY("over"),
     ADD("lddg"), // Photoshop "Linear Dodge (Add)"
+    DARKEN("dark"),
+    COLOR_BURN("idiv"),
+    LIGHTEN("lite"),
+    COLOR_DODGE("div "),
+    SOFT_LIGHT("sLit"),
+    HARD_LIGHT("hLit"),
+    DIFFERENCE("diff"),
+    EXCLUSION("smud"),
+    HUE("hue "),
+    SATURATION("sat "),
+    COLOR("colr"),
+    LUMINOSITY("lum "),
     ;
 
     companion object {

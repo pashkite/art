@@ -2,6 +2,9 @@ package com.pashkite.artium.feature.studio
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
+import com.pashkite.artium.core.drawing.tools.MeshSurface
+import kotlin.math.hypot
 import android.graphics.ImageDecoder
 import android.net.Uri
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
@@ -70,9 +73,35 @@ data class TransformSession(
     val rotationDeg: Float = 0f,
     val flipH: Boolean = false,
     val flipV: Boolean = false,
+    /** The part of the canvas with moving pixels, which a net bends. */
+    val area: Rect = Rect(0, 0, floating.width, floating.height),
+    /** The pixels in [area]; only while bending. */
+    val piece: Bitmap? = null,
+    /** Cells across and down of the net, 0 = moved as a whole. One cell is a perspective change. */
+    val meshCells: Int = 0,
+    val mesh: List<Vec2> = emptyList(),
+    /** The point of the net being dragged, or -1 to move all of it. */
+    val held: Int = -1,
 ) {
+    val surface: MeshSurface? by lazy { if (meshCells > 0) MeshSurface(area, meshCells, meshCells, mesh) else null }
+
+    /** Goes on from the shape it has now. */
+    fun withMesh(cells: Int): TransformSession = if (cells == 0) copy(meshCells = 0, mesh = emptyList(), held = -1) else copy(
+        meshCells = cells, held = -1, mesh = surface?.lattice(cells, cells) ?: MeshSurface.flat(area, cells, cells, ::mapPoint),
+        piece = piece ?: Bitmap.createBitmap(floating, area.left, area.top, area.width(), area.height()),
+    )
+
+    fun hold(at: Vec2, reach: Float): TransformSession {
+        val near = mesh.indices.minByOrNull { hypot(mesh[it].x - at.x, mesh[it].y - at.y) } ?: return this
+        return copy(held = if (hypot(mesh[near].x - at.x, mesh[near].y - at.y) <= reach) near else -1)
+    }
+
+    fun dragged(dx: Float, dy: Float): TransformSession =
+        if (meshCells == 0) copy(translateX = translateX + dx, translateY = translateY + dy)
+        else copy(mesh = mesh.mapIndexed { i, p -> if (held < 0 || i == held) Vec2(p.x + dx, p.y + dy) else p })
+
     val isIdentity: Boolean
-        get() = translateX == 0f && translateY == 0f && scale == 1f && rotationDeg == 0f && !flipH && !flipV
+        get() = meshCells == 0 && translateX == 0f && translateY == 0f && scale == 1f && rotationDeg == 0f && !flipH && !flipV
 
     /** Row-major 3x3: document point before -> after. */
     fun matrixValues(): FloatArray {
@@ -93,12 +122,27 @@ data class TransformSession(
     fun matrix(): Matrix2D = Matrix2D(matrixValues().toList())
 
     fun mapPoint(p: Vec2): Vec2 {
+        surface?.let { return it.map(p) }
         val m = matrixValues()
         return Vec2(m[0] * p.x + m[1] * p.y + m[2], m[3] * p.x + m[4] * p.y + m[5])
     }
 }
 
 object TransformPreviewBuilder {
+    /** The smallest rectangle around what is visible; everything if nothing is. */
+    fun bounds(b: Bitmap): Rect {
+        val row = IntArray(b.width)
+        var l = b.width; var t = b.height; var r = 0; var bottom = 0
+        for (y in 0 until b.height) {
+            b.getPixels(row, 0, b.width, 0, y, b.width, 1)
+            val first = row.indexOfFirst { it ushr 24 != 0 }
+            if (first < 0) continue
+            l = minOf(l, first); r = maxOf(r, row.indexOfLast { it ushr 24 != 0 } + 1)
+            t = minOf(t, y); bottom = y + 1
+        }
+        return if (r <= l) Rect(0, 0, b.width, b.height) else Rect(l, t, r, bottom)
+    }
+
     /**
      * Splits the layer being transformed: returns (composite of the document without the moving
      * pixels, canvas-sized bitmap holding only the moving pixels).

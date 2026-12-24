@@ -9,6 +9,9 @@ enum class LayerType {
     REFERENCE,
     TEXT,
     GROUP,
+
+    /** Has no picture of its own: it changes the colours of the layers below (ADR-0036). */
+    ADJUSTMENT,
 }
 
 @Serializable
@@ -18,6 +21,18 @@ enum class BlendModeType {
     SCREEN,
     OVERLAY,
     ADD,
+    DARKEN,
+    COLOR_BURN,
+    LIGHTEN,
+    COLOR_DODGE,
+    SOFT_LIGHT,
+    HARD_LIGHT,
+    DIFFERENCE,
+    EXCLUSION,
+    HUE,
+    SATURATION,
+    COLOR,
+    LUMINOSITY,
 }
 
 @Serializable
@@ -32,6 +47,8 @@ data class LayerProps(
     val isReferenceLayer: Boolean = false,
     val isLocked: Boolean = false,
     val parentGroupId: String? = null,
+    /** Only for an adjustment layer. */
+    val adjustment: Adjustment? = null,
 ) {
     init {
         require(opacity in 0f..1f) { "Layer opacity must be in 0f..1f, got $opacity" }

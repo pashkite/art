@@ -10,6 +10,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import com.pashkite.artium.core.drawing.brush.StrokeDamage
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
+import com.pashkite.artium.core.drawing.tools.PixelAdjust
 import com.pashkite.artium.core.drawing.vector.VectorStrokeList
 import com.pashkite.artium.core.model.BlendModeType
 import com.pashkite.artium.core.model.LayerProps
@@ -101,7 +102,7 @@ data class DrawingLayer(
 }
 
 /**
- * Deterministic compositor supporting all 5 layer types, 5 blend modes,
+ * Deterministic compositor supporting every layer type and blend mode,
  * alpha lock, clipping mask, layer mask, group visibility inheritance,
  * and T03 privacy filtering (`excludePrivateAndRef`).
  */
@@ -145,6 +146,15 @@ object LayerCompositor {
             if (index == layers.lastIndex && unretained >= 2) cache?.rememberBackdrop(layers, out)
             if (layer.type == LayerType.GROUP) continue
             if (!isEffectivelyVisible(layer)) continue
+
+            if (layer.type == LayerType.ADJUSTMENT) {
+                val adjustment = layer.props.adjustment ?: continue
+                PixelAdjust(adjustment).paint(
+                    out, Rect(0, 0, widthPx, heightPx), (effectiveOpacity(layer) * 255f).roundToInt().coerceIn(0, 255),
+                    if (layer.props.hasLayerMask) layer.maskBitmap else null, if (layer.props.clippingMask) lastBaseBitmap else null,
+                )
+                continue
+            }
 
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 alpha = (effectiveOpacity(layer) * 255f).roundToInt().coerceIn(0, 255)
@@ -195,7 +205,25 @@ object LayerCompositor {
     internal fun redrawTiles(out: Bitmap, keys: Set<TileKey>, layers: List<DrawingLayer>, vectorCache: VectorLayerCache): Boolean {
         val groupMap = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
         val visible = layers.filter { it.type != LayerType.GROUP && isEffectivelyVisible(it, groupMap) }
-        if (layers.any { it.props.clippingMask } || visible.any { it.props.hasLayerMask }) return false
+        if (visible.any { it.props.clippingMask || it.props.hasLayerMask || it.type == LayerType.ADJUSTMENT }) {
+            val pieces = visible.map { layer ->
+                val source: Any? = when (layer.type) {
+                    LayerType.RASTER, LayerType.REFERENCE -> layer.rasterBitmap
+                    LayerType.VECTOR -> vectorCache.imageOf(out.width, out.height, layer)
+                    LayerType.ADJUSTMENT -> Unit
+                    else -> null
+                }
+                Piece.of(layer, source ?: return false, groupMap)
+            }
+            val canvas = Canvas(out)
+            for (key in keys) {
+                val r = Rect(key.col * SparseRaster.SIDE, key.row * SparseRaster.SIDE, (key.col + 1) * SparseRaster.SIDE, (key.row + 1) * SparseRaster.SIDE)
+                if (!r.intersect(0, 0, out.width, out.height)) continue
+                inTile(canvas, key) { canvas.drawColor(Color.WHITE, PorterDuff.Mode.SRC) }
+                drawPieces(out, canvas, r, pieces, null)
+            }
+            return true
+        }
         val backdrop = if (canReuseBelowTop(layers)) vectorCache.backdrop(out.width, out.height, layers) else null
         val drawn = if (backdrop != null) visible.takeLast(1) else visible
         val images = drawn.map { layer ->
@@ -229,6 +257,68 @@ object LayerCompositor {
             }
         }
         return true
+    }
+
+    /** A layer ready to be drawn piece by piece: its picture, or for an adjustment layer what it does. */
+    internal class Piece(
+        /** A [Bitmap] or [VectorTiles] of the whole canvas; unused with [adjust]. */
+        val source: Any,
+        val mask: Bitmap?,
+        val clipping: Boolean,
+        val alpha: Int,
+        val blend: BlendMode,
+        val adjust: PixelAdjust?,
+    ) {
+        companion object {
+            fun of(layer: DrawingLayer, source: Any, groups: Map<String, DrawingLayer>, mask: Bitmap? = layer.maskBitmap) = Piece(
+                source = source,
+                mask = if (layer.props.hasLayerMask) mask else null,
+                clipping = layer.props.clippingMask,
+                alpha = (effectiveOpacity(layer, groups) * 255f).roundToInt().coerceIn(0, 255),
+                blend = toAndroidBlendMode(layer.props.blendMode),
+                adjust = if (layer.type == LayerType.ADJUSTMENT) layer.props.adjustment?.let(::PixelAdjust) else null,
+            )
+        }
+    }
+
+    /** Draws [pieces] over what [out] shows in [r], exactly as [composite] does for the whole canvas. */
+    internal fun drawPieces(out: Bitmap, canvas: Canvas, r: Rect, pieces: List<Piece>, baseUnder: Piece?) {
+        var base: Bitmap? = baseUnder?.let { cropOf(it, r) }
+        for (e in pieces) {
+            if (e.adjust != null) {
+                e.adjust.paint(out, r, e.alpha, e.mask, if (e.clipping) base else null)
+                continue
+            }
+            if (e.source === Unit) continue
+            val own = cropOf(e, r)
+            val shown = if (e.clipping && base != null) {
+                // Clip to the base's crop, which must stay unclipped for the layers after this one.
+                applyClipping(own, base)
+            } else {
+                base = own
+                own
+            }
+            canvas.drawBitmap(shown, r.left.toFloat(), r.top.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = e.alpha; blendMode = e.blend })
+        }
+    }
+
+    /** The layer's pixels in [r], with its mask applied. */
+    private fun cropOf(e: Piece, r: Rect): Bitmap {
+        val w = r.width(); val h = r.height()
+        val crop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(crop)
+        when (val source = e.source) {
+            is Bitmap -> c.drawBitmap(source, r, Rect(0, 0, w, h), null)
+            is VectorTiles -> {
+                val side = SparseRaster.SIDE
+                for (row in r.top / side..(r.bottom - 1) / side) for (col in r.left / side..(r.right - 1) / side) {
+                    source.at(col, row)?.let { c.drawBitmap(it, (col * side - r.left).toFloat(), (row * side - r.top).toFloat(), null) }
+                }
+            }
+        }
+        val mask = e.mask ?: return crop
+        c.drawBitmap(mask, r, Rect(0, 0, w, h), Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        return crop
     }
 
     // The top entry must never need a clipping base or influence visibility below it.
@@ -267,7 +357,7 @@ object LayerCompositor {
 
     fun renderLayerToBitmap(widthPx: Int, heightPx: Int, layer: DrawingLayer): Bitmap? {
         return when (layer.type) {
-            LayerType.GROUP -> null
+            LayerType.GROUP, LayerType.ADJUSTMENT -> null
             LayerType.RASTER, LayerType.REFERENCE -> {
                 layer.rasterBitmap?.copy(Bitmap.Config.ARGB_8888, true)
                     ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
@@ -327,6 +417,18 @@ object LayerCompositor {
         BlendModeType.SCREEN -> BlendMode.SCREEN
         BlendModeType.OVERLAY -> BlendMode.OVERLAY
         BlendModeType.ADD -> BlendMode.PLUS
+        BlendModeType.DARKEN -> BlendMode.DARKEN
+        BlendModeType.COLOR_BURN -> BlendMode.COLOR_BURN
+        BlendModeType.LIGHTEN -> BlendMode.LIGHTEN
+        BlendModeType.COLOR_DODGE -> BlendMode.COLOR_DODGE
+        BlendModeType.SOFT_LIGHT -> BlendMode.SOFT_LIGHT
+        BlendModeType.HARD_LIGHT -> BlendMode.HARD_LIGHT
+        BlendModeType.DIFFERENCE -> BlendMode.DIFFERENCE
+        BlendModeType.EXCLUSION -> BlendMode.EXCLUSION
+        BlendModeType.HUE -> BlendMode.HUE
+        BlendModeType.SATURATION -> BlendMode.SATURATION
+        BlendModeType.COLOR -> BlendMode.COLOR
+        BlendModeType.LUMINOSITY -> BlendMode.LUMINOSITY
     }
 }
 

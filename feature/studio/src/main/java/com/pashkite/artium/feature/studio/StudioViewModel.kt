@@ -36,6 +36,11 @@ import com.pashkite.artium.core.drawing.timelapse.TimelapseMp4Exporter
 import com.pashkite.artium.core.drawing.timelapse.TimelapsePlayer
 import com.pashkite.artium.core.drawing.timelapse.TimelapseResolution
 import com.pashkite.artium.core.drawing.timelapse.VideoFrameSink
+import com.pashkite.artium.core.model.Adjustment
+import com.pashkite.artium.core.model.AdjustmentKind
+import com.pashkite.artium.core.model.MaskAction
+import com.pashkite.artium.core.drawing.tools.SelectionMode
+import com.pashkite.artium.core.drawing.tools.SelectionShapes
 import com.pashkite.artium.core.model.ArtiumId
 import com.pashkite.artium.core.model.BlendModeType
 import com.pashkite.artium.core.model.DocumentCommand
@@ -138,6 +143,10 @@ data class StudioUiState(
     val showEditPanel: Boolean = false,
     /** Lasso selection in document coordinates; empty = no selection (operations apply to the whole layer). */
     val selection: List<Vec2> = emptyList(),
+    val selectionMode: SelectionMode = SelectionMode.NEW,
+    /** Automatic selection: how different colours may be, and by how many pixels the area grows. */
+    val similarTolerance: Int = 32,
+    val similarExpand: Int = 1,
     /** Move/scale/rotate session on the active layer (or its selection); null when not transforming. */
     val transform: TransformSession? = null,
     val gradientRadial: Boolean = false,
@@ -432,6 +441,8 @@ class StudioViewModel(
 
     fun selectTool(tool: StudioTool) {
         _uiState.value = _uiState.value.copy(activeTool = tool)
+        // These work on the picture; with the mask still chosen that would be a surprise.
+        if (tool !in SELECTION_TOOLS && tool !in setOf(StudioTool.BRUSH, StudioTool.ERASER, StudioTool.EYEDROPPER, StudioTool.RULER)) drawingController.setEditingMask(false)
         if (tool == StudioTool.MOVE && _uiState.value.transform == null) startTransform()
         if (tool != StudioTool.MOVE && _uiState.value.transform != null) cancelTransform()
     }
@@ -1336,6 +1347,7 @@ class StudioViewModel(
             LayerType.REFERENCE -> "참고 레이어 ${layers.size + 1}"
             LayerType.TEXT -> "텍스트 ${layers.size + 1}"
             LayerType.GROUP -> "그룹 ${layers.size + 1}"
+            LayerType.ADJUSTMENT -> return
         }
         val newId = ArtiumId.newUuid()
         drawingController.execute(
@@ -1367,21 +1379,6 @@ class StudioViewModel(
                 timestampMs = System.currentTimeMillis(),
                 layerId = layerId,
                 props = layer.props.copy(visible = !layer.props.visible),
-            ),
-        )
-        notifyCanvasEdited()
-    }
-
-    fun cycleLayerBlendMode(layerId: String) {
-        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
-        val modes = BlendModeType.entries
-        val next = modes[(modes.indexOf(layer.props.blendMode) + 1) % modes.size]
-        drawingController.execute(
-            DocumentCommand.UpdateLayerProps(
-                sequenceId = drawingController.nextSeq(),
-                timestampMs = System.currentTimeMillis(),
-                layerId = layerId,
-                props = layer.props.copy(blendMode = next),
             ),
         )
         notifyCanvasEdited()
@@ -1551,6 +1548,112 @@ class StudioViewModel(
     }
 
     fun clearSelection() = setSelection(emptyList())
+
+    val hasSelection: Boolean get() = _uiState.value.selection.size >= 3
+
+    fun setSelectionMode(mode: SelectionMode) { _uiState.value = _uiState.value.copy(selectionMode = mode) }
+
+    fun setSimilar(tolerance: Int, expand: Int) { _uiState.value = _uiState.value.copy(similarTolerance = tolerance, similarExpand = expand) }
+
+    private var selecting: kotlinx.coroutines.Job? = null
+
+    /** Works out a selection away from the screen; a newer one replaces one still being worked out. */
+    private fun selectLater(work: (Int, Int, List<Vec2>) -> List<Vec2>) {
+        val s = drawingController.state.value
+        val now = _uiState.value.selection
+        selecting?.cancel()
+        selecting = viewModelScope.launch { setSelection(withContext(ioDispatcher) { work(s.widthPx, s.heightPx, now) }) }
+    }
+
+    /** What a selection tool has drawn, joined to the selection as the mode says. */
+    fun select(points: List<Vec2>) {
+        val mode = _uiState.value.selectionMode
+        if (mode == SelectionMode.NEW) setSelection(points) else if (points.size >= 3) selectLater { w, h, now -> SelectionShapes.combine(w, h, now, points, mode) }
+    }
+
+    fun selectSimilar(at: Vec2) {
+        val ui = _uiState.value
+        val picture = drawingController.renderComposite()
+        selectLater { w, h, now -> SelectionShapes.combine(w, h, now, SelectionShapes.similar(picture, at, ui.similarTolerance, ui.similarExpand), ui.selectionMode) }
+    }
+
+    fun invertSelection() = selectLater { w, h, now -> SelectionShapes.inverse(w, h, now) }
+
+    // ---- masks and adjustments (ADR-0036) ----
+
+    fun cannotPaint() = banner(
+        when (activeLayer()?.type) {
+            LayerType.ADJUSTMENT -> "보정 레이어에는 그림이 없습니다. 마스크를 추가하고 '마스크 칠하기'를 켜거나 다른 레이어를 고르세요."
+            else -> "이 레이어에는 그릴 수 없습니다. 래스터나 벡터 레이어를 고르세요."
+        },
+    )
+
+    fun changeMask(layerId: String, action: MaskAction) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        drawingController.execute(
+            DocumentCommand.LayerMask(
+                sequenceId = drawingController.nextSeq(), timestampMs = System.currentTimeMillis(), layerId = layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(), action = action,
+                selectionPolygon = if (action == MaskAction.SHOW_SELECTION || action == MaskAction.HIDE_SELECTION) _uiState.value.selection else emptyList(),
+            ),
+        )
+        // Someone who adds a mask wants to paint on it next.
+        if (action != MaskAction.REMOVE && action != MaskAction.APPLY && drawingController.state.value.activeLayerId == layerId) editMask(true)
+        notifyCanvasEdited()
+    }
+
+    fun editMask(on: Boolean) {
+        drawingController.setEditingMask(on)
+        if (on && _uiState.value.activeTool !in setOf(StudioTool.BRUSH, StudioTool.ERASER)) selectTool(StudioTool.BRUSH)
+    }
+
+    /** Switches the mask off or on without losing it. */
+    fun toggleMask(layerId: String) {
+        updateProps(layerId) { it.copy(hasLayerMask = !it.hasLayerMask) }
+    }
+
+    /** A new layer over the selected one that changes the colours below it; limited to the selection if there is one. */
+    fun addAdjustmentLayer(kind: AdjustmentKind) {
+        val state = drawingController.state.value
+        if (state.layers.size >= 64) return banner("레이어는 최대 64개까지 만들 수 있습니다.")
+        val id = ArtiumId.newUuid()
+        val at = state.layers.indexOfFirst { it.id == state.activeLayerId } + 1
+        drawingController.execute(
+            DocumentCommand.AddLayer(
+                sequenceId = drawingController.nextSeq(), timestampMs = System.currentTimeMillis(), layerId = id, layerType = LayerType.ADJUSTMENT,
+                props = LayerProps(name = kind.labelKo, adjustment = Adjustment(kind)), insertIndex = at,
+            ),
+        )
+        drawingController.selectLayer(id)
+        if (hasSelection) {
+            changeMask(id, MaskAction.SHOW_SELECTION)
+            drawingController.setEditingMask(false)
+        }
+        notifyCanvasEdited()
+    }
+
+    fun previewAdjustment(layerId: String, value: Adjustment) {
+        val layer = drawingController.state.value.layers.firstOrNull { it.id == layerId } ?: return
+        drawingController.previewLayerProps(layerId, layer.props.copy(adjustment = value))
+    }
+
+    fun commitAdjustment(layerId: String, value: Adjustment) {
+        drawingController.endPreview()
+        updateProps(layerId) { it.copy(adjustment = value) }
+    }
+
+    /** Changes the colours of the active layer's own pixels, within the selection if there is one. */
+    fun adjustPixels(value: Adjustment) {
+        val layer = activeLayer() ?: return
+        if (layer.rasterBitmap == null) return banner("그림의 색을 바꾸는 것은 래스터 레이어에서만 됩니다. 보정 레이어를 쓰면 다른 레이어도 바꿀 수 있습니다.")
+        drawingController.execute(
+            DocumentCommand.ApplyAdjustment(
+                sequenceId = drawingController.nextSeq(), timestampMs = System.currentTimeMillis(), layerId = layer.id,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(), adjustment = value, selectionPolygon = _uiState.value.selection,
+            ),
+        )
+        notifyCanvasEdited()
+    }
 
     fun selectAll() {
         val s = drawingController.state.value
@@ -1764,7 +1867,7 @@ class StudioViewModel(
         }
         val (base, floating) = TransformPreviewBuilder.build(st.widthPx, st.heightPx, st.layers, layer.id, sel)
         _uiState.value = _uiState.value.copy(
-            transform = TransformSession(layerId = layer.id, selection = sel, pivot = pivot, baseComposite = base, floating = floating, floatingAlpha = layer.props.opacity),
+            transform = TransformSession(layerId = layer.id, selection = sel, pivot = pivot, baseComposite = base, floating = floating, floatingAlpha = layer.props.opacity, area = TransformPreviewBuilder.bounds(floating)),
         )
     }
 
@@ -1773,7 +1876,12 @@ class StudioViewModel(
         _uiState.value = _uiState.value.copy(transform = transform(t))
     }
 
-    fun dragTransform(dx: Float, dy: Float) = updateTransform { it.copy(translateX = it.translateX + dx, translateY = it.translateY + dy) }
+    fun dragTransform(dx: Float, dy: Float) = updateTransform { it.dragged(dx, dy) }
+
+    /** 0 = move as a whole, 1 = by the four corners, more = a net of that many cells across and down. */
+    fun setTransformMesh(cells: Int) = updateTransform { it.withMesh(cells) }
+
+    fun holdTransform(at: Vec2, reach: Float) = updateTransform { it.hold(at, reach) }
 
     fun applyTransform() {
         val t = _uiState.value.transform ?: return
@@ -1781,7 +1889,11 @@ class StudioViewModel(
         _uiState.value = _uiState.value.copy(transform = null, activeTool = StudioTool.BRUSH)
         if (layer == null || t.isIdentity) return
         drawingController.execute(
-            DocumentCommand.TransformSelection(
+            if (t.meshCells > 0) DocumentCommand.MeshWarp(
+                sequenceId = drawingController.nextSeq(), timestampMs = System.currentTimeMillis(), layerId = t.layerId,
+                isPrivateOrReference = layer.isExcludedFromTimelapse(), gridCols = t.meshCells, gridRows = t.meshCells, controlPoints = t.mesh,
+                area = t.area.let { listOf(it.left, it.top, it.right, it.bottom) }, selectionPolygon = t.selection,
+            ) else DocumentCommand.TransformSelection(
                 sequenceId = drawingController.nextSeq(),
                 timestampMs = System.currentTimeMillis(),
                 layerId = t.layerId,
