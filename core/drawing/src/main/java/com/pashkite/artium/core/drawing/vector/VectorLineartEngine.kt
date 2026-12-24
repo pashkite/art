@@ -99,17 +99,8 @@ object VectorLineartEngine {
 
         if (keptRuns.size == 1 && keptRuns[0].size == pts.size) return listOf(stroke)
         return keptRuns.filter { it.size >= 2 }.mapIndexed { idx, run ->
-            val newPts = run.map { pts[it] }
-            val newWidths = if (stroke.vectorWidths.size == pts.size) {
-                run.map { stroke.vectorWidths[it] }
-            } else {
-                emptyList()
-            }
-            stroke.copy(
-                strokeId = if (idx == 0) stroke.strokeId else ArtiumId.newUuid(),
-                renderedPoints = newPts,
-                vectorWidths = newWidths,
-            )
+            // The rest stays as thick and as dark as it was.
+            LineEditing.part(stroke, run.first(), run.last(), if (idx == 0) stroke.strokeId else ArtiumId.newUuid())
         }
     }
 
@@ -153,25 +144,38 @@ object VectorLineartEngine {
             if (prevCut > 1e-3f) {
                 val leftPts = slicePolylineByArcLength(pts, 0f, prevCut)
                 if (leftPts.size >= 2) {
-                    result += stroke.copy(
-                        strokeId = ArtiumId.newUuid(),
-                        renderedPoints = leftPts,
-                        vectorWidths = emptyList(),
-                    )
+                    result += slice(stroke, leftPts, 0f)
                 }
             }
             if (nextCut < totalLength - 1e-3f) {
                 val rightPts = slicePolylineByArcLength(pts, nextCut, totalLength)
                 if (rightPts.size >= 2) {
-                    result += stroke.copy(
-                        strokeId = ArtiumId.newUuid(),
-                        renderedPoints = rightPts,
-                        vectorWidths = emptyList(),
-                    )
+                    result += slice(stroke, rightPts, nextCut)
                 }
             }
         }
         return result
+    }
+
+    /** [pts], which begin [start] along [stroke], as thick and as dark as the line was there. */
+    private fun slice(stroke: StrokeRecord, pts: List<Vec2>, start: Float): StrokeRecord {
+        val old = stroke.renderedPoints
+        val widths = LineEditing.widths(stroke)
+        val along = FloatArray(old.size)
+        for (i in 1 until old.size) along[i] = along[i - 1] + hypot(old[i].x - old[i - 1].x, old[i].y - old[i - 1].y)
+        var at = start
+        var k = 0
+        val newWidths = ArrayList<Float>(pts.size)
+        val raws = ArrayList<com.pashkite.artium.core.model.RawStylusPoint>(pts.size)
+        for (i in pts.indices) {
+            if (i > 0) at += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+            while (k < old.size - 2 && along[k + 1] < at) k++
+            val span = along[k + 1] - along[k]
+            val t = if (span > 1e-6f) ((at - along[k]) / span).coerceIn(0f, 1f) else 0f
+            newWidths += widths[k] + (widths[k + 1] - widths[k]) * t
+            if (stroke.rawPoints.isNotEmpty()) raws += stroke.rawPoints[com.pashkite.artium.core.drawing.brush.StrokeRasterizer.rawIndexFor(if (t < 0.5f) k else k + 1, old.size, stroke.rawPoints.size)]
+        }
+        return stroke.copy(strokeId = ArtiumId.newUuid(), renderedPoints = pts, vectorWidths = newWidths, rawPoints = raws)
     }
 
     internal fun segmentIntersection(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2): Pair<Float, Vec2>? {

@@ -65,6 +65,18 @@ internal class VectorTiles private constructor(private val tiles: Map<TileKey, B
             return cut(source, keys, emptyMap())
         }
 
+        /** [source] as tiles, leaving out those with nothing on them. */
+        fun filled(source: Bitmap): VectorTiles {
+            val row = IntArray(SIDE * SIDE)
+            val keys = ArrayList<TileKey>()
+            for (y in 0 until source.height step SIDE) for (x in 0 until source.width step SIDE) {
+                val w = minOf(SIDE, source.width - x); val h = minOf(SIDE, source.height - y)
+                source.getPixels(row, 0, w, x, y, w, h)
+                if ((0 until w * h).any { row[it] ushr 24 != 0 }) keys += TileKey(x / SIDE, y / SIDE)
+            }
+            return cut(source, keys, emptyMap())
+        }
+
         private fun cut(source: Bitmap, dirty: List<TileKey>, retained: Map<TileKey, Bitmap>): VectorTiles {
             val tiles = retained.toMutableMap()
             for (key in dirty) {

@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
@@ -283,7 +285,7 @@ internal fun VerticalValueSlider(
 private data class RailTool(val tool: StudioTool, val label: String, val icon: ImageVector)
 
 /** Tools of the Pro micro rail, top to bottom. */
-internal val PRO_RAIL_LABELS = listOf("올가미 선택", "이동·변형", "리퀴파이", "자", "그라데이션", "텍스트", "사각형 선택", "자동 선택")
+internal val PRO_RAIL_LABELS = listOf("올가미 선택", "이동·변형", "리퀴파이", "자", "그라데이션", "텍스트", "사각형 선택", "자동 선택", "선 편집", "컷 나누기")
 
 private val PRO_RAIL = listOf(
     RailTool(StudioTool.LASSO, PRO_RAIL_LABELS[0], Icons.Filled.Gesture),
@@ -294,6 +296,8 @@ private val PRO_RAIL = listOf(
     RailTool(StudioTool.TEXT, PRO_RAIL_LABELS[5], Icons.Filled.TextFields),
     RailTool(StudioTool.SELECT_RECT, PRO_RAIL_LABELS[6], Icons.Filled.CropSquare),
     RailTool(StudioTool.SELECT_SIMILAR, PRO_RAIL_LABELS[7], Icons.Filled.AutoFixNormal),
+    RailTool(StudioTool.LINE_EDIT, PRO_RAIL_LABELS[8], Icons.Filled.Timeline),
+    RailTool(StudioTool.PANELS, PRO_RAIL_LABELS[9], Icons.Filled.Dashboard),
 )
 
 /** Left micro tool rail of Pro mode; collapses to a single 48dp handle (state survives rotation). */
