@@ -32,11 +32,18 @@ object PoseSceneRenderer {
     private val HAIR_TINTS = arrayOf(
         floatArrayOf(134f, 112f, 104f), floatArrayOf(92f, 104f, 138f), floatArrayOf(160f, 98f, 104f), floatArrayOf(98f, 124f, 100f),
     )
+    /** How far behind the surface of the hair a brow may lie and still show. */
+    private const val FRINGE = 0.045f
     private val PROP_TINT = floatArrayOf(206f, 208f, 214f)
 
     private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray, val part: Int = 0, val bare: FloatArray? = null)
 
-    private class Face(val obj: Int, val kind: Int, val points: FloatArray)
+    private class Face(val obj: Int, val ink: Int, val thick: Float, val points: FloatArray, val rows: Int, val through: Float = 0f)
+
+    /** Eye colours, one per figure like the suits. */
+    private val IRIS = arrayOf(
+        floatArrayOf(104f, 146f, 196f), floatArrayOf(160f, 112f, 78f), floatArrayOf(112f, 164f, 120f), floatArrayOf(158f, 116f, 178f),
+    )
 
     private class Target(val w: Int, val h: Int) {
         val px = IntArray(w * h)
@@ -44,11 +51,18 @@ object PoseSceneRenderer {
         val near = FloatArray(w * h)
         val obj = ByteArray(w * h)
         val part = ByteArray(w * h)
+
+        /** Which fill touched a pixel last, so that a see-through fill counts once where its triangles meet. */
+        val stamp by lazy { IntArray(w * h) }
+        var fills = 0
     }
 
     fun render(scene: PoseScene, w: Int, h: Int): RenderedScene {
         val t = Target(w, h)
         val proj = SceneProjector(scene.camera, w.toFloat(), h.toFloat())
+        val az = Math.toRadians(scene.lightAzimuthDeg.toDouble())
+        val el = Math.toRadians(scene.lightElevationDeg.toDouble())
+        val light = Vec3((cos(el) * sin(az)).toFloat(), sin(el).toFloat(), (cos(el) * cos(az)).toFloat())
         val meshes = ArrayList<Mesh>()
         val ids = ArrayList<Int>()
         val faces = ArrayList<Face>()
@@ -58,7 +72,18 @@ object PoseSceneRenderer {
             meshes += Mesh(p.vertices, p.normals, body.triangles, body.parts, SUITS[i % SUITS.size], bare = body.bare)
             ids += f.id
             if (scene.showFace) {
-                for (l in body.lines) faces += Face(meshes.size, l.kind, PoseSceneEngine.onHead(f, body, l.points))
+                val ahead = PoseSceneEngine.onHead(f, body, floatArrayOf(0f, 0f, 1f), directions = true)
+                val g = shade(ahead[0] * light.x + ahead[1] * light.y + ahead[2] * light.z, scene.style)
+                for (s in FaceDrawing.shapes(body, f.face)) {
+                    val ink = ink(s.ink, IRIS[i % IRIS.size], g)
+                    if (s.rows > 0 && scene.style == SceneStyle.LINE) continue
+                    faces += Face(meshes.size, ink, if (s.ink == FaceDrawing.Ink.LINE || s.ink == FaceDrawing.Ink.BROW) 80f else 170f, PoseSceneEngine.onHead(f, body, s.points), s.rows,
+                        // Brows show through the fringe, as in comics: without them many expressions cannot be told apart.
+                        through = if (s.ink == FaceDrawing.Ink.BROW && f.hair != HairStyle.NONE) FRINGE * f.body.head * f.scale else 0f)
+                }
+            }
+            if (scene.showFaceGuide) {
+                for (l in body.lines) faces += Face(meshes.size, 0x90B4553A.toInt(), 170f, PoseSceneEngine.onHead(f, body, l.points), 0)
             }
             f.hair.mesh?.let(SkinnedMesh::load)?.let { hair ->
                 // Hair was modelled on the female head; both heads have the same joint and skull.
@@ -73,10 +98,6 @@ object PoseSceneRenderer {
             meshes += propMesh(p)
             ids += p.id
         }
-        val az = Math.toRadians(scene.lightAzimuthDeg.toDouble())
-        val el = Math.toRadians(scene.lightElevationDeg.toDouble())
-        val light = Vec3((cos(el) * sin(az)).toFloat(), sin(el).toFloat(), (cos(el) * cos(az)).toFloat())
-
         val fromAbove = scene.camera.pitchDeg > -89f && eyeHeight(scene.camera, proj) > 0.02f
         if (scene.showGrid) grid(t, proj)
         if (scene.showShadow && fromAbove && scene.style != SceneStyle.LINE && light.y > 0.05f) {
@@ -86,7 +107,7 @@ object PoseSceneRenderer {
         }
         meshes.forEachIndexed { i, m -> solid(t, proj, m, light, i + 1, scene.style) }
         outline(t, max(1, min(w, h) / 700))
-        for (f in faces) face(t, proj, f)
+        for (f in faces) if (f.rows > 0) fill(t, proj, f) else face(t, proj, f)
         return RenderedScene(t.px, w, h, t.obj, ids)
     }
 
@@ -122,6 +143,23 @@ object PoseSceneRenderer {
         return (oa shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
+    private fun shade(l: Float, style: SceneStyle): Float =
+        if (style == SceneStyle.CEL) (if (l > 0.12f) 1.04f else 0.7f) else 0.54f + 0.52f * max(0f, l)
+
+    private fun ink(ink: FaceDrawing.Ink, iris: FloatArray, g: Float): Int {
+        fun lit(r: Float, gr: Float, b: Float, alpha: Int = 255): Int =
+            (alpha shl 24) or (min(255, (r * g).toInt()) shl 16) or (min(255, (gr * g).toInt()) shl 8) or min(255, (b * g).toInt())
+        return when (ink) {
+            FaceDrawing.Ink.LINE, FaceDrawing.Ink.BROW, FaceDrawing.Ink.FINE -> LINE
+            FaceDrawing.Ink.WHITE -> lit(252f, 252f, 255f)
+            FaceDrawing.Ink.IRIS -> lit(iris[0], iris[1], iris[2])
+            FaceDrawing.Ink.PUPIL -> lit(44f, 46f, 62f)
+            FaceDrawing.Ink.SHINE -> 0xFFFFFFFF.toInt()
+            FaceDrawing.Ink.MOUTH -> lit(176f, 82f, 84f)
+            FaceDrawing.Ink.BLUSH -> lit(240f, 120f, 120f, alpha = 120)
+        }
+    }
+
     private fun solid(t: Target, proj: SceneProjector, m: Mesh, light: Vec3, obj: Int, style: SceneStyle) {
         val count = m.v.size / 3
         val s = FloatArray(count * 3)
@@ -145,7 +183,7 @@ object PoseSceneRenderer {
                     } else {
                         val l = lit[a] * w0 + lit[b] * w1 + lit[c] * w2
                         val tint = if (m.bare != null && m.bare[a] * w0 + m.bare[b] * w1 + m.bare[c] * w2 > 0f) SKIN else m.tint
-                        val g = if (style == SceneStyle.CEL) (if (l > 0.12f) 1.04f else 0.7f) else 0.54f + 0.52f * max(0f, l)
+                        val g = shade(l, style)
                         t.px[i] = (255 shl 24) or
                             (min(255, (tint[0] * g).toInt()) shl 16) or
                             (min(255, (tint[1] * g).toInt()) shl 8) or
@@ -238,12 +276,28 @@ object PoseSceneRenderer {
         }
     }
 
+    /** Fills a patch of the face where the skin just behind it is what is seen. */
+    private fun fill(t: Target, proj: SceneProjector, f: Face) {
+        val s = FloatArray(f.points.size)
+        for (i in 0 until f.points.size / 3) proj.project(f.points[i * 3], f.points[i * 3 + 1], f.points[i * 3 + 2], s, i * 3)
+        val id = ++t.fills
+        val row = FaceDrawing.COLS + 1
+        for (r in 0 until f.rows) for (c in 0 until row - 1) {
+            val a = r * row + c
+            for (k in 0..1) triangle(t.w, t.h, s, a, if (k == 0) a + 1 else a + row + 1, if (k == 0) a + row + 1 else a + row) { i, _, _, _, near ->
+                if (t.stamp[i] != id && t.obj[i].toInt() == f.obj && 1f / near <= 1f / t.near[i] + 0.004f) {
+                    t.stamp[i] = id
+                    t.px[i] = over(f.ink, t.px[i])
+                }
+            }
+        }
+    }
+
     /** Draws a line of the face where the skin just behind it is what is seen. */
     private fun face(t: Target, proj: SceneProjector, f: Face) {
-        val color = if (f.kind == 0) 0x90B4553A.toInt() else LINE
         // As thick as a pen line would be on a head this large.
         val size = proj.project(Vec3(f.points[0], f.points[1], f.points[2])).let { if (it.z < SceneProjector.NEAR) return else 0.264f * proj.pixelsPerUnit / it.z }
-        val thick = max(1, (size / if (f.kind == 1) 80f else 170f).toInt())
+        val thick = max(1, (size / f.thick).toInt())
         val a = FloatArray(3)
         val b = FloatArray(3)
         for (i in 0 until f.points.size / 3 - 1) {
@@ -262,7 +316,11 @@ object PoseSceneRenderer {
                     val py = y + dy
                     if (px !in 0 until t.w || py !in 0 until t.h) continue
                     val q = py * t.w + px
-                    if (t.obj[q].toInt() == f.obj && d <= 1f / t.near[q] + 0.004f) t.px[q] = over(color, t.px[q])
+                    val seen = t.obj[q].toInt()
+                    val gap = d - 1f / t.near[q]
+                    if (seen == f.obj && gap <= 0.004f) t.px[q] = over(f.ink, t.px[q])
+                    // The hair is the next object after its body.
+                    else if (seen == f.obj + 1 && gap <= f.through) t.px[q] = f.ink
                 }
             }
         }

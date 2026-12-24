@@ -213,6 +213,14 @@ class PoseSceneStudioTest {
         dragOnCanvas(hand, Offset(-20f, -90f))
         assertThat((handle("wrist_L") - (hand + Offset(-20f, -90f))).getDistance()).isLessThan(12f)
         shot("$name-1b-hand")
+        rule.onNodeWithText("표정").performScrollTo().performClick()
+        rule.onNodeWithText("얼굴 크게 보기").performScrollTo().performClick()
+        rule.onNodeWithText("윙크").performScrollTo().performClick()
+        shot("$name-1c-face")
+        rule.runOnIdle { assertThat(s.figure!!.face).isEqualTo(com.pashkite.artium.feature.practice.ExpressionPreset.WINK.face) }
+        rule.onNodeWithText("되돌리기").performClick()
+        rule.runOnIdle { assertThat(s.figure!!.face).isEqualTo(com.pashkite.artium.feature.practice.FaceExpression()) }
+        rule.onNodeWithText("되돌리기").performClick()
         rule.onNodeWithText("인물·소품").performClick()
         rule.onNodeWithText("+ 인물").performScrollTo().performClick()
         rule.onNodeWithText("마주 보기").performScrollTo().performClick()

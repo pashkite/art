@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pashkite.artium.core.drawing.input.ViewportTransform
 import com.pashkite.artium.feature.practice.BodyPreset
+import com.pashkite.artium.feature.practice.ExpressionPreset
+import com.pashkite.artium.feature.practice.FaceExpression
 import com.pashkite.artium.feature.practice.FigureBase
 import com.pashkite.artium.feature.practice.HairStyle
 import com.pashkite.artium.feature.practice.HandPose
@@ -79,7 +81,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 private enum class SceneTab(val labelKo: String) {
-    OBJECTS("인물·소품"), POSE("자세"), JOINT("관절·손"), BODY("몸·머리"), CAMERA("구도"), LOOK("빛·표시")
+    OBJECTS("인물·소품"), POSE("자세"), FACE("표정"), JOINT("관절·손"), BODY("몸·머리"), CAMERA("구도"), LOOK("빛·표시")
 }
 
 private val HandleColor = Color(0xFF3D6FD8)
@@ -266,6 +268,7 @@ private fun PoseScenePanel(
                 when (open) {
                     SceneTab.OBJECTS -> ObjectsTab(session)
                     SceneTab.POSE -> PoseTab(session, onSavePose, onLoadPose)
+                    SceneTab.FACE -> FaceTab(session)
                     SceneTab.JOINT -> JointTab(session)
                     SceneTab.BODY -> BodyTab(session)
                     SceneTab.CAMERA -> CameraTab(session)
@@ -349,6 +352,27 @@ private fun PoseTab(session: PoseSceneSession, onSavePose: (String) -> Unit, onL
         OutlinedTextField(name, { name = it.take(40) }, label = { Text("지금 자세 이름") }, singleLine = true, modifier = Modifier.weight(1f))
         Button(onClick = { onSavePose(name); name = "" }) { Text("저장") }
     }
+}
+
+@Composable
+private fun FaceTab(session: PoseSceneSession) {
+    val e = (session.figure ?: return NoFigure()).face
+    Chips { OutlinedButton(onClick = { session.setShot(SceneShot.FACE) }) { Text("얼굴 크게 보기") } }
+    Label("표정")
+    Chips { ExpressionPreset.entries.forEach { p -> FilterChip(e == p.face, { session.setFace(Any(), p.face) }, { Text(p.labelKo) }) } }
+    fun set(key: String, v: FaceExpression) = session.setFace("face$key", v)
+    // "L"/"R" are the viewer's sides; the names are the figure's own (see Mannequin3DEngine).
+    Amount("오른눈 뜨기", e.eyeL, 0f..1.3f) { set("eyeL", e.copy(eyeL = it)) }
+    Amount("왼눈 뜨기", e.eyeR, 0f..1.3f) { set("eyeR", e.copy(eyeR = it)) }
+    Amount("눈웃음", e.smilingEyes, 0f..1f) { set("smile", e.copy(smilingEyes = it)) }
+    Amount("시선 좌우", e.gazeX, -1f..1f) { set("gazeX", e.copy(gazeX = it)) }
+    Amount("시선 위아래", e.gazeY, -1f..1f) { set("gazeY", e.copy(gazeY = it)) }
+    Amount("눈썹 높이", e.browHeight, -1f..1f) { set("browHeight", e.copy(browHeight = it)) }
+    Amount("눈썹 기울기", e.browAngle, -1f..1f) { set("browAngle", e.copy(browAngle = it)) }
+    Amount("입꼬리", e.mouthCurve, -1f..1f) { set("curve", e.copy(mouthCurve = it)) }
+    Amount("입 벌리기", e.mouthOpen, 0f..1f) { set("open", e.copy(mouthOpen = it)) }
+    Amount("입 너비", e.mouthWidth, 0.5f..1.6f) { set("width", e.copy(mouthWidth = it)) }
+    Chips { FilterChip(e.blush, { session.setFace(Any(), e.copy(blush = !e.blush)) }, { Text("볼 홍조") }) }
 }
 
 @Composable
@@ -437,7 +461,8 @@ private fun LookTab(session: PoseSceneSession) {
     Chips {
         FilterChip(s.showGrid, { session.edit(Any()) { it.copy(showGrid = !it.showGrid) } }, { Text("바닥 격자·지평선") })
         FilterChip(s.showShadow, { session.edit(Any()) { it.copy(showShadow = !it.showShadow) } }, { Text("바닥 그림자") })
-        FilterChip(s.showFace, { session.edit(Any()) { it.copy(showFace = !it.showFace) } }, { Text("눈·입·얼굴 기준선") })
+        FilterChip(s.showFace, { session.edit(Any()) { it.copy(showFace = !it.showFace) } }, { Text("눈·입") })
+        FilterChip(s.showFaceGuide, { session.edit(Any()) { it.copy(showFaceGuide = !it.showFaceGuide) } }, { Text("얼굴 기준선") })
     }
     Amount("빛 방향", s.lightAzimuthDeg, -180f..180f, degrees) { v -> session.edit("azimuth") { it.copy(lightAzimuthDeg = v) } }
     Amount("빛 높이", s.lightElevationDeg, 5f..89f, degrees) { v -> session.edit("elevation") { it.copy(lightElevationDeg = v) } }

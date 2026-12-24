@@ -56,7 +56,7 @@ internal fun Vec3.cross(o: Vec3) = Vec3(y * o.z - z * o.y, z * o.x - x * o.z, x 
 internal fun Vec3.len() = sqrt(dot(this))
 internal fun Vec3.norm(): Vec3 { val l = len(); return if (l < 1e-6f) Vec3(0f, 1f, 0f) else this * (1f / l) }
 
-/** A line drawn on the skin. [kind]: 0 construction cross of the face, 1 eye, brow or mouth, 2 finer line (iris). */
+/** A line drawn on the skin: the construction cross of the face. */
 internal class SurfaceLine(val kind: Int, val points: FloatArray)
 
 /** Skinned mesh read from `resources/mannequin/` (written by tools/mannequin/build_figures.py). */
@@ -73,6 +73,9 @@ internal class SkinnedMesh(
 ) {
     val vertexCount: Int get() = parts.size
     val triangleCount: Int get() = triangles.size / 3
+
+    /** Where eyes, brows and mouth are drawn. */
+    val face: FaceSurface by lazy { FaceSurface(this) }
 
     /** Above 0 where a figure in a plain suit is bare: beyond the collar and the cuffs. Straight edges, unlike [parts]. */
     val bare: FloatArray by lazy {
