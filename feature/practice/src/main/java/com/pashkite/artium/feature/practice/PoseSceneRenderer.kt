@@ -36,7 +36,7 @@ object PoseSceneRenderer {
     private const val FRINGE = 0.045f
     private val PROP_TINT = floatArrayOf(206f, 208f, 214f)
 
-    private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray, val part: Int = 0, val bare: FloatArray? = null)
+    private class Mesh(val v: FloatArray, val n: FloatArray, val tri: ShortArray, val parts: ByteArray?, val tint: FloatArray, val part: Int = 0, val alt: FloatArray? = null, val altTint: FloatArray = tint)
 
     private class Face(val obj: Int, val ink: Int, val thick: Float, val points: FloatArray, val rows: Int, val through: Float = 0f)
 
@@ -67,9 +67,11 @@ object PoseSceneRenderer {
         val ids = ArrayList<Int>()
         val faces = ArrayList<Face>()
         scene.figures.forEachIndexed { i, f ->
-            val body = SkinnedMesh.load(PoseSceneEngine.meshOf(f.base, f.body)) ?: return@forEachIndexed
+            val name = PoseSceneEngine.meshOf(f.base, f.body)
+            val body = SkinnedMesh.load(name) ?: return@forEachIndexed
+            val dressed = if (f.outfit.cut() == Outfit()) null else Wardrobe.dress(name, body, f.outfit)
             val p = PoseSceneEngine.pose(f)
-            meshes += Mesh(p.vertices, p.normals, body.triangles, body.parts, SUITS[i % SUITS.size], bare = body.bare)
+            meshes += Mesh(p.vertices, p.normals, dressed?.skin ?: body.triangles, body.parts, SUITS[i % SUITS.size], alt = dressed?.bare ?: body.bare, altTint = SKIN)
             ids += f.id
             if (scene.showFace) {
                 val ahead = PoseSceneEngine.onHead(f, body, floatArrayOf(0f, 0f, 1f), directions = true)
@@ -91,6 +93,11 @@ object PoseSceneRenderer {
                     PoseSceneEngine.onHead(f, hair, hair.positions), PoseSceneEngine.onHead(f, hair, hair.normals, directions = true),
                     hair.triangles, null, HAIR_TINTS[i % HAIR_TINTS.size], part = 7,
                 )
+                ids += f.id
+            }
+            for (g in dressed?.garments.orEmpty()) {
+                val worn = PoseSceneEngine.wear(f, g.mesh)
+                meshes += Mesh(worn.vertices, worn.normals, g.mesh.triangles, g.mesh.parts, dye(f.outfit, g.dye), alt = g.trim, altTint = dye(f.outfit, g.trimDye))
                 ids += f.id
             }
         }
@@ -146,6 +153,19 @@ object PoseSceneRenderer {
     private fun shade(l: Float, style: SceneStyle): Float =
         if (style == SceneStyle.CEL) (if (l > 0.12f) 1.04f else 0.7f) else 0.54f + 0.52f * max(0f, l)
 
+    private fun dye(o: Outfit, dye: Wardrobe.Dye): FloatArray {
+        val c = when (dye) {
+            Wardrobe.Dye.TOP -> o.topColor
+            Wardrobe.Dye.BOTTOM -> o.bottomColor
+            Wardrobe.Dye.OUTER -> o.outerColor
+            Wardrobe.Dye.SOCKS -> o.sockColor
+            Wardrobe.Dye.SHOES -> o.shoeColor
+            Wardrobe.Dye.RIBBON -> if (o.topColor == ClothColor.RED) ClothColor.WHITE else ClothColor.RED
+            Wardrobe.Dye.SOLE -> if (o.shoes == ShoeWear.SNEAKERS) ClothColor.WHITE else ClothColor.BLACK
+        }.rgb
+        return floatArrayOf((c shr 16 and 255).toFloat(), (c shr 8 and 255).toFloat(), (c and 255).toFloat())
+    }
+
     private fun ink(ink: FaceDrawing.Ink, iris: FloatArray, g: Float): Int {
         fun lit(r: Float, gr: Float, b: Float, alpha: Int = 255): Int =
             (alpha shl 24) or (min(255, (r * g).toInt()) shl 16) or (min(255, (gr * g).toInt()) shl 8) or min(255, (b * g).toInt())
@@ -182,7 +202,7 @@ object PoseSceneRenderer {
                         t.px[i] = 0
                     } else {
                         val l = lit[a] * w0 + lit[b] * w1 + lit[c] * w2
-                        val tint = if (m.bare != null && m.bare[a] * w0 + m.bare[b] * w1 + m.bare[c] * w2 > 0f) SKIN else m.tint
+                        val tint = if (m.alt != null && m.alt[a] * w0 + m.alt[b] * w1 + m.alt[c] * w2 > 0f) m.altTint else m.tint
                         val g = shade(l, style)
                         t.px[i] = (255 shl 24) or
                             (min(255, (tint[0] * g).toInt()) shl 16) or

@@ -70,6 +70,8 @@ internal class SkinnedMesh(
     val boneWeights: ByteArray,
     val triangles: ShortArray,
     val lines: List<SurfaceLine> = emptyList(),
+    /** For a skirt: how far, and in which direction, each point hangs away from the body. It sinks when a pose turns it upwards. */
+    val slack: FloatArray? = null,
 ) {
     val vertexCount: Int get() = parts.size
     val triangleCount: Int get() = triangles.size / 3

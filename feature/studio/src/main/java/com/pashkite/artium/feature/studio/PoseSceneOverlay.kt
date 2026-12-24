@@ -3,6 +3,15 @@ package com.pashkite.artium.feature.studio
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -62,6 +71,14 @@ import com.pashkite.artium.feature.practice.FigureBase
 import com.pashkite.artium.feature.practice.HairStyle
 import com.pashkite.artium.feature.practice.HandPose
 import com.pashkite.artium.feature.practice.Mannequin3DEngine
+import com.pashkite.artium.feature.practice.BottomWear
+import com.pashkite.artium.feature.practice.ClothColor
+import com.pashkite.artium.feature.practice.LegWear
+import com.pashkite.artium.feature.practice.OuterWear
+import com.pashkite.artium.feature.practice.Outfit
+import com.pashkite.artium.feature.practice.OutfitPreset
+import com.pashkite.artium.feature.practice.ShoeWear
+import com.pashkite.artium.feature.practice.TopWear
 import com.pashkite.artium.feature.practice.PoseScene
 import com.pashkite.artium.feature.practice.PoseSceneEngine
 import com.pashkite.artium.feature.practice.PoseSceneRenderer
@@ -81,7 +98,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 private enum class SceneTab(val labelKo: String) {
-    OBJECTS("인물·소품"), POSE("자세"), FACE("표정"), JOINT("관절·손"), BODY("몸·머리"), CAMERA("구도"), LOOK("빛·표시")
+    OBJECTS("인물·소품"), POSE("자세"), FACE("표정"), JOINT("관절·손"), BODY("몸·머리"), CLOTHES("옷"), CAMERA("구도"), LOOK("빛·표시")
 }
 
 private val HandleColor = Color(0xFF3D6FD8)
@@ -271,6 +288,7 @@ private fun PoseScenePanel(
                     SceneTab.FACE -> FaceTab(session)
                     SceneTab.JOINT -> JointTab(session)
                     SceneTab.BODY -> BodyTab(session)
+                    SceneTab.CLOTHES -> ClothesTab(session)
                     SceneTab.CAMERA -> CameraTab(session)
                     SceneTab.LOOK -> LookTab(session)
                 }
@@ -427,6 +445,42 @@ private fun BodyTab(session: PoseSceneSession) {
     Amount("굵기", b.bulk, 0.7f..1.4f) { set("bulk", b.copy(bulk = it)) }
     Amount("손 크기", b.hands, 0.7f..1.5f) { set("hands", b.copy(hands = it)) }
     Amount("발 크기", b.feet, 0.7f..1.5f) { set("feet", b.copy(feet = it)) }
+}
+
+@Composable
+private fun ClothesTab(session: PoseSceneSession) {
+    val o = (session.figure ?: return NoFigure()).outfit
+    fun set(v: Outfit) = session.editFigure(Any()) { it.copy(outfit = v) }
+    Label("옷차림")
+    Chips { OutfitPreset.entries.forEach { p -> FilterChip(o == p.outfit, { set(p.outfit) }, { Text(p.labelKo) }) } }
+    Label("윗옷")
+    Chips { TopWear.entries.forEach { k -> FilterChip(o.top == k, { set(o.copy(top = k)) }, { Text(k.labelKo) }) } }
+    if (o.top != TopWear.NONE) Swatches("윗옷", o.topColor) { set(o.copy(topColor = it)) }
+    Label("겉옷")
+    Chips { OuterWear.entries.forEach { k -> FilterChip(o.outer == k, { set(o.copy(outer = k)) }, { Text(k.labelKo) }) } }
+    if (o.outer != OuterWear.NONE) Swatches("겉옷", o.outerColor) { set(o.copy(outerColor = it)) }
+    Label("아래옷")
+    Chips { BottomWear.entries.forEach { k -> FilterChip(o.bottom == k, { set(o.copy(bottom = k)) }, { Text(k.labelKo) }) } }
+    // The collar of a sailor top has the colour of the skirt.
+    if (o.bottom != BottomWear.NONE || o.top == TopWear.SAILOR) Swatches("아래옷", o.bottomColor) { set(o.copy(bottomColor = it)) }
+    Label("다리")
+    Chips { LegWear.entries.forEach { k -> FilterChip(o.legs == k, { set(o.copy(legs = k)) }, { Text(k.labelKo) }) } }
+    if (o.legs == LegWear.ANKLE_SOCKS || o.legs == LegWear.KNEE_SOCKS) Swatches("양말", o.sockColor) { set(o.copy(sockColor = it)) }
+    Label("신발")
+    Chips { ShoeWear.entries.forEach { k -> FilterChip(o.shoes == k, { set(o.copy(shoes = k)) }, { Text(k.labelKo) }) } }
+    if (o.shoes != ShoeWear.NONE) Swatches("신발", o.shoeColor) { set(o.copy(shoeColor = it)) }
+}
+
+@Composable
+private fun Swatches(what: String, picked: ClothColor, onPick: (ClothColor) -> Unit) = Chips {
+    ClothColor.entries.forEach { c ->
+        val ring = MaterialTheme.colorScheme.run { if (c == picked) primary else outlineVariant }
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).selectable(c == picked, role = Role.RadioButton) { onPick(c) }
+                .semantics { contentDescription = "$what ${c.labelKo}" }
+                .padding(8.dp).border(if (c == picked) 3.dp else 1.dp, ring, CircleShape).padding(4.dp).background(Color(0xFF000000 or c.rgb.toLong()), CircleShape),
+        )
+    }
 }
 
 @Composable

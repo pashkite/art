@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.tan
 
 @Serializable
@@ -65,6 +66,7 @@ data class SceneFigure(
     val base: FigureBase = FigureBase.FEMALE,
     val hair: HairStyle = HairStyle.NONE,
     val face: FaceExpression = FaceExpression(),
+    val outfit: Outfit = Outfit(),
     val x: Float = 0f,
     val z: Float = 0f,
     /** Height above the floor (a jump); 0 = the lowest point of the pose touches the floor. */
@@ -253,7 +255,6 @@ object PoseSceneEngine {
 
     // ---- forward kinematics ----
 
-    /** Joints in the figure's own space: pelvis at the origin, not yet standing on the floor. */
     /** Where each joint sits on its parent, for one of the two figures. */
     private val offsets: Map<FigureBase, Map<String, Vec3>> by lazy {
         FigureBase.entries.associateWith { base ->
@@ -263,6 +264,7 @@ object PoseSceneEngine {
         }
     }
 
+    /** Joints in the figure's own space: pelvis at the origin, not yet standing on the floor. */
     internal fun local(rotations: Map<String, Vec3>, body: BodyShape, base: FigureBase): Map<String, JointPose> {
         val offset = offsets.getValue(base)
         val out = LinkedHashMap<String, JointPose>(skeleton.size * 2)
@@ -290,7 +292,11 @@ object PoseSceneEngine {
 
     private const val ADULT_HEADS = 7f
 
-    private class Skin(val joints: Map<String, JointPose>, val vertices: FloatArray, val normals: FloatArray, val low: Float, val high: Float)
+    private class Skin(val joints: Map<String, JointPose>, val vertices: FloatArray, val normals: FloatArray, val low: Float, val high: Float) {
+        val clothes = LinkedHashMap<SkinnedMesh, Shape>()
+    }
+
+    private class Shape(val vertices: FloatArray, val normals: FloatArray)
 
     /** Skinning is the slow part and does not depend on where the figure stands or on the camera. */
     private val cache = object : LinkedHashMap<Triple<Map<String, Vec3>, BodyShape, FigureBase>, Skin>(16, 0.75f, true) {
@@ -302,6 +308,17 @@ object PoseSceneEngine {
         synchronized(cache) { cache[key]?.let { return it } }
         val joints = local(rotations, body, base)
         val mesh = checkNotNull(SkinnedMesh.load(meshOf(base, body))) { "mannequin mesh is missing" }
+        val shape = deform(mesh, joints, body)
+        var low = Float.POSITIVE_INFINITY
+        var high = Float.NEGATIVE_INFINITY
+        for (i in 1 until shape.vertices.size step 3) {
+            low = min(low, shape.vertices[i])
+            high = max(high, shape.vertices[i])
+        }
+        return Skin(joints, shape.vertices, shape.normals, low, high).also { synchronized(cache) { cache[key] = it } }
+    }
+
+    private fun deform(mesh: SkinnedMesh, joints: Map<String, JointPose>, body: BodyShape): Shape {
         val nb = mesh.boneNames.size
         // Per bone: rotation * scale (positions), rotation / scale (normals), and the translation.
         val m = FloatArray(nb * 9)
@@ -325,8 +342,6 @@ object PoseSceneEngine {
         val nv = mesh.vertexCount
         val v = FloatArray(nv * 3)
         val n = FloatArray(nv * 3)
-        var low = Float.POSITIVE_INFINITY
-        var high = Float.NEGATIVE_INFINITY
         for (i in 0 until nv) {
             val x = mesh.positions[i * 3]; val y = mesh.positions[i * 3 + 1]; val z = mesh.positions[i * 3 + 2]
             val a = mesh.normals[i * 3]; val c = mesh.normals[i * 3 + 1]; val d = mesh.normals[i * 3 + 2]
@@ -343,31 +358,60 @@ object PoseSceneEngine {
                 ny += w * (nm[o + 3] * a + nm[o + 4] * c + nm[o + 5] * d)
                 nz += w * (nm[o + 6] * a + nm[o + 7] * c + nm[o + 8] * d)
             }
+            mesh.slack?.let { loose ->
+                val a1 = loose[i * 3]; val c1 = loose[i * 3 + 1]; val d1 = loose[i * 3 + 2]
+                var lx = 0f; var ly = 0f; var lz = 0f
+                for (k in 0 until 4) {
+                    val w = (mesh.boneWeights[i * 4 + k].toInt() and 0xFF) / 255f
+                    val o = (mesh.boneIndices[i * 4 + k].toInt() and 0xFF) * 9
+                    lx += w * (m[o] * a1 + m[o + 1] * c1 + m[o + 2] * d1)
+                    ly += w * (m[o + 3] * a1 + m[o + 4] * c1 + m[o + 5] * d1)
+                    lz += w * (m[o + 6] * a1 + m[o + 7] * c1 + m[o + 8] * d1)
+                }
+                val up = ly / max(1e-6f, kotlin.math.sqrt(lx * lx + ly * ly + lz * lz))
+                // Cloth on top of a raised thigh lies on it; under it, it is mostly sat on.
+                val sink = if (up > 0f) min(1f, up * 1.6f) else min(0.6f, -up)
+                px -= lx * sink; py -= ly * sink; pz -= lz * sink
+            }
             val l = 1f / max(1e-6f, kotlin.math.sqrt(nx * nx + ny * ny + nz * nz))
             v[i * 3] = px; v[i * 3 + 1] = py; v[i * 3 + 2] = pz
             n[i * 3] = nx * l; n[i * 3 + 1] = ny * l; n[i * 3 + 2] = nz * l
-            if (py < low) low = py
-            if (py > high) high = py
         }
-        return Skin(joints, v, n, low, high).also { synchronized(cache) { cache[key] = it } }
+        return Shape(v, n)
     }
 
     internal fun pose(f: SceneFigure): PosedFigure {
         val s = skin(f.rotations, f.body, f.base)
+        return place(f, s, s.vertices, s.normals)
+    }
+
+    /** A garment on the figure, in its present pose. */
+    internal fun wear(f: SceneFigure, garment: SkinnedMesh): PosedFigure {
+        val s = skin(f.rotations, f.body, f.base)
+        val shape = synchronized(s.clothes) {
+            s.clothes[garment] ?: deform(garment, s.joints, f.body).also {
+                if (s.clothes.size >= 12) s.clothes.remove(s.clothes.keys.first())
+                s.clothes[garment] = it
+            }
+        }
+        return place(f, s, shape.vertices, shape.normals)
+    }
+
+    private fun place(f: SceneFigure, s: Skin, vertices: FloatArray, normals: FloatArray): PosedFigure {
         val turn = Mat3.rotY(f.yawDeg)
         val dy = f.lift - s.low * f.scale
         val c = turn.m[0]; val sn = turn.m[2]
-        val v = FloatArray(s.vertices.size)
-        val n = FloatArray(s.vertices.size)
+        val v = FloatArray(vertices.size)
+        val n = FloatArray(vertices.size)
         var i = 0
         while (i < v.size) {
-            val x = s.vertices[i]; val z = s.vertices[i + 2]
+            val x = vertices[i]; val z = vertices[i + 2]
             v[i] = (c * x + sn * z) * f.scale + f.x
-            v[i + 1] = s.vertices[i + 1] * f.scale + dy
+            v[i + 1] = vertices[i + 1] * f.scale + dy
             v[i + 2] = (-sn * x + c * z) * f.scale + f.z
-            val a = s.normals[i]; val b = s.normals[i + 2]
+            val a = normals[i]; val b = normals[i + 2]
             n[i] = c * a + sn * b
-            n[i + 1] = s.normals[i + 1]
+            n[i + 1] = normals[i + 1]
             n[i + 2] = -sn * a + c * b
             i += 3
         }

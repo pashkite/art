@@ -221,7 +221,16 @@ class PoseSceneStudioTest {
         rule.onNodeWithText("되돌리기").performClick()
         rule.runOnIdle { assertThat(s.figure!!.face).isEqualTo(com.pashkite.artium.feature.practice.FaceExpression()) }
         rule.onNodeWithText("되돌리기").performClick()
-        rule.onNodeWithText("인물·소품").performClick()
+        rule.onNodeWithText("옷").performScrollTo().performClick()
+        rule.onNodeWithText("세일러 교복").performScrollTo().performClick()
+        // The rows scroll sideways inside a panel that scrolls down.
+        rule.onNodeWithText("다리").performScrollTo()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("아래옷 갈색")).performScrollTo().performClick()
+        shot("$name-1d-clothes")
+        rule.runOnIdle {
+            assertThat(s.figure!!.outfit).isEqualTo(com.pashkite.artium.feature.practice.OutfitPreset.SAILOR.outfit.copy(bottomColor = com.pashkite.artium.feature.practice.ClothColor.BROWN))
+        }
+        rule.onNodeWithText("인물·소품").performScrollTo().performClick()
         rule.onNodeWithText("+ 인물").performScrollTo().performClick()
         rule.onNodeWithText("마주 보기").performScrollTo().performClick()
         shot("$name-2-two")
