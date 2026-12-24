@@ -15,6 +15,12 @@ internal class VectorTiles private constructor(private val tiles: Map<TileKey, B
 
     fun at(col: Int, row: Int): Bitmap? = tiles[TileKey(col, row)]
 
+    /** Tiles that do not hold the same image in [other]. */
+    fun changedFrom(other: VectorTiles): Set<TileKey> {
+        if (other === this) return emptySet()
+        return (tiles.keys + other.tiles.keys).filterTo(HashSet()) { tiles[it] !== other.tiles[it] }
+    }
+
     fun draw(canvas: Canvas, paint: Paint?) {
         for ((key, bitmap) in tiles) {
             canvas.drawBitmap(bitmap, (key.col * SIDE).toFloat(), (key.row * SIDE).toFloat(), paint)

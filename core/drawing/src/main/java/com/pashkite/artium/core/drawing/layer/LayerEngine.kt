@@ -188,6 +188,49 @@ object LayerCompositor {
         return out
     }
 
+    /**
+     * Redraws [keys] of [out], a picture of the canvas on white, exactly as [composite] draws them. False,
+     * with [out] unchanged, if a layer needs more than its own pixels or would have to be replayed.
+     */
+    internal fun redrawTiles(out: Bitmap, keys: Set<TileKey>, layers: List<DrawingLayer>, vectorCache: VectorLayerCache): Boolean {
+        val groupMap = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
+        val visible = layers.filter { it.type != LayerType.GROUP && isEffectivelyVisible(it, groupMap) }
+        if (layers.any { it.props.clippingMask } || visible.any { it.props.hasLayerMask }) return false
+        val backdrop = if (canReuseBelowTop(layers)) vectorCache.backdrop(out.width, out.height, layers) else null
+        val drawn = if (backdrop != null) visible.takeLast(1) else visible
+        val images = drawn.map { layer ->
+            when (layer.type) {
+                LayerType.RASTER, LayerType.REFERENCE -> layer.rasterBitmap
+                LayerType.VECTOR -> vectorCache.imageOf(out.width, out.height, layer)
+                else -> null
+            } ?: return false
+        }
+        val paints = drawn.map { layer ->
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                alpha = (effectiveOpacity(layer, groupMap) * 255f).roundToInt().coerceIn(0, 255)
+                blendMode = toAndroidBlendMode(layer.props.blendMode)
+            }
+        }
+        val canvas = Canvas(out)
+        val copy = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+        for (key in keys) {
+            inTile(canvas, key) {
+                if (backdrop != null) canvas.drawBitmap(backdrop, 0f, 0f, copy)
+                else canvas.drawColor(Color.WHITE, PorterDuff.Mode.SRC)
+                for ((i, image) in images.withIndex()) {
+                    if (image is VectorTiles) {
+                        val tile = image.at(key.col, key.row) ?: continue
+                        val side = SparseRaster.SIDE
+                        canvas.drawBitmap(tile, (key.col * side).toFloat(), (key.row * side).toFloat(), paints[i])
+                    } else {
+                        canvas.drawBitmap(image as Bitmap, 0f, 0f, paints[i])
+                    }
+                }
+            }
+        }
+        return true
+    }
+
     // The top entry must never need a clipping base or influence visibility below it.
     internal fun canReuseBelowTop(layers: List<DrawingLayer>): Boolean =
         layers.size >= 3 && layers.last().props.visible &&
@@ -348,12 +391,23 @@ class VectorLayerCache(
         return VectorTiles.crop(image, damage, null).also { slot.add(layer.vectorStrokes, it) }
     }
 
-    /** Draws the layer being drawn on onto a transparent [canvas]; false if [layer] is not that layer. */
+    /** Current tiles of the layer being drawn on; null if [layer] is not that layer. */
     @Synchronized
-    internal fun drawActive(canvas: Canvas, width: Int, height: Int, layer: DrawingLayer): Boolean {
-        val tiles = activeTiles(width, height, layer) ?: return false
-        tiles.draw(canvas, null)
-        return true
+    internal fun tilesOfActive(width: Int, height: Int, layer: DrawingLayer): VectorTiles? = activeTiles(width, height, layer)
+
+    /**
+     * The stored image of [layer], a [VectorTiles] or a [Bitmap], or null if strokes would have to be
+     * replayed. It is immutable, so it stays right while an autosave uses this cache on another thread.
+     */
+    @Synchronized
+    internal fun imageOf(width: Int, height: Int, layer: DrawingLayer): Any? {
+        val slot = active
+        if (slot != null && slot.id == layer.id) {
+            return if (slot.width == width && slot.height == height) slot.find(layer.vectorStrokes) else null
+        }
+        val entry = entries[layer.id] ?: return null
+        if (entry.width != width || entry.height != height || entry.strokes !== layer.vectorStrokes) return null
+        return entry.tiles ?: entry.bitmap
     }
 
     // Layer snapshots are immutable after publication. Weak keys must not pin deleted artwork.
