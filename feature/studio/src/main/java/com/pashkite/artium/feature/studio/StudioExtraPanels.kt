@@ -45,7 +45,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.ContentCopy
@@ -194,6 +197,7 @@ internal fun LayerRow(
         LayerType.REFERENCE -> "참고"
         LayerType.TEXT -> "텍스트"
         LayerType.GROUP -> "그룹"
+        LayerType.ADJUSTMENT -> "보정"
     }
     Card(
         modifier = Modifier
@@ -224,15 +228,7 @@ internal fun LayerRow(
             if (isActive) {
                 LayerActions(layer, isTop, isBottom, viewModel)
                 if (advanced) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(BlendModeType.entries, key = { it.name }) { mode ->
-                            FilterChip(
-                                selected = layer.props.blendMode == mode,
-                                onClick = { viewModel.setLayerBlendMode(layer.id, mode) },
-                                label = { Text(blendLabelKo(mode)) },
-                            )
-                        }
-                    }
+                    BlendModeButton(layer, viewModel)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilterChip(
                             selected = layer.props.alphaLock,
@@ -296,6 +292,7 @@ internal fun LayerActions(
                 Icon(Icons.Filled.Delete, contentDescription = "레이어 삭제")
             }
         }
+        MaskAndAdjustment(layer, viewModel)
     }
 
     if (renaming) {
@@ -333,6 +330,9 @@ internal fun LayerActions(
 @Composable
 internal fun EditingToolButtons(ui: StudioUiState, viewModel: StudioViewModel) {
     ToolButton(ui, viewModel, StudioTool.LASSO, Icons.Filled.Gesture, "올가미 선택")
+    ToolButton(ui, viewModel, StudioTool.SELECT_RECT, Icons.Filled.CropSquare, "사각형 선택")
+    ToolButton(ui, viewModel, StudioTool.SELECT_ELLIPSE, Icons.Filled.RadioButtonUnchecked, "타원 선택")
+    ToolButton(ui, viewModel, StudioTool.SELECT_SIMILAR, Icons.Filled.AutoFixNormal, "자동 선택")
     ToolButton(ui, viewModel, StudioTool.MOVE, Icons.Filled.OpenWith, "이동·변형")
     ToolButton(ui, viewModel, StudioTool.GRADIENT, Icons.Filled.Gradient, "그라데이션")
     ToolButton(ui, viewModel, StudioTool.SHAPE, Icons.Filled.Category, "도형")
@@ -345,14 +345,6 @@ internal fun EditingToolButtons(ui: StudioUiState, viewModel: StudioViewModel) {
             tint = if (ui.showEditPanel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
     }
-}
-
-internal fun blendLabelKo(mode: BlendModeType): String = when (mode) {
-    BlendModeType.NORMAL -> "표준"
-    BlendModeType.MULTIPLY -> "곱하기"
-    BlendModeType.SCREEN -> "스크린"
-    BlendModeType.OVERLAY -> "오버레이"
-    BlendModeType.ADD -> "더하기"
 }
 
 /** Advanced settings of the selected brush, recorded into each stroke so strokes re-render the same. */
@@ -504,8 +496,16 @@ internal fun ToolButton(ui: StudioUiState, viewModel: StudioViewModel, tool: Stu
 @Composable
 internal fun ToolOptionsBar(ui: StudioUiState, viewModel: StudioViewModel, modifier: Modifier = Modifier) {
     Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), tonalElevation = 4.dp) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (ui.activeTool == StudioTool.GRADIENT) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ui.activeTool in SELECTION_TOOLS) {
+                com.pashkite.artium.core.drawing.tools.SelectionMode.entries.forEach { m -> FilterChip(ui.selectionMode == m, { viewModel.setSelectionMode(m) }, { Text(m.labelKo) }) }
+                if (ui.activeTool == StudioTool.SELECT_SIMILAR) {
+                    MenuButton("비슷한 정도 ${ui.similarTolerance}", listOf(8, 16, 32, 64, 96).map { t -> "$t" to { viewModel.setSimilar(t, ui.similarExpand) } })
+                    MenuButton("넓히기 ${ui.similarExpand}px", listOf(0, 1, 2, 4, 8).map { e -> "${e}px" to { viewModel.setSimilar(ui.similarTolerance, e) } })
+                }
+                TextButton(onClick = viewModel::invertSelection, enabled = ui.selection.size >= 3) { Text("반전") }
+                TextButton(onClick = viewModel::clearSelection, enabled = ui.selection.size >= 3) { Text("해제") }
+            } else if (ui.activeTool == StudioTool.GRADIENT) {
                 FilterChip(selected = !ui.gradientRadial, onClick = { viewModel.setGradientOptions(false, ui.gradientToTransparent) }, label = { Text("선형") })
                 FilterChip(selected = ui.gradientRadial, onClick = { viewModel.setGradientOptions(true, ui.gradientToTransparent) }, label = { Text("원형") })
                 FilterChip(selected = ui.gradientToTransparent, onClick = { viewModel.setGradientOptions(ui.gradientRadial, true) }, label = { Text("→ 투명") })
@@ -541,6 +541,20 @@ internal fun TransformBar(t: TransformSession, viewModel: StudioViewModel, modif
                 if (t.selection.size >= 3) "선택 영역 이동·변형 — 캔버스를 끌어 이동" else "레이어 전체 이동·변형 — 캔버스를 끌어 이동",
                 style = MaterialTheme.typography.labelLarge,
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(0 to "전체", 1 to "자유·원근", 2 to "메시 2×2", 3 to "메시 3×3", 4 to "메시 4×4").forEach { (n, label) ->
+                    FilterChip(t.meshCells == n, { viewModel.setTransformMesh(n) }, { Text(label) })
+                }
+            }
+            if (t.meshCells > 0) {
+                Text("점을 끌면 휘고, 점이 없는 곳을 끌면 통째로 움직여요.", style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = viewModel::cancelTransform) { Text("취소") }
+                    Button(onClick = viewModel::applyTransform) { Text("적용") }
+                }
+                return@Column
+            }
             Text("크기 ${(t.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.tnum())
             Slider(value = t.scale, onValueChange = { v -> viewModel.updateTransform { it.copy(scale = v) } }, valueRange = 0.1f..4f)
             Text("회전 ${t.rotationDeg.roundToInt()}°", style = MaterialTheme.typography.labelSmall.tnum())
@@ -604,12 +618,13 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
         ) {
             Text("선택 영역", style = MaterialTheme.typography.titleMedium)
             Text(
-                if (hasSelection) "선택 영역이 있습니다. 필터·그라데이션·이동은 선택 영역에만 적용됩니다." else "올가미 도구로 캔버스를 둘러 그리면 선택됩니다.",
+                if (hasSelection) "선택 영역이 있습니다. 필터·그라데이션·이동은 선택 영역에만 적용됩니다." else "올가미·사각형·타원·자동 선택 도구로 고르세요.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = viewModel::selectAll) { Text("전체") }
                 OutlinedButton(onClick = viewModel::clearSelection, enabled = hasSelection) { Text("해제") }
+                OutlinedButton(onClick = viewModel::invertSelection, enabled = hasSelection) { Text("반전") }
                 OutlinedButton(onClick = viewModel::fillSelection, enabled = hasSelection) { Text("채우기") }
             }
             OutlinedButton(onClick = { viewModel.applyFilter(LayerFilterType.CLEAR, 0f) }, enabled = hasSelection) { Text("선택 영역 지우기") }
@@ -657,6 +672,15 @@ internal fun EditPanel(ui: StudioUiState, viewModel: StudioViewModel, guides: co
                 else -> Unit
             }
             Button(onClick = { viewModel.applyFilter(filter, amount) }) { Text(if (hasSelection) "선택 영역에 적용" else "레이어에 적용") }
+
+            Text("색 보정 (현재 레이어의 그림을 바꿈)", style = MaterialTheme.typography.titleMedium)
+            var adjust by remember { mutableStateOf(com.pashkite.artium.core.model.Adjustment(com.pashkite.artium.core.model.AdjustmentKind.HUE)) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                com.pashkite.artium.core.model.AdjustmentKind.entries.forEach { k -> FilterChip(adjust.kind == k, { adjust = com.pashkite.artium.core.model.Adjustment(k) }, { Text(k.labelKo) }) }
+            }
+            AdjustmentEditor(adjust, onChange = {}, onDone = { adjust = it })
+            Button(onClick = { viewModel.adjustPixels(adjust) }) { Text(if (hasSelection) "선택 영역의 색 바꾸기" else "레이어의 색 바꾸기") }
+            Text("나중에 고치거나 끄고 싶다면 레이어 패널의 '＋ 보정 레이어'를 쓰세요.", style = MaterialTheme.typography.bodySmall)
 
             Text("이미지 불러오기", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

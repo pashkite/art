@@ -25,6 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.setFrom
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,6 +57,7 @@ import com.pashkite.artium.core.model.DocumentCommand
 import com.pashkite.artium.core.model.EraseMode
 import com.pashkite.artium.core.model.FillReferenceMode
 import com.pashkite.artium.core.model.InputMode
+import com.pashkite.artium.core.drawing.tools.SelectionShapes
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.RawStylusPoint
 import com.pashkite.artium.core.model.StrokeRecord
@@ -73,6 +77,12 @@ enum class StudioTool {
 
     /** Freehand lasso selection. */
     LASSO,
+
+    SELECT_RECT,
+    SELECT_ELLIPSE,
+
+    /** Tap: the connected area of similar colour. */
+    SELECT_SIMILAR,
 
     /** Move / scale / rotate the active layer or its selection. */
     MOVE,
@@ -107,7 +117,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAhead(
 }
 
 /** Tools whose one-finger drag defines geometry instead of painting a stroke. */
-private val GEOMETRY_TOOLS = setOf(StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER)
+internal val SELECTION_TOOLS = setOf(StudioTool.LASSO, StudioTool.SELECT_RECT, StudioTool.SELECT_ELLIPSE, StudioTool.SELECT_SIMILAR)
+private val GEOMETRY_TOOLS = SELECTION_TOOLS + setOf(StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER)
 
 /**
  * How the canvas is shown on screen (zoom, pan, rotation, left-right mirror). Kept outside
@@ -171,10 +182,15 @@ class CanvasEditing(
     val transform: TransformSession? = null,
     val shapeKind: ShapeKind = ShapeKind.LINE,
     val onSelection: (List<Vec2>) -> Unit = {},
+    val onSelectSimilar: (Vec2) -> Unit = {},
+    /** A stroke was made on a layer that has no picture to draw on. */
+    val onCannotPaint: () -> Unit = {},
     val onGradient: (Vec2, Vec2) -> Unit = { _, _ -> },
     val onShape: (Vec2, Vec2) -> Unit = { _, _ -> },
     val onTextTap: (Vec2) -> Unit = {},
     val onTransformDrag: (Float, Float) -> Unit = { _, _ -> },
+    /** The pen came down here; points of the net within the second value can be held. */
+    val onTransformHold: (Vec2, Float) -> Unit = { _, _ -> },
     val onRuler: (Vec2, Vec2) -> Unit = { _, _ -> },
 )
 
@@ -303,9 +319,9 @@ fun StudioCanvasView(
         val erasing = activeTool == StudioTool.ERASER
         if (activeTool != StudioTool.BRUSH && !erasing) return null
         // A vector eraser removes whole or partial vector strokes (EraseStroke), not pixels.
-        if (erasing && state.layers.firstOrNull { it.id == state.activeLayerId }?.type == LayerType.VECTOR) return null
+        if (erasing && !state.editingMask && state.layers.firstOrNull { it.id == state.activeLayerId }?.type == LayerType.VECTOR) return null
         return state.selectedBrush.toStrokeStyle(
-            colorArgb = state.selectedColorArgb,
+            colorArgb = if (state.editingMask) MASK_INK else state.selectedColorArgb,
             sizePx = state.brushSizePx,
             opacity = state.brushOpacity,
             stabilization = state.stabilization,
@@ -519,7 +535,14 @@ fun StudioCanvasView(
                                 activePointerId = -1
                                 activeRawPoints.clear()
                             }
-                            StudioTool.LASSO, StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER -> Unit
+                            StudioTool.SELECT_SIMILAR -> {
+                                editing.onSelectSimilar(docPt)
+                                activePointerId = -1
+                                activeRawPoints.clear()
+                            }
+                            StudioTool.MOVE -> editing.onTransformHold(docPt, 28f * android.content.res.Resources.getSystem().displayMetrics.density / viewport.scale)
+                            StudioTool.LASSO, StudioTool.SELECT_RECT, StudioTool.SELECT_ELLIPSE,
+                            StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER -> Unit
                             else -> {
                                 // Prefer drawing the stroke inside its layer; fall back to an overlay.
                                 val inLayer = previewStyleOrNull(inLayer = true) != null && editing.transform == null &&
@@ -585,7 +608,7 @@ fun StudioCanvasView(
                         if (liftedId == activePointerId) followToLift(event, event.actionIndex)
                         if (liftedId == activePointerId && activeRawPoints.isNotEmpty() && activeTool !in GEOMETRY_TOOLS) {
                             // The pen left the screen before the resting hand did: finish the stroke now.
-                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection, finishPreview(), postCorrection)
+                            commitActiveStroke(controller, activeTool, activeRawPoints.toList(), onStrokeCommitted, editing.selection, finishPreview(), postCorrection, editing.onCannotPaint)
                             onCanvasEdited()
                             cancelActiveStroke()
                         }
@@ -614,6 +637,8 @@ fun StudioCanvasView(
                                 StudioTool.LASSO -> editing.onSelection(
                                     if (dragged && activeRawPoints.size >= 3) activeRawPoints.map { Vec2(it.x, it.y) } else emptyList(),
                                 )
+                                StudioTool.SELECT_RECT -> editing.onSelection(if (dragged) SelectionShapes.rectangle(first, last) else emptyList())
+                                StudioTool.SELECT_ELLIPSE -> editing.onSelection(if (dragged) SelectionShapes.ellipse(first, last) else emptyList())
                                 StudioTool.GRADIENT -> if (dragged) editing.onGradient(first, last)
                                 StudioTool.SHAPE -> if (dragged) editing.onShape(first, last)
                                 StudioTool.RULER -> if (dragged) editing.onRuler(first, last)
@@ -628,6 +653,7 @@ fun StudioCanvasView(
                                 selection = editing.selection,
                                 livePoints = finishPreview(),
                                 postCorrection = postCorrection,
+                                onCannotPaint = editing.onCannotPaint,
                             )
                             edited = true
                         }
@@ -680,7 +706,12 @@ fun StudioCanvasView(
                     dstSize = IntSize(docW, docH),
                     filterQuality = quality,
                 )
-                if (session != null) {
+                val surface = session?.surface
+                if (session != null && surface != null) {
+                    drawIntoCanvas { c ->
+                        surface.draw(c.nativeCanvas, session.piece!!, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG).apply { alpha = (session.floatingAlpha.coerceIn(0f, 1f) * 255).roundToInt() })
+                    }
+                } else if (session != null) {
                     // The pixels being moved, drawn through the transform exactly as it will be applied.
                     val m = androidx.compose.ui.graphics.Matrix()
                     m.setFrom(android.graphics.Matrix().apply { setValues(session.matrixValues()) })
@@ -862,13 +893,33 @@ fun StudioCanvasView(
             val outline = if (session != null && session.selection.size >= 3) session.selection.map { session.mapPoint(it) } else editing.selection
             if (outline.size >= 3) {
                 val path = Path()
-                outline.forEachIndexed { i, p ->
-                    val sp = vp.documentToScreen(p.x, p.y)
-                    if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                for (loop in SelectionShapes.loops(outline)) {
+                    loop.forEachIndexed { i, p ->
+                        val sp = vp.documentToScreen(p.x, p.y)
+                        if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                    }
+                    path.close()
                 }
-                path.close()
                 drawPath(path, Color.Black, style = Stroke(width = 1.5f))
                 drawPath(path, Color.White, style = Stroke(width = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
+            }
+
+            session?.surface?.let { surface ->
+                val n = session.meshCells
+                val lines = Path()
+                for (k in 0..n) for (across in listOf(true, false)) for (i in 0..n * 8) {
+                    val t = i / (n * 8f)
+                    val p = if (across) surface.at(t, k / n.toFloat()) else surface.at(k / n.toFloat(), t)
+                    val sp = vp.documentToScreen(p.x, p.y)
+                    if (i == 0) lines.moveTo(sp.x, sp.y) else lines.lineTo(sp.x, sp.y)
+                }
+                drawPath(lines, Color(0x99000000), style = Stroke(3f))
+                drawPath(lines, Color(0xFF8FB4FF), style = Stroke(1.5f))
+                session.mesh.forEachIndexed { i, p ->
+                    val sp = vp.documentToScreen(p.x, p.y)
+                    drawCircle(Color.White, 7.dp.toPx(), Offset(sp.x, sp.y))
+                    drawCircle(Color(0xFF4F46E5), if (i == session.held) 6.dp.toPx() else 4.dp.toPx(), Offset(sp.x, sp.y))
+                }
             }
 
             // Geometry tools: show what the drag will make.
@@ -883,6 +934,16 @@ fun StudioCanvasView(
                             val sp = vp.documentToScreen(p.x, p.y)
                             if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
                         }
+                        drawPath(path, accent, style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
+                    }
+                    StudioTool.SELECT_RECT, StudioTool.SELECT_ELLIPSE -> {
+                        val pts = if (activeTool == StudioTool.SELECT_RECT) SelectionShapes.rectangle(Vec2(a.x, a.y), Vec2(b.x, b.y)) else SelectionShapes.ellipse(Vec2(a.x, a.y), Vec2(b.x, b.y))
+                        val path = Path()
+                        pts.forEachIndexed { i, p ->
+                            val sp = vp.documentToScreen(p.x, p.y)
+                            if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                        }
+                        path.close()
                         drawPath(path, accent, style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
                     }
                     StudioTool.RULER -> {
@@ -987,6 +1048,7 @@ private fun commitActiveStroke(
     livePoints: LiveStrokePoints? = null,
     /** "나중에 보정": stabilize the line now, after it was shown as drawn. */
     postCorrection: Boolean = false,
+    onCannotPaint: () -> Unit = {},
 ) {
     val state = controller.state.value
     val activeLayer = state.layers.firstOrNull { it.id == state.activeLayerId } ?: return
@@ -1006,7 +1068,12 @@ private fun commitActiveStroke(
         return
     }
 
-    if (activeTool == StudioTool.ERASER && activeLayer.type == LayerType.VECTOR) {
+    if (!state.editingMask && activeLayer.type != LayerType.RASTER && activeLayer.type != LayerType.REFERENCE && activeLayer.type != LayerType.VECTOR) {
+        onCannotPaint()
+        return
+    }
+
+    if (activeTool == StudioTool.ERASER && activeLayer.type == LayerType.VECTOR && !state.editingMask) {
         val eraseMode = when (state.selectedBrush.brushType) {
             BrushType.ERASER_INTERSECTION -> EraseMode.INTERSECTION
             BrushType.ERASER_STROKE -> EraseMode.WHOLE
@@ -1047,7 +1114,7 @@ private fun commitActiveStroke(
     }
 
     val style = state.selectedBrush.toStrokeStyle(
-        colorArgb = state.selectedColorArgb,
+        colorArgb = if (state.editingMask) MASK_INK else state.selectedColorArgb,
         sizePx = state.brushSizePx,
         opacity = state.brushOpacity,
         stabilization = state.stabilization,
@@ -1060,7 +1127,7 @@ private fun commitActiveStroke(
         renderedPoints = rendered,
         style = style,
         isAutoCorrected = autoCorrected,
-        isVector = activeLayer.type == LayerType.VECTOR,
+        isVector = activeLayer.type == LayerType.VECTOR && !state.editingMask,
         createdAtMs = nowMs,
     )
 
@@ -1075,6 +1142,7 @@ private fun commitActiveStroke(
             stroke = allStrokes.first(),
             extraStrokes = allStrokes.drop(1),
             clipPolygon = if (selection.size >= 3) selection else emptyList(),
+            onMask = state.editingMask,
         ),
     )
     onStrokeCommitted(baseStroke)
@@ -1088,10 +1156,26 @@ private class LiveStrokePoints(
 )
 
 
+/** Only how opaque it is matters on a mask. */
+private const val MASK_INK = 0xFF000000L
+
+/** Compose knows the same modes under the same names. */
 private fun previewBlendMode(mode: com.pashkite.artium.core.model.BlendModeType?): androidx.compose.ui.graphics.BlendMode = when (mode) {
     com.pashkite.artium.core.model.BlendModeType.MULTIPLY -> androidx.compose.ui.graphics.BlendMode.Multiply
     com.pashkite.artium.core.model.BlendModeType.SCREEN -> androidx.compose.ui.graphics.BlendMode.Screen
     com.pashkite.artium.core.model.BlendModeType.OVERLAY -> androidx.compose.ui.graphics.BlendMode.Overlay
     com.pashkite.artium.core.model.BlendModeType.ADD -> androidx.compose.ui.graphics.BlendMode.Plus
+    com.pashkite.artium.core.model.BlendModeType.DARKEN -> androidx.compose.ui.graphics.BlendMode.Darken
+    com.pashkite.artium.core.model.BlendModeType.COLOR_BURN -> androidx.compose.ui.graphics.BlendMode.ColorBurn
+    com.pashkite.artium.core.model.BlendModeType.LIGHTEN -> androidx.compose.ui.graphics.BlendMode.Lighten
+    com.pashkite.artium.core.model.BlendModeType.COLOR_DODGE -> androidx.compose.ui.graphics.BlendMode.ColorDodge
+    com.pashkite.artium.core.model.BlendModeType.SOFT_LIGHT -> androidx.compose.ui.graphics.BlendMode.Softlight
+    com.pashkite.artium.core.model.BlendModeType.HARD_LIGHT -> androidx.compose.ui.graphics.BlendMode.Hardlight
+    com.pashkite.artium.core.model.BlendModeType.DIFFERENCE -> androidx.compose.ui.graphics.BlendMode.Difference
+    com.pashkite.artium.core.model.BlendModeType.EXCLUSION -> androidx.compose.ui.graphics.BlendMode.Exclusion
+    com.pashkite.artium.core.model.BlendModeType.HUE -> androidx.compose.ui.graphics.BlendMode.Hue
+    com.pashkite.artium.core.model.BlendModeType.SATURATION -> androidx.compose.ui.graphics.BlendMode.Saturation
+    com.pashkite.artium.core.model.BlendModeType.COLOR -> androidx.compose.ui.graphics.BlendMode.Color
+    com.pashkite.artium.core.model.BlendModeType.LUMINOSITY -> androidx.compose.ui.graphics.BlendMode.Luminosity
     else -> androidx.compose.ui.graphics.BlendMode.SrcOver
 }

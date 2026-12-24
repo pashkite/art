@@ -4,7 +4,10 @@ import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -94,6 +97,9 @@ private val TOOLS = listOf(
     ToolEntry(StudioTool.EYEDROPPER, "스포이트", Icons.Filled.Colorize),
     ToolEntry(StudioTool.LIQUIFY, "리퀴파이", Icons.Filled.Tune),
     ToolEntry(StudioTool.LASSO, "올가미 선택", Icons.Filled.Gesture),
+    ToolEntry(StudioTool.SELECT_RECT, "사각형 선택", Icons.Filled.CropSquare),
+    ToolEntry(StudioTool.SELECT_ELLIPSE, "타원 선택", Icons.Filled.RadioButtonUnchecked),
+    ToolEntry(StudioTool.SELECT_SIMILAR, "자동 선택", Icons.Filled.AutoFixNormal),
     ToolEntry(StudioTool.MOVE, "이동·변형", Icons.Filled.OpenWith),
     ToolEntry(StudioTool.GRADIENT, "그라데이션", Icons.Filled.Gradient),
     ToolEntry(StudioTool.SHAPE, "도형", Icons.Filled.Category),
@@ -430,15 +436,15 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
                         Column(Modifier.weight(1f)) {
                             Text(layer.props.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${blendKo(layer.props.blendMode.name)} · ${(layer.props.opacity * 100).toInt()}%" + if (layer.type == LayerType.VECTOR) " · 벡터" else "",
+                                "${blendLabelKo(layer.props.blendMode)} · ${(layer.props.opacity * 100).toInt()}%" + if (layer.type == LayerType.VECTOR) " · 벡터" else if (layer.type == LayerType.ADJUSTMENT) " · 보정" else if (layer.props.hasLayerMask) " · 마스크" else "",
                                 style = MaterialTheme.typography.labelSmall.tnum(),
                                 color = Color(0xFF8F8F97),
                             )
                         }
                     }
                     if (active) {
+                        BlendModeButton(layer, viewModel)
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(onClick = { viewModel.cycleLayerBlendMode(layer.id) }) { Text("혼합") }
                             TextButton(onClick = { viewModel.toggleLayerClipping(layer.id) }) { Text(if (layer.props.clippingMask) "클리핑 해제" else "클리핑") }
                             TextButton(onClick = { viewModel.toggleLayerAlphaLock(layer.id) }) { Text(if (layer.props.alphaLock) "잠금 해제" else "투명 잠금") }
                         }
@@ -453,15 +459,6 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
             }
         }
     }
-}
-
-private fun blendKo(name: String) = when (name) {
-    "NORMAL" -> "보통"
-    "MULTIPLY" -> "곱하기"
-    "SCREEN" -> "스크린"
-    "OVERLAY" -> "오버레이"
-    "ADD" -> "더하기"
-    else -> name
 }
 
 /** Brush families for the pen picker tabs (like CLIP STUDIO's tool groups). */

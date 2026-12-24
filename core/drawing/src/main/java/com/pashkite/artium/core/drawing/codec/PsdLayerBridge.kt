@@ -28,6 +28,7 @@ object PsdLayerBridge {
         if (kept.any { it.type == LayerType.VECTOR }) notes += "벡터 선화 레이어는 픽셀 레이어로 바뀝니다(선 편집 정보는 .artium에만 남음)."
         if (kept.any { it.type == LayerType.TEXT }) notes += "글자 레이어는 픽셀 레이어로 바뀝니다."
         if (kept.any { it.props.hasLayerMask && it.maskBitmap != null }) notes += "레이어 마스크는 레이어 픽셀에 합쳐집니다."
+        if (layers.any { it.type == LayerType.ADJUSTMENT }) notes += "보정 레이어는 빠집니다. 보정된 모습은 합쳐진 미리보기 그림에만 남습니다."
         if (layers.any { it.type == LayerType.GROUP }) notes += "그룹(폴더)은 풀리고, 그룹의 표시 여부와 불투명도는 안의 레이어에 곱해집니다."
         if (kept.any { it.props.alphaLock }) notes += "투명 픽셀 잠금 설정은 저장되지 않습니다."
         if (layers.any { it.type != LayerType.GROUP && it.isExcludedFromTimelapse() }) notes += "참고 레이어와 비공개 레이어는 PNG 내보내기처럼 빠집니다."
@@ -35,7 +36,7 @@ object PsdLayerBridge {
     }
 
     private fun exportable(layers: List<DrawingLayer>) =
-        layers.filter { it.type != LayerType.GROUP && !it.isExcludedFromTimelapse() }
+        layers.filter { it.type != LayerType.GROUP && it.type != LayerType.ADJUSTMENT && !it.isExcludedFromTimelapse() }
 
     fun toPsd(widthPx: Int, heightPx: Int, layers: List<DrawingLayer>, composite: Bitmap): PsdDocument {
         val groups = layers.filter { it.type == LayerType.GROUP }.associateBy { it.id }
@@ -55,13 +56,7 @@ object PsdLayerBridge {
                 argb = argb,
                 opacity = (opacity.coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
                 visible = layer.props.visible && parents.all { it.props.visible },
-                blend = when (layer.props.blendMode) {
-                    BlendModeType.NORMAL -> PsdBlend.NORMAL
-                    BlendModeType.MULTIPLY -> PsdBlend.MULTIPLY
-                    BlendModeType.SCREEN -> PsdBlend.SCREEN
-                    BlendModeType.OVERLAY -> PsdBlend.OVERLAY
-                    BlendModeType.ADD -> PsdBlend.ADD
-                },
+                blend = PsdBlend.valueOf(layer.props.blendMode.name),
                 clipping = layer.props.clippingMask,
             )
         }
@@ -92,13 +87,7 @@ object PsdLayerBridge {
                     name = l.name.ifBlank { "레이어" },
                     visible = l.visible,
                     opacity = (l.opacity / 255f).coerceIn(0f, 1f),
-                    blendMode = when (l.blend) {
-                        PsdBlend.NORMAL -> BlendModeType.NORMAL
-                        PsdBlend.MULTIPLY -> BlendModeType.MULTIPLY
-                        PsdBlend.SCREEN -> BlendModeType.SCREEN
-                        PsdBlend.OVERLAY -> BlendModeType.OVERLAY
-                        PsdBlend.ADD -> BlendModeType.ADD
-                    },
+                    blendMode = BlendModeType.valueOf(l.blend.name),
                     clippingMask = l.clipping,
                 ),
                 rasterBitmap = bmp,

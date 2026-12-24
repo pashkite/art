@@ -67,6 +67,8 @@ sealed interface DocumentCommand {
         val extraStrokes: List<StrokeRecord> = emptyList(),
         /** Lasso selection the stroke is confined to on raster layers (empty = no limit). */
         val clipPolygon: List<Vec2> = emptyList(),
+        /** Painted on the layer's mask: a brush shows, an eraser hides. */
+        val onMask: Boolean = false,
     ) : DocumentCommand
 
     @Serializable
@@ -228,6 +230,9 @@ sealed interface DocumentCommand {
         val gridCols: Int,
         val gridRows: Int,
         val controlPoints: List<Vec2>,
+        /** Left, top, right, bottom of what is bent; empty = the whole layer, in straight pieces, as in older documents. */
+        val area: List<Int> = emptyList(),
+        val selectionPolygon: List<Vec2> = emptyList(),
         val affectedTileHash: String? = null,
     ) : DocumentCommand
 
@@ -247,6 +252,33 @@ sealed interface DocumentCommand {
         val levelsMid: Float = 0.5f,
         val levelsWhite: Float = 1f,
         val useSelectionMask: Boolean = false,
+    ) : DocumentCommand
+
+    @Serializable
+    @SerialName("layer_mask")
+    data class LayerMask(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val action: MaskAction,
+        val selectionPolygon: List<Vec2> = emptyList(),
+    ) : DocumentCommand
+
+    /** Changes the colours of a layer's own pixels. */
+    @Serializable
+    @SerialName("apply_adjustment")
+    data class ApplyAdjustment(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val adjustment: Adjustment,
+        val selectionPolygon: List<Vec2> = emptyList(),
     ) : DocumentCommand
 
     /** Copies a layer (pixels, vector strokes, text, props) to a new layer at [insertIndex]. */

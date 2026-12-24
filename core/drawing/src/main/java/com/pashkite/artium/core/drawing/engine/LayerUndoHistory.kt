@@ -21,6 +21,7 @@ import com.pashkite.artium.core.drawing.layer.SparseRaster
  * step only has to keep
  * - the layer metadata (order, props, vector strokes) before and after the step, and
  * - for each layer whose pixels changed in place, the before/after pixels of each changed tile rectangle,
+ * - the same for layer masks, and
  * - full bitmaps only for layers that cannot be rebuilt from a neighbouring state (a deleted layer,
  *   a layer that did not exist before, or a bitmap whose size changed).
  * Undo rebuilds the previous state from the current one by pasting the "before" rectangles into a
@@ -47,7 +48,7 @@ internal class LayerUndoHistory(
         /** Bitmaps of [afterLayers] that are not present (by identity) in the before state. */
         val afterOnlyBitmaps: Map<String, Bitmap>,
         val patches: Map<String, List<PixelPatch>>,
-        /** Layers whose bitmap is the same on both sides; taken from the canvas being left. */
+        /** Pictures that are the same on both sides; taken from the canvas being left. */
         val shared: Set<String>,
         /** Sequence id of the command this step applied. */
         val commandSequenceId: Long,
@@ -91,38 +92,32 @@ internal class LayerUndoHistory(
         commandIsPrivate: Boolean,
         damage: StrokeDamage? = null,
     ) {
-        val afterById = after.associateBy { it.id }
-
         val patches = HashMap<String, List<PixelPatch>>()
         val beforeOnly = HashMap<String, Bitmap>()
         val afterOnly = HashMap<String, Bitmap>()
-        // Layers whose pixels are identical on both sides: rebuilt from the canvas they return to.
+        // Pictures that are identical on both sides: rebuilt from the canvas they return to.
         val shared = HashSet<String>()
 
-        for (b in before) {
-            val bBmp = b.rasterBitmap ?: continue
-            val aBmp = afterById[b.id]?.rasterBitmap
+        val old = pictures(before)
+        val new = pictures(after)
+        for ((key, bBmp) in old) {
+            val aBmp = new[key]
             when {
-                aBmp === bBmp -> shared += b.id
+                aBmp === bBmp -> shared += key
                 aBmp != null && aBmp.width == bBmp.width && aBmp.height == bBmp.height -> {
                     val changed = diffPatches(bBmp, aBmp, damage?.takeIf { it.source === bBmp && it.target === aBmp })
-                    if (changed.isNotEmpty()) patches[b.id] = changed else shared += b.id
+                    if (changed.isNotEmpty()) patches[key] = changed else shared += key
                 }
-                else -> beforeOnly[b.id] = bBmp
+                else -> beforeOnly[key] = bBmp
             }
         }
-        for (a in after) {
-            val aBmp = a.rasterBitmap ?: continue
-            if (a.id in patches || a.id in shared) continue
-            afterOnly[a.id] = aBmp
-        }
-        val rebuiltBefore = patches.keys + beforeOnly.keys + shared
-        val rebuiltAfter = patches.keys + afterOnly.keys + shared
+        for ((key, aBmp) in new) if (key !in patches && key !in shared) afterOnly[key] = aBmp
 
         undoSteps.addLast(
             Step(
-                beforeLayers = before.map { if (it.id in rebuiltBefore) it.copy(rasterBitmap = null) else it },
-                afterLayers = after.map { if (it.id in rebuiltAfter) it.copy(rasterBitmap = null) else it },
+                // Every picture is rebuilt from the canvas or the maps, so none is held on to here.
+                beforeLayers = before.map { it.copy(rasterBitmap = null, maskBitmap = null) },
+                afterLayers = after.map { it.copy(rasterBitmap = null, maskBitmap = null) },
                 beforeOnlyBitmaps = beforeOnly,
                 afterOnlyBitmaps = afterOnly,
                 shared = shared,
@@ -170,34 +165,38 @@ internal class LayerUndoHistory(
         useBefore: Boolean,
     ): List<DrawingLayer> {
         val currentById = current.associateBy { it.id }
-        fun currentBitmap(id: String): Bitmap = currentById[id]?.rasterBitmap
-            ?: error("Undo history is out of sync: layer $id has no bitmap on the canvas")
-        return targetLayers.map { layer ->
-            val changed = step.patches[layer.id]
-            when {
-                changed != null -> {
-                    val copy = copyBitmap(currentBitmap(layer.id))
-                    for (patch in changed) {
-                        paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
-                    }
-                    layer.copy(rasterBitmap = copy)
+        val now = pictures(current)
+        fun picture(key: String): Bitmap? {
+            val changed = step.patches[key]
+            return when {
+                changed != null -> copyBitmap(now[key] ?: error("Undo history is out of sync: $key has no bitmap on the canvas")).also { copy ->
+                    for (patch in changed) paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
                 }
-                layer.id in storedBitmaps -> layer.copy(rasterBitmap = storedBitmaps.getValue(layer.id))
-                layer.id in step.shared -> {
-                    val bitmap = currentBitmap(layer.id)
-                    // The composite cache recognises layers by identity: an untouched layer stays the same object.
-                    currentById.getValue(layer.id).takeIf { sameExceptBitmap(it, layer) }
-                        ?: layer.copy(rasterBitmap = bitmap)
-                }
-                else -> layer
+                key in storedBitmaps -> storedBitmaps.getValue(key)
+                key in step.shared -> now[key] ?: error("Undo history is out of sync: $key has no bitmap on the canvas")
+                else -> null
             }
+        }
+        return targetLayers.map { layer ->
+            val raster = picture(layer.id)
+            val mask = picture(maskKey(layer.id))
+            // The composite cache recognises layers by identity: an untouched layer stays the same object.
+            currentById[layer.id]?.takeIf { it.rasterBitmap === raster && it.maskBitmap === mask && sameExceptPictures(it, layer) }
+                ?: layer.copy(rasterBitmap = raster, maskBitmap = mask)
         }
     }
 
     /** By reference, so long stroke lists are never compared. A false negative only costs a cache miss. */
-    private fun sameExceptBitmap(a: DrawingLayer, b: DrawingLayer): Boolean =
-        a.type == b.type && a.props === b.props && a.maskBitmap === b.maskBitmap &&
+    private fun sameExceptPictures(a: DrawingLayer, b: DrawingLayer): Boolean =
+        a.type == b.type && a.props === b.props &&
             a.vectorStrokes === b.vectorStrokes && a.textContent === b.textContent && a.isPrivate == b.isPrivate
+
+    private fun pictures(layers: List<DrawingLayer>): Map<String, Bitmap> = LinkedHashMap<String, Bitmap>().also { out ->
+        for (l in layers) {
+            l.rasterBitmap?.let { out[l.id] = it }
+            l.maskBitmap?.let { out[maskKey(l.id)] = it }
+        }
+    }
 
     /** Full scan for arbitrary commands, with two bounded buffers and no gaps between distant edits. */
     private fun diffPatches(before: Bitmap, after: Bitmap, damage: StrokeDamage?): List<PixelPatch> {
@@ -258,8 +257,11 @@ internal class LayerUndoHistory(
         Canvas(target).drawBitmap(patch, left.toFloat(), top.toFloat(), SRC_PAINT)
     }
 
-    private companion object {
-        val SRC_PAINT = Paint().apply {
+    companion object {
+        /** Under which the mask of a layer is kept, beside the layer's own picture. */
+        fun maskKey(layerId: String) = "$layerId#mask"
+
+        private val SRC_PAINT = Paint().apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
             isFilterBitmap = false
             isAntiAlias = false

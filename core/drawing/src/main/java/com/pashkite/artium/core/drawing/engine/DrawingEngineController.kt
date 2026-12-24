@@ -13,6 +13,7 @@ import com.pashkite.artium.core.drawing.input.PressureCurve
 import com.pashkite.artium.core.drawing.input.ViewportTransform
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
+import com.pashkite.artium.core.drawing.layer.LayerMasks
 import com.pashkite.artium.core.drawing.layer.RasterChange
 import com.pashkite.artium.core.drawing.layer.VectorLayerCache
 import com.pashkite.artium.core.drawing.timelapse.TimelapseExportConfig
@@ -58,6 +59,8 @@ data class CanvasState(
     val selectedColorArgb: Long = 0xFF1A1A1A,
     val brushSizePx: Float = 8f,
     val brushOpacity: Float = 1f,
+    /** Strokes go onto the mask of the active layer. */
+    val editingMask: Boolean = false,
     val stabilization: Int = 15,
     val shapeAutoCorrectionEnabled: Boolean = false,
     val guides: GuideSettings = GuideSettings(),
@@ -160,7 +163,28 @@ object DocumentCommandApplier {
                 }
             }
 
-            is DocumentCommand.AddStroke -> {
+            is DocumentCommand.LayerMask -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                if (idx >= 0) layers[idx] = LayerMasks.change(layers[idx], command.action, command.selectionPolygon, canvasWidthPx, canvasHeightPx)
+            }
+
+            is DocumentCommand.ApplyAdjustment -> {
+                val idx = layers.indexOfFirst { it.id == command.layerId }
+                val bmp = layers.getOrNull(idx)?.rasterBitmap
+                if (bmp != null) {
+                    val out = checkNotNull(bmp.copy(Bitmap.Config.ARGB_8888, true))
+                    val within = if (command.selectionPolygon.size >= 3) LayerMasks.of(bmp.width, bmp.height, command.selectionPolygon) else null
+                    com.pashkite.artium.core.drawing.tools.PixelAdjust(command.adjustment).paint(out, android.graphics.Rect(0, 0, bmp.width, bmp.height), 255, within, null)
+                    layers[idx] = layers[idx].copy(rasterBitmap = out)
+                }
+            }
+
+            is DocumentCommand.AddStroke -> if (command.onMask) {
+                val mask = layers.firstOrNull { it.id == command.layerId }?.maskBitmap
+                if (mask != null) for (stroke in listOf(command.stroke) + command.extraStrokes) {
+                    StrokeRasterizer.renderStroke(target = mask, stroke = stroke, prngSeed = command.prngSeed, clipPolygon = command.clipPolygon, damage = damage)
+                }
+            } else {
                 val idx = layers.indexOfFirst { it.id == command.layerId }
                 if (idx >= 0) {
                     val layer = layers[idx]
@@ -321,7 +345,12 @@ object DocumentCommandApplier {
                 val idx = layers.indexOfFirst { it.id == command.layerId }
                 if (idx >= 0 && layers[idx].rasterBitmap != null) {
                     val layer = layers[idx]
-                    val warped = TransformAndDeformEngine.applyMeshWarp(
+                    val a = command.area
+                    val valid = a.size == 4 && a[2] > a[0] && a[3] > a[1] && command.gridCols > 0 && command.gridRows > 0 &&
+                        command.controlPoints.size == (command.gridCols + 1) * (command.gridRows + 1)
+                    val warped = if (valid) com.pashkite.artium.core.drawing.tools.MeshSurface.warp(
+                        layer.rasterBitmap!!, command.selectionPolygon, android.graphics.Rect(a[0], a[1], a[2], a[3]), command.gridCols, command.gridRows, command.controlPoints,
+                    ) else TransformAndDeformEngine.applyMeshWarp(
                         source = layer.rasterBitmap!!,
                         gridCols = command.gridCols,
                         gridRows = command.gridRows,
@@ -520,15 +549,17 @@ class DrawingEngineController(
      * target layer's bitmap; every other command produces new bitmaps or changes metadata only.
      */
     fun execute(command: DocumentCommand) {
+        endPreview()
         val current = _state.value
         val working = current.layers.toMutableList()
         var damage: StrokeDamage? = null
         if (command is DocumentCommand.AddStroke || command is DocumentCommand.FloodFill) {
             val idx = working.indexOfFirst { it.id == command.layerId }
-            val bmp = working.getOrNull(idx)?.rasterBitmap
+            val onMask = command is DocumentCommand.AddStroke && command.onMask
+            val bmp = working.getOrNull(idx)?.let { if (onMask) it.maskBitmap else it.rasterBitmap }
             if (bmp != null) {
                 val copy = copyAhead.copyOf(bmp)
-                working[idx] = working[idx].copy(rasterBitmap = copy)
+                working[idx] = if (onMask) working[idx].copy(maskBitmap = copy) else working[idx].copy(rasterBitmap = copy)
                 if (command is DocumentCommand.AddStroke && bmp.config == Bitmap.Config.ARGB_8888) {
                     damage = StrokeDamage(bmp, copy)
                 }
@@ -556,6 +587,7 @@ class DrawingEngineController(
         _state.value = current.copy(
             layers = working.toList(),
             activeLayerId = activeId,
+            editingMask = current.editingMask && maskOf(working, activeId) != null,
             canUndo = history.canUndo,
             canRedo = history.canRedo,
             undoDepth = history.undoDepth,
@@ -566,7 +598,34 @@ class DrawingEngineController(
         )
     }
 
+    private fun maskOf(layers: List<DrawingLayer>, id: String) = layers.firstOrNull { it.id == id }?.takeIf { it.props.hasLayerMask }?.maskBitmap
+
+    /** Whether strokes go onto the active layer's mask; stays off if it has none. */
+    fun setEditingMask(on: Boolean) {
+        val s = _state.value
+        _state.value = s.copy(editingMask = on && maskOf(s.layers, s.activeLayerId) != null)
+    }
+
+    private var beforePreview: List<DrawingLayer>? = null
+
+    /**
+     * Shows [props] on a layer while a slider moves, without a step in the history. The next command, undo
+     * or [endPreview] takes it back first.
+     */
+    fun previewLayerProps(layerId: String, props: LayerProps) {
+        val s = _state.value
+        val base = beforePreview ?: s.layers.also { beforePreview = it }
+        _state.value = s.copy(layers = base.map { if (it.id == layerId) it.copy(props = props) else it }, revision = s.revision + 1)
+    }
+
+    fun endPreview() {
+        val base = beforePreview ?: return
+        beforePreview = null
+        _state.value = _state.value.let { it.copy(layers = base, revision = it.revision + 1) }
+    }
+
     fun undo(): Boolean {
+        endPreview()
         val current = _state.value
         val (step, prevLayers) = history.undo(current.layers) ?: return false
         // The marker names the command it undoes and shares its privacy, so a timelapse log that
@@ -586,6 +645,7 @@ class DrawingEngineController(
     }
 
     fun redo(): Boolean {
+        endPreview()
         val current = _state.value
         val (step, nextLayers) = history.redo(current.layers) ?: return false
         val marker = DocumentCommand.RedoMarker(
@@ -603,10 +663,11 @@ class DrawingEngineController(
     }
 
     private fun publishHistoryMove(current: CanvasState, layers: List<DrawingLayer>) {
+        val activeId = layers.firstOrNull { it.id == current.activeLayerId }?.id ?: layers.lastOrNull()?.id.orEmpty()
         _state.value = current.copy(
             layers = layers,
-            activeLayerId = layers.firstOrNull { it.id == current.activeLayerId }?.id
-                ?: layers.lastOrNull()?.id.orEmpty(),
+            activeLayerId = activeId,
+            editingMask = current.editingMask && maskOf(layers, activeId) != null,
             canUndo = history.canUndo,
             canRedo = history.canRedo,
             undoDepth = history.undoDepth,
@@ -644,7 +705,7 @@ class DrawingEngineController(
     fun selectLayer(layerId: String) {
         val current = _state.value
         if (current.layers.any { it.id == layerId }) {
-            _state.value = current.copy(activeLayerId = layerId)
+            _state.value = current.copy(activeLayerId = layerId, editingMask = current.editingMask && layerId == current.activeLayerId)
         }
     }
 
@@ -724,6 +785,7 @@ class DrawingEngineController(
         newHeightPx: Int = 1080,
     ) {
         history.clear()
+        beforePreview = null
         lastRasterChange = null
         copyAhead.clear()
         vectorCache.clear()
@@ -769,6 +831,7 @@ class DrawingEngineController(
 
     fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
         history.clear()
+        beforePreview = null
         lastRasterChange = null
         copyAhead.clear()
         vectorCache.clear()
@@ -852,7 +915,7 @@ class DrawingEngineController(
             live.show(renderComposite(), s.layers, s.activeLayerId, vectorCache)
         }
         // Only a document on screen gets the next stroke soon enough to be worth a spare copy.
-        copyAhead.prepare(s.layers.firstOrNull { it.id == s.activeLayerId }?.rasterBitmap)
+        copyAhead.prepare(s.layers.firstOrNull { it.id == s.activeLayerId }?.let { if (s.editingMask) it.maskBitmap else it.rasterBitmap })
         return live.bitmap
     }
 
@@ -868,6 +931,7 @@ class DrawingEngineController(
             activeLayerId = s.activeLayerId,
             current = current,
             vectorCache = vectorCache,
+            onMask = s.editingMask,
         )
     }
 
