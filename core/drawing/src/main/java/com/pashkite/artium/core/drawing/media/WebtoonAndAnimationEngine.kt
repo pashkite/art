@@ -659,6 +659,34 @@ object DocumentExtrasCodec {
         com.pashkite.artium.core.model.ArtiumJson.decodeFromString(WebtoonDocument.serializer(), bytes.toString(Charsets.UTF_8))
     }.getOrNull()
 
+    /** Prepare all frame pixels before the editor replaces its current document. */
+    fun prepareAnimation(extras: Map<String, ByteArray>, width: Int, height: Int): AnimationTimelineState {
+        val raw = extras["animation.json"]
+        if (raw == null) {
+            return AnimationTimelineState(widthPx = width, heightPx = height, frames = listOf(
+                AnimationFrame(bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888), label = "프레임 1"),
+            ))
+        }
+        val meta = decodeAnimation(raw) ?: error("애니메이션 정보가 손상되었습니다")
+        require(meta.frames.isNotEmpty()) { "애니메이션 프레임 목록이 비어 있습니다" }
+        val frames = mutableListOf<AnimationFrame>()
+        try {
+            val options = android.graphics.BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            for (frame in meta.frames) {
+                val bytes = extras["animation/${frame.id}.png"] ?: error("애니메이션 프레임 누락: ${frame.id}")
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    ?: error("애니메이션 프레임 디코딩 실패: ${frame.id}")
+                frames += AnimationFrame(frame.id, bitmap, frame.label)
+                require(bitmap.width == meta.widthPx && bitmap.height == meta.heightPx) { "애니메이션 프레임 크기 불일치" }
+            }
+            return AnimationTimelineState(widthPx = meta.widthPx, heightPx = meta.heightPx, frames = frames,
+                fps = meta.fps, onionSkinEnabled = meta.onionSkin)
+        } catch (t: Throwable) {
+            frames.forEach { it.bitmap.recycle() }
+            throw t
+        }
+    }
+
     fun encodeAnimation(meta: SavedAnimationMeta): ByteArray =
         com.pashkite.artium.core.model.ArtiumJson.encodeToString(SavedAnimationMeta.serializer(), meta).toByteArray(Charsets.UTF_8)
 

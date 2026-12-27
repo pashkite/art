@@ -36,4 +36,14 @@ class ArchiveAdmissionTest {
         val e = assertThrows(IllegalArgumentException::class.java) { ArtiumDocumentCodec.load(f) }
         assertTrue(e.message!!.contains("순환"))
     }
+    @Test fun rejectsMissingAnimationPictureAndUnreadableWebtoonBeforeAndroidDecode() {
+        val meta = """{"widthPx":64,"heightPx":64,"fps":12,"onionSkin":true,"frames":[{"id":"f1","label":"first"}]}"""
+        val missing = zip("manifest.json" to manifest().toByteArray(), "layers.json" to "[]".toByteArray(),
+            "extras/animation.json" to meta.toByteArray())
+        val e = assertThrows(IllegalStateException::class.java) { ArtiumDocumentCodec.load(missing) }
+        assertTrue(e.message!!.contains("프레임 누락"))
+        val corrupt = zip("manifest.json" to manifest().toByteArray(), "layers.json" to "[]".toByteArray(),
+            "extras/webtoon.json" to "not json".toByteArray())
+        assertTrue(assertThrows(IllegalArgumentException::class.java) { ArtiumDocumentCodec.load(corrupt) }.message!!.contains("웹툰"))
+    }
 }

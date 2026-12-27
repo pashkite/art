@@ -255,13 +255,18 @@ object ArtiumDocumentCodec {
                 require(pictureNames.toSet() == all.keys.filter { it.startsWith("layers/") }.toSet()) { "레이어 이미지 목록 불일치" }
                 var bitmapEstimate = canvasPixels * 4 * pictureNames.size
                 val extras = all.keys.filter { it.startsWith("extras/") }.associate { name -> name.removePrefix("extras/") to bytes(name) }
-                // The timeline eagerly materializes every saved frame (including missing PNG fallback).
+                extras["webtoon.json"]?.let {
+                    require(com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(it) != null) { "웹툰 정보가 손상되었습니다" }
+                }
+                // The timeline eagerly materializes every saved frame.
                 if (extras["animation.json"] == null) bitmapEstimate += canvasPixels * 4 // default blank frame in Studio
                 extras["animation.json"]?.let { raw ->
                     val meta = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(raw) ?: error("애니메이션 정보가 손상되었습니다")
                     require(meta.frames.size in 1..240 && meta.frames.all { safeId.matches(it.id) } && meta.frames.map { it.id }.toSet().size == meta.frames.size) { "잘못된 애니메이션 프레임 목록" }
                     bitmapEstimate += pixels(meta.widthPx, meta.heightPx) * 4 * meta.frames.size
-                    for (frame in meta.frames) extras["animation/${frame.id}.png"]?.let { png ->
+                    require(bitmapEstimate <= budget.bitmapBytes) { "작품의 레이어 또는 프레임이 현재 기기 메모리 한도를 넘습니다" }
+                    for (frame in meta.frames) {
+                        val png = extras["animation/${frame.id}.png"] ?: error("애니메이션 프레임 누락: ${frame.id}")
                         validatePngHeader(png.inputStream(), meta.widthPx, meta.heightPx)
                     }
                 }
