@@ -38,6 +38,7 @@ data class TextSpec(
     val fontSizePx: Float,
     val colorArgb: Long,
     val bold: Boolean = false,
+    val look: TextLook? = null,
 )
 
 /**
@@ -87,6 +88,20 @@ sealed interface DocumentCommand {
         val resultingSegments: List<StrokeRecord> = emptyList(),
     ) : DocumentCommand
 
+    /** Lines in [strokes] take the place of those with the same id; new ones go on top. [removed] go away. */
+    @Serializable
+    @SerialName("change_lines")
+    data class ChangeLines(
+        override val sequenceId: Long,
+        override val timestampMs: Long,
+        override val brushVersion: Int = 1,
+        override val prngSeed: Long = 0L,
+        override val layerId: String,
+        override val isPrivateOrReference: Boolean = false,
+        val strokes: List<StrokeRecord> = emptyList(),
+        val removed: List<String> = emptyList(),
+    ) : DocumentCommand
+
     @Serializable
     @SerialName("edit_vector_control_point")
     data class EditVectorControlPoint(
@@ -134,6 +149,10 @@ sealed interface DocumentCommand {
         val layerType: LayerType,
         val props: LayerProps,
         val insertIndex: Int,
+        /** What a new text layer says, and the mask the layer starts with, so that one undo takes all of it away. */
+        val text: TextSpec? = null,
+        val mask: MaskAction? = null,
+        val maskPolygon: List<Vec2> = emptyList(),
     ) : DocumentCommand
 
     @Serializable

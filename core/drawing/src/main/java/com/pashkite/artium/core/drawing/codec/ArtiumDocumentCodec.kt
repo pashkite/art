@@ -207,6 +207,9 @@ object ArtiumDocumentCodec {
 
             val checksumRaw = entries["checksums.json"] ?: error("Missing checksums.json in .artium archive")
             val checksums = ArtiumJson.decodeFromString<ArtiumChecksums>(checksumRaw.toString(Charsets.UTF_8))
+            require(checksums.sha256ByEntry.keys == hashes.keys - "checksums.json") {
+                "Unchecksummed or missing archive entries"
+            }
             for ((entryName, expectedHash) in checksums.sha256ByEntry) {
                 val actualHash = hashes[entryName] ?: error("Missing checksummed entry: $entryName")
                 require(actualHash == expectedHash) {

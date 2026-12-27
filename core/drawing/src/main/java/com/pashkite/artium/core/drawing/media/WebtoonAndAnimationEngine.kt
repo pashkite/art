@@ -10,6 +10,10 @@ import android.graphics.RectF
 import com.pashkite.artium.core.drawing.timelapse.Mp4VideoEncoder
 import com.pashkite.artium.core.drawing.timelapse.VideoFrameSink
 import com.pashkite.artium.core.model.ArtiumId
+import com.pashkite.artium.core.model.Balloon
+import com.pashkite.artium.core.model.BalloonShape
+import com.pashkite.artium.core.model.PanelSpec
+import com.pashkite.artium.core.model.TextLook
 import com.pashkite.artium.core.model.RectFModel
 import com.pashkite.artium.core.model.Vec2
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,6 +150,23 @@ object WebtoonEngine {
         return out
     }
 
+    /** The layout on white, [width] pixels wide. */
+    fun renderPreview(doc: WebtoonDocument, width: Int): Bitmap {
+        val k = width / doc.widthPx.toFloat()
+        val out = Bitmap.createBitmap(width, max(1, (doc.heightPx * k).roundToInt()), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+        canvas.scale(k, k)
+        for (p in doc.panels) p.screentone?.let {
+            val r = RectF(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom)
+            canvas.save(); canvas.clipRect(r); drawScreentone(canvas, r, it, p.screentoneDensityPx.coerceIn(6, 48)); canvas.restore()
+        }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        for (p in doc.panels) canvas.drawRect(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom, line.apply { strokeWidth = p.borderWidthPx; color = p.borderColorArgb.toInt() })
+        for (b in doc.bubbles) drawSpeechBubble(canvas, b)
+        return out
+    }
+
     /** Transparent layer with only the speech bubbles. */
     fun renderBubbleLayer(doc: WebtoonDocument): Bitmap {
         val out = Bitmap.createBitmap(doc.widthPx, doc.heightPx, Bitmap.Config.ARGB_8888)
@@ -241,55 +262,26 @@ object WebtoonEngine {
         }
     }
 
-    private fun drawSpeechBubble(canvas: Canvas, bubble: SpeechBubble) {
-        val rect = RectF(bubble.bounds.left, bubble.bounds.top, bubble.bounds.right, bubble.bounds.bottom)
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.WHITE
-        }
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = Color.BLACK
-            strokeWidth = 3f
-        }
+    private fun drawSpeechBubble(canvas: Canvas, bubble: SpeechBubble) = com.pashkite.artium.core.drawing.tools.Lettering.draw(canvas, lettering(bubble))
 
-        // Tail
-        if (bubble.tailTip != null) {
-            val cx = rect.centerX()
-            val cy = rect.centerY()
-            val tailPath = Path().apply {
-                moveTo(cx - 14f, cy)
-                lineTo(bubble.tailTip.x, bubble.tailTip.y)
-                lineTo(cx + 14f, cy)
-                close()
-            }
-            canvas.drawPath(tailPath, fillPaint)
-            canvas.drawPath(tailPath, strokePaint)
+    /** The bubble as a text layer has it, so that it can be changed after it is on the canvas. */
+    fun lettering(b: SpeechBubble): com.pashkite.artium.core.drawing.layer.TextLayerContent {
+        val shape = when (b.style) {
+            SpeechBubbleStyle.ELLIPSE -> BalloonShape.OVAL
+            SpeechBubbleStyle.ROUNDED_RECT -> BalloonShape.ROUND
+            SpeechBubbleStyle.SHOUT_SPIKY -> BalloonShape.SHOUT
+            SpeechBubbleStyle.THOUGHT_CLOUD -> BalloonShape.THOUGHT
         }
-
-        when (bubble.style) {
-            SpeechBubbleStyle.ELLIPSE, SpeechBubbleStyle.THOUGHT_CLOUD -> {
-                canvas.drawOval(rect, fillPaint)
-                canvas.drawOval(rect, strokePaint)
-            }
-            SpeechBubbleStyle.ROUNDED_RECT, SpeechBubbleStyle.SHOUT_SPIKY -> {
-                canvas.drawRoundRect(rect, 24f, 24f, fillPaint)
-                canvas.drawRoundRect(rect, 24f, 24f, strokePaint)
-            }
-        }
-
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = bubble.textColorArgb.toInt()
-            textSize = bubble.fontSizePx
-            textAlign = Paint.Align.CENTER
-        }
-        val lines = bubble.textKo.split("\n")
-        val lineHeight = bubble.fontSizePx * 1.25f
-        val startY = rect.centerY() - ((lines.size - 1) * lineHeight * 0.5f) + bubble.fontSizePx * 0.35f
-        lines.forEachIndexed { idx, line ->
-            canvas.drawText(line, rect.centerX(), startY + idx * lineHeight, textPaint)
-        }
+        return com.pashkite.artium.core.drawing.layer.TextLayerContent(
+            text = b.textKo, position = Vec2((b.bounds.left + b.bounds.right) / 2, (b.bounds.top + b.bounds.bottom) / 2), fontSizePx = b.fontSizePx, colorArgb = b.textColorArgb,
+            look = TextLook(lineSpacing = 1.25f, balloon = Balloon(shape, (b.bounds.right - b.bounds.left) / 2, (b.bounds.bottom - b.bounds.top) / 2, b.tailTip, lineWidthPx = 3f)),
+        )
     }
+
+    fun panels(doc: WebtoonDocument) = PanelSpec(
+        frames = doc.panels.map { p -> com.pashkite.artium.core.drawing.tools.Panels.box(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom) },
+        borderPx = doc.panels.firstOrNull()?.borderWidthPx ?: 4f, borderArgb = doc.panels.firstOrNull()?.borderColorArgb ?: 0xFF1A1A1A,
+    )
 }
 
 // ==================== FRAME-BY-FRAME ANIMATION (STUDIO_SPEC S18; UI20) ====================

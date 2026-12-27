@@ -90,6 +90,12 @@ enum class StudioTool {
     SHAPE,
     TEXT,
 
+    /** Bend, thicken, cut and join finished vector lines. */
+    LINE_EDIT,
+
+    /** Comic panels. */
+    PANELS,
+
     /** Drag to place a ruler (straight, parallel or ellipse; kind chosen in the options bar). */
     RULER,
 }
@@ -117,8 +123,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAhead(
 }
 
 /** Tools whose one-finger drag defines geometry instead of painting a stroke. */
+/** Tools that take hold of things on the canvas ([CanvasObjects]). */
+internal val OBJECT_TOOLS = setOf(StudioTool.TEXT, StudioTool.LINE_EDIT, StudioTool.PANELS)
 internal val SELECTION_TOOLS = setOf(StudioTool.LASSO, StudioTool.SELECT_RECT, StudioTool.SELECT_ELLIPSE, StudioTool.SELECT_SIMILAR)
-private val GEOMETRY_TOOLS = SELECTION_TOOLS + setOf(StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER)
+private val GEOMETRY_TOOLS = SELECTION_TOOLS + OBJECT_TOOLS + setOf(StudioTool.MOVE, StudioTool.GRADIENT, StudioTool.SHAPE, StudioTool.RULER)
 
 /**
  * How the canvas is shown on screen (zoom, pan, rotation, left-right mirror). Kept outside
@@ -187,7 +195,8 @@ class CanvasEditing(
     val onCannotPaint: () -> Unit = {},
     val onGradient: (Vec2, Vec2) -> Unit = { _, _ -> },
     val onShape: (Vec2, Vec2) -> Unit = { _, _ -> },
-    val onTextTap: (Vec2) -> Unit = {},
+    /** What the tools in [OBJECT_TOOLS] work on. */
+    val objects: CanvasObjects? = null,
     val onTransformDrag: (Float, Float) -> Unit = { _, _ -> },
     /** The pen came down here; points of the net within the second value can be held. */
     val onTransformHold: (Vec2, Float) -> Unit = { _, _ -> },
@@ -357,6 +366,7 @@ fun StudioCanvasView(
         activeRawPoints.clear()
         preview.clear()
         live.end()
+        if (activeTool in OBJECT_TOOLS) editing.objects?.cancel()
         // Committed: usually nothing is left to change. Cancelled: takes the stroke off the picture.
         controller.renderScreen(live)
         previewVersion = preview.version
@@ -384,6 +394,11 @@ fun StudioCanvasView(
             editing.onTransformDrag(pts.last().x - prev.x, pts.last().y - prev.y)
         }
         activeRawPoints.addAll(pts)
+        // Not before it is clearly a drag: a tap means something else.
+        if (activeTool in OBJECT_TOOLS) editing.objects?.let { o ->
+            val a = activeRawPoints.first()
+            if (hypot(pts.last().x - a.x, pts.last().y - a.y) * viewState.viewport.scale > 6f) o.drag(Vec2(pts.last().x, pts.last().y))
+        }
         emitTelemetryIfEnabled(event, pts.last(), pts)
         if (preview.isActive) {
             preview.add(pts)
@@ -530,11 +545,7 @@ fun StudioCanvasView(
                                 activePointerId = -1
                                 activeRawPoints.clear()
                             }
-                            StudioTool.TEXT -> {
-                                editing.onTextTap(docPt)
-                                activePointerId = -1
-                                activeRawPoints.clear()
-                            }
+                            in OBJECT_TOOLS -> editing.objects?.down(docPt, 24f * android.content.res.Resources.getSystem().displayMetrics.density / viewport.scale)
                             StudioTool.SELECT_SIMILAR -> {
                                 editing.onSelectSimilar(docPt)
                                 activePointerId = -1
@@ -642,6 +653,7 @@ fun StudioCanvasView(
                                 StudioTool.GRADIENT -> if (dragged) editing.onGradient(first, last)
                                 StudioTool.SHAPE -> if (dragged) editing.onShape(first, last)
                                 StudioTool.RULER -> if (dragged) editing.onRuler(first, last)
+                                in OBJECT_TOOLS -> editing.objects?.up(dragged)
                                 else -> Unit
                             }
                         } else if (activePointerId != -1 && activeRawPoints.isNotEmpty()) {
@@ -921,6 +933,8 @@ fun StudioCanvasView(
                     drawCircle(Color(0xFF4F46E5), if (i == session.held) 6.dp.toPx() else 4.dp.toPx(), Offset(sp.x, sp.y))
                 }
             }
+
+            if (activeTool in OBJECT_TOOLS) editing.objects?.draw(this) { p -> vp.documentToScreen(p.x, p.y).let { Offset(it.x, it.y) } }
 
             // Geometry tools: show what the drag will make.
             if (activeRawPoints.size >= 2 && activeTool in GEOMETRY_TOOLS && activeTool != StudioTool.MOVE) {

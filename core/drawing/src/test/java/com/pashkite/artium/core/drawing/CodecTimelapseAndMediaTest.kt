@@ -86,6 +86,29 @@ class CodecTimelapseAndMediaTest {
     }
 
     @Test
+    fun artiumCodec_rejectsAnEntryOmittedFromChecksums() {
+        val source = File(tempFolder.root, "valid.artium")
+        DrawingEngineController(projectName = "original", widthPx = 48, heightPx = 48).saveAtomic(source)
+        val changed = File(tempFolder.root, "unchecked.artium")
+        java.util.zip.ZipFile(source).use { zip ->
+            ZipOutputStream(FileOutputStream(changed)).use { out ->
+                zip.entries().asSequence().forEach { entry ->
+                    out.putNextEntry(ZipEntry(entry.name))
+                    zip.getInputStream(entry).use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+                out.putNextEntry(ZipEntry("extras/unchecked.txt"))
+                out.write(byteArrayOf(1, 2, 3))
+                out.closeEntry()
+            }
+        }
+        val error = runCatching { ArtiumDocumentCodec.load(changed) }.exceptionOrNull()
+        assertThat(error).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(error!!.message).contains("Unchecksummed")
+        assertThat(ArtiumDocumentCodec.load(source).manifest.name).isEqualTo("original")
+    }
+
+    @Test
     fun psdAndImageExchange_roundTripWorks() {
         val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.rgb(40, 120, 200))

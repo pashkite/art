@@ -12,6 +12,12 @@ enum class LayerType {
 
     /** Has no picture of its own: it changes the colours of the layers below (ADR-0036). */
     ADJUSTMENT,
+
+    /** Screentone, focus or speed lines from settings (ADR-0037). */
+    TONE,
+
+    /** Comic panels (ADR-0037). */
+    PANELS,
 }
 
 @Serializable
@@ -49,6 +55,10 @@ data class LayerProps(
     val parentGroupId: String? = null,
     /** Only for an adjustment layer. */
     val adjustment: Adjustment? = null,
+    /** Only for a tone layer. */
+    val tone: ToneSpec? = null,
+    /** Only for a panel layer. */
+    val panels: PanelSpec? = null,
 ) {
     init {
         require(opacity in 0f..1f) { "Layer opacity must be in 0f..1f, got $opacity" }

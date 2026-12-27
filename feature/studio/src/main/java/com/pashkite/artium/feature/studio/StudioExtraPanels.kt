@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Colorize
@@ -198,6 +200,8 @@ internal fun LayerRow(
         LayerType.TEXT -> "텍스트"
         LayerType.GROUP -> "그룹"
         LayerType.ADJUSTMENT -> "보정"
+        LayerType.TONE -> "톤"
+        LayerType.PANELS -> "컷"
     }
     Card(
         modifier = Modifier
@@ -337,6 +341,8 @@ internal fun EditingToolButtons(ui: StudioUiState, viewModel: StudioViewModel) {
     ToolButton(ui, viewModel, StudioTool.GRADIENT, Icons.Filled.Gradient, "그라데이션")
     ToolButton(ui, viewModel, StudioTool.SHAPE, Icons.Filled.Category, "도형")
     ToolButton(ui, viewModel, StudioTool.TEXT, Icons.Filled.TextFields, "텍스트")
+    ToolButton(ui, viewModel, StudioTool.LINE_EDIT, Icons.Filled.Timeline, "선 편집")
+    ToolButton(ui, viewModel, StudioTool.PANELS, Icons.Filled.Dashboard, "컷 나누기")
     ToolButton(ui, viewModel, StudioTool.RULER, Icons.Filled.Straighten, "자")
     IconButton(onClick = viewModel::toggleEditPanel) {
         Icon(
@@ -568,31 +574,6 @@ internal fun TransformBar(t: TransformSession, viewModel: StudioViewModel, modif
             }
         }
     }
-}
-
-@Composable
-internal fun TextEntryDialog(viewModel: StudioViewModel) {
-    var text by remember { mutableStateOf("") }
-    var size by remember { mutableStateOf(48f) }
-    var bold by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = viewModel::cancelText,
-        title = { Text("텍스트 추가") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it.take(500) }, label = { Text("내용") }, minLines = 2)
-                Text("글자 크기 ${size.roundToInt()} px", style = MaterialTheme.typography.labelSmall.tnum())
-                Slider(value = size, onValueChange = { size = it }, valueRange = 12f..240f)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("굵게")
-                    Switch(checked = bold, onCheckedChange = { bold = it })
-                }
-                Text("새 텍스트 레이어로 추가되며, 현재 브러시 색을 씁니다.", style = MaterialTheme.typography.labelSmall)
-            }
-        },
-        confirmButton = { TextButton(onClick = { viewModel.commitText(text, size, bold) }) { Text("추가") } },
-        dismissButton = { TextButton(onClick = viewModel::cancelText) { Text("취소") } },
-    )
 }
 
 /** Selection actions, filters, picture import, guides and layered PSD export. */

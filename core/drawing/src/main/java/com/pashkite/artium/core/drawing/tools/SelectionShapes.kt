@@ -131,6 +131,13 @@ object SelectionShapes {
         return out
     }
 
+    /** Several separate areas as one line. */
+    fun joined(areas: List<List<Vec2>>): List<Vec2> {
+        if (areas.size <= 1) return areas.firstOrNull().orEmpty()
+        val home = areas[0][0]
+        return areas[0] + areas.drop(1).flatMap { listOf(home) + it + it[0] } + home
+    }
+
     /** The separate loops of a joined line, for drawing them without the ways between them. */
     fun loops(line: List<Vec2>): List<List<Vec2>> {
         if (line.size < 3) return emptyList()

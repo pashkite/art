@@ -27,6 +27,7 @@ object PsdLayerBridge {
         val kept = exportable(layers)
         if (kept.any { it.type == LayerType.VECTOR }) notes += "벡터 선화 레이어는 픽셀 레이어로 바뀝니다(선 편집 정보는 .artium에만 남음)."
         if (kept.any { it.type == LayerType.TEXT }) notes += "글자 레이어는 픽셀 레이어로 바뀝니다."
+        if (kept.any { it.type == LayerType.TONE || it.type == LayerType.PANELS }) notes += "톤과 컷 레이어는 픽셀 레이어로 바뀝니다."
         if (kept.any { it.props.hasLayerMask && it.maskBitmap != null }) notes += "레이어 마스크는 레이어 픽셀에 합쳐집니다."
         if (layers.any { it.type == LayerType.ADJUSTMENT }) notes += "보정 레이어는 빠집니다. 보정된 모습은 합쳐진 미리보기 그림에만 남습니다."
         if (layers.any { it.type == LayerType.GROUP }) notes += "그룹(폴더)은 풀리고, 그룹의 표시 여부와 불투명도는 안의 레이어에 곱해집니다."

@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Straighten
@@ -104,6 +106,8 @@ private val TOOLS = listOf(
     ToolEntry(StudioTool.GRADIENT, "그라데이션", Icons.Filled.Gradient),
     ToolEntry(StudioTool.SHAPE, "도형", Icons.Filled.Category),
     ToolEntry(StudioTool.TEXT, "텍스트", Icons.Filled.TextFields),
+    ToolEntry(StudioTool.LINE_EDIT, "선 편집", Icons.Filled.Timeline),
+    ToolEntry(StudioTool.PANELS, "컷 나누기", Icons.Filled.Dashboard),
     ToolEntry(StudioTool.RULER, "자", Icons.Filled.Straighten),
 )
 
@@ -436,7 +440,7 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
                         Column(Modifier.weight(1f)) {
                             Text(layer.props.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${blendLabelKo(layer.props.blendMode)} · ${(layer.props.opacity * 100).toInt()}%" + if (layer.type == LayerType.VECTOR) " · 벡터" else if (layer.type == LayerType.ADJUSTMENT) " · 보정" else if (layer.props.hasLayerMask) " · 마스크" else "",
+                                "${blendLabelKo(layer.props.blendMode)} · ${(layer.props.opacity * 100).toInt()}%" + if (layer.type == LayerType.VECTOR) " · 벡터" else if (layer.type == LayerType.ADJUSTMENT) " · 보정" else if (layer.type == LayerType.TONE) " · 톤" else if (layer.type == LayerType.PANELS) " · 컷" else if (layer.type == LayerType.TEXT) " · 글자" else if (layer.props.hasLayerMask) " · 마스크" else "",
                                 style = MaterialTheme.typography.labelSmall.tnum(),
                                 color = Color(0xFF8F8F97),
                             )
