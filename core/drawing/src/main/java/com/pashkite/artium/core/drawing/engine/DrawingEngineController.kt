@@ -484,7 +484,18 @@ class DrawingEngineController(
     private val maxUndoBytes: Long = DEFAULT_MAX_UNDO_BYTES,
 ) {
     private var nextSequenceId: Long = 1L
-    private val commandHistory = mutableListOf<DocumentCommand>()
+    // The document lock protects publication of layers, revision and journal as one edit.
+    // Rasterization, file writing and journal traversal always happen outside it.
+    private val documentLock = Any()
+    private var commandHistory = AppendOnlyCommandLog<DocumentCommand>()
+
+    internal data class ArtworkSnapshot(val state: CanvasState, val commands: List<DocumentCommand>, val extras: Map<String, ByteArray>)
+
+    internal fun captureArtworkSnapshot(): ArtworkSnapshot = synchronized(documentLock) {
+        val current = _state.value
+        val committed = beforePreview?.let { current.copy(layers = it) } ?: current
+        ArtworkSnapshot(committed, commandHistory.snapshot(), documentExtras)
+    }
     private val copyAhead = LayerCopyAhead()
     private val history = LayerUndoHistory(maxDepth = maxUndoDepth, maxBytes = maxUndoBytes, copyBitmap = { copyAhead.copyOf(it) })
     private val vectorCache = VectorLayerCache()
@@ -531,7 +542,8 @@ class DrawingEngineController(
             props = LayerProps(name = "레이어 1"),
             insertIndex = 0,
         )
-        commandHistory += initCmd
+        commandHistory.append(initCmd)
+        _state.value = _state.value.copy(commandCount = commandHistory.size)
         timelapseRecorder?.record(initCmd)
     }
 
@@ -571,7 +583,6 @@ class DrawingEngineController(
         )
         lastRasterChange = history.peekUndo()?.let { RasterChange.of(it, current.layers, working) }
 
-        commandHistory += command
         timelapseRecorder?.record(command)
 
         val activeId = if (working.any { it.id == current.activeLayerId }) {
@@ -580,18 +591,21 @@ class DrawingEngineController(
             working.lastOrNull()?.id ?: ""
         }
 
-        _state.value = current.copy(
-            layers = working.toList(),
-            activeLayerId = activeId,
-            editingMask = current.editingMask && maskOf(working, activeId) != null,
-            canUndo = history.canUndo,
-            canRedo = history.canRedo,
-            undoDepth = history.undoDepth,
-            redoDepth = history.redoDepth,
-            isDirty = true,
-            commandCount = commandHistory.size,
-            revision = current.revision + 1,
-        )
+        synchronized(documentLock) {
+            commandHistory.append(command)
+            _state.update { latest -> latest.copy(
+                layers = working.toList(),
+                activeLayerId = activeId,
+                editingMask = current.editingMask && maskOf(working, activeId) != null,
+                canUndo = history.canUndo,
+                canRedo = history.canRedo,
+                undoDepth = history.undoDepth,
+                redoDepth = history.redoDepth,
+                isDirty = true,
+                commandCount = commandHistory.size,
+                revision = latest.revision + 1,
+            ) }
+        }
     }
 
     private fun maskOf(layers: List<DrawingLayer>, id: String) = layers.firstOrNull { it.id == id }?.takeIf { it.props.hasLayerMask }?.maskBitmap
@@ -607,8 +621,12 @@ class DrawingEngineController(
     /** Shows any change of a layer, without a step in the history; see [previewLayerProps]. */
     fun previewLayer(layerId: String, change: (DrawingLayer) -> DrawingLayer) {
         val s = _state.value
-        val base = beforePreview ?: s.layers.also { beforePreview = it }
-        _state.value = s.copy(layers = base.map { if (it.id == layerId) change(it) else it }, revision = s.revision + 1)
+        val base = beforePreview ?: s.layers
+        val preview = base.map { if (it.id == layerId) change(it) else it }
+        synchronized(documentLock) {
+            beforePreview = base
+            _state.update { it.copy(layers = preview, revision = it.revision + 1) }
+        }
     }
 
     fun previewLines(layerId: String, strokes: List<com.pashkite.artium.core.model.StrokeRecord>) = previewLayer(layerId) { changeLines(it, strokes, emptyList()) }
@@ -618,15 +636,15 @@ class DrawingEngineController(
      * or [endPreview] takes it back first.
      */
     fun previewLayerProps(layerId: String, props: LayerProps) {
-        val s = _state.value
-        val base = beforePreview ?: s.layers.also { beforePreview = it }
-        _state.value = s.copy(layers = base.map { if (it.id == layerId) it.copy(props = props) else it }, revision = s.revision + 1)
+        previewLayer(layerId) { it.copy(props = props) }
     }
 
     fun endPreview() {
-        val base = beforePreview ?: return
-        beforePreview = null
-        _state.value = _state.value.let { it.copy(layers = base, revision = it.revision + 1) }
+        synchronized(documentLock) {
+            val base = beforePreview ?: return
+            beforePreview = null
+            _state.update { it.copy(layers = base, revision = it.revision + 1) }
+        }
     }
 
     fun undo(): Boolean {
@@ -642,10 +660,12 @@ class DrawingEngineController(
             isPrivateOrReference = step.commandIsPrivate,
             targetSequenceId = step.commandSequenceId,
         )
-        commandHistory += marker
         timelapseRecorder?.record(marker)
         lastRasterChange = RasterChange.of(step, current.layers, prevLayers)
-        publishHistoryMove(current, prevLayers)
+        synchronized(documentLock) {
+            commandHistory.append(marker)
+            publishHistoryMove(current, prevLayers)
+        }
         return true
     }
 
@@ -660,16 +680,18 @@ class DrawingEngineController(
             isPrivateOrReference = step.commandIsPrivate,
             targetSequenceId = step.commandSequenceId,
         )
-        commandHistory += marker
         timelapseRecorder?.record(marker)
         lastRasterChange = RasterChange.of(step, current.layers, nextLayers)
-        publishHistoryMove(current, nextLayers)
+        synchronized(documentLock) {
+            commandHistory.append(marker)
+            publishHistoryMove(current, nextLayers)
+        }
         return true
     }
 
     private fun publishHistoryMove(current: CanvasState, layers: List<DrawingLayer>) {
         val activeId = layers.firstOrNull { it.id == current.activeLayerId }?.id ?: layers.lastOrNull()?.id.orEmpty()
-        _state.value = current.copy(
+        _state.update { latest -> latest.copy(
             layers = layers,
             activeLayerId = activeId,
             editingMask = current.editingMask && maskOf(layers, activeId) != null,
@@ -679,8 +701,8 @@ class DrawingEngineController(
             redoDepth = history.redoDepth,
             isDirty = true,
             commandCount = commandHistory.size,
-            revision = current.revision + 1,
-        )
+            revision = latest.revision + 1,
+        ) }
     }
 
     /** Native memory currently held by the undo/redo history, for diagnostics and tests. */
@@ -758,11 +780,11 @@ class DrawingEngineController(
 
     /** Strokes that are part of the artwork now: undone strokes are excluded, redone ones included. */
     fun getAllRecordedStrokes(): List<StrokeRecord> =
-        DocumentCommandHistory.effectiveCommands(commandHistory)
+        DocumentCommandHistory.effectiveCommands(getCommandHistory())
             .filterIsInstance<DocumentCommand.AddStroke>()
             .flatMap { listOf(it.stroke) + it.extraStrokes }
 
-    fun getCommandHistory(): List<DocumentCommand> = commandHistory.toList()
+    fun getCommandHistory(): List<DocumentCommand> = synchronized(documentLock) { commandHistory.snapshot() }
 
     /**
      * After "Save As": the open document now *is* the saved copy. Identity switches in place
@@ -785,7 +807,7 @@ class DrawingEngineController(
 
     fun renameProject(newName: String) {
         val cleaned = newName.trim().ifBlank { "새 작품" }
-        _state.value = _state.value.copy(projectName = cleaned, isDirty = true)
+        _state.update { if (it.projectName == cleaned) it else it.copy(projectName = cleaned, isDirty = true, revision = it.revision + 1) }
     }
 
     fun resetNewDocument(
@@ -795,12 +817,9 @@ class DrawingEngineController(
         newHeightPx: Int = 1080,
     ) {
         history.clear()
-        beforePreview = null
         lastRasterChange = null
         copyAhead.clear()
         vectorCache.clear()
-        commandHistory.clear()
-        documentExtras = emptyMap()
         nextSequenceId = 1L
 
         val baseId = ArtiumId.newUuid()
@@ -818,37 +837,37 @@ class DrawingEngineController(
             props = LayerProps(name = "레이어 1"),
             insertIndex = 0,
         )
-        commandHistory += initCmd
+        val newHistory = AppendOnlyCommandLog<DocumentCommand>().apply { append(initCmd) }
         timelapseRecorder?.record(initCmd)
-
-        _state.value = _state.value.copy(
-            projectId = projectId,
-            projectName = projectName,
-            widthPx = newWidthPx,
-            heightPx = newHeightPx,
-            layers = listOf(baseLayer),
-            activeLayerId = baseId,
-            viewport = ViewportTransform(),
-            canUndo = false,
-            canRedo = false,
-            undoDepth = 0,
-            redoDepth = 0,
-            isDirty = false,
-            commandCount = commandHistory.size,
-            revision = _state.value.revision + 1,
-        )
+        synchronized(documentLock) {
+            beforePreview = null
+            commandHistory = newHistory
+            documentExtras = emptyMap()
+            _state.value = _state.value.copy(
+                projectId = projectId,
+                projectName = projectName,
+                widthPx = newWidthPx,
+                heightPx = newHeightPx,
+                layers = listOf(baseLayer),
+                activeLayerId = baseId,
+                viewport = ViewportTransform(),
+                canUndo = false,
+                canRedo = false,
+                undoDepth = 0,
+                redoDepth = 0,
+                isDirty = false,
+                commandCount = commandHistory.size,
+                revision = _state.value.revision + 1,
+            )
+        }
     }
 
     fun loadDocument(data: com.pashkite.artium.core.drawing.codec.ArtiumDocumentData) {
         history.clear()
-        beforePreview = null
         lastRasterChange = null
         copyAhead.clear()
         vectorCache.clear()
-        commandHistory.clear()
-        documentExtras = data.extras
-
-        commandHistory.addAll(data.commands)
+        val newHistory = AppendOnlyCommandLog<DocumentCommand>().apply { appendAll(data.commands) }
         nextSequenceId = (data.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
 
         val loadedLayers = if (data.layers.isNotEmpty()) {
@@ -868,23 +887,28 @@ class DrawingEngineController(
             )
         }
 
-        _state.value = _state.value.copy(
-            projectId = data.manifest.projectId,
-            projectName = data.manifest.name,
-            widthPx = data.manifest.widthPx,
-            heightPx = data.manifest.heightPx,
-            layers = loadedLayers,
-            activeLayerId = loadedLayers.last().id,
-            viewport = ViewportTransform(),
-            canUndo = false,
-            canRedo = false,
-            undoDepth = 0,
-            redoDepth = 0,
-            isDirty = false,
-            lastSavedAtMs = data.manifest.updatedAtMs,
-            commandCount = commandHistory.size,
-            revision = _state.value.revision + 1,
-        )
+        synchronized(documentLock) {
+            beforePreview = null
+            commandHistory = newHistory
+            documentExtras = data.extras
+            _state.value = _state.value.copy(
+                projectId = data.manifest.projectId,
+                projectName = data.manifest.name,
+                widthPx = data.manifest.widthPx,
+                heightPx = data.manifest.heightPx,
+                layers = loadedLayers,
+                activeLayerId = loadedLayers.last().id,
+                viewport = ViewportTransform(),
+                canUndo = false,
+                canRedo = false,
+                undoDepth = 0,
+                redoDepth = 0,
+                isDirty = false,
+                lastSavedAtMs = data.manifest.updatedAtMs,
+                commandCount = commandHistory.size,
+                revision = _state.value.revision + 1,
+            )
+        }
     }
 
     fun renderComposite(
@@ -981,13 +1005,13 @@ class DrawingEngineController(
         extrasRevision: Long? = null,
         markSaved: Boolean = true,
     ): Long {
-        val s = _state.value
+        val snapshot = captureArtworkSnapshot()
+        val s = snapshot.state
         val savedRevision = minOf(s.revision, extrasRevision ?: s.revision)
-        val extrasSnapshot = documentExtras
-        // Published bitmaps are never drawn on again (see [execute]), so the snapshot can share them
-        // instead of copying every layer on each autosave.
+        val extrasSnapshot = snapshot.extras
+        // Committed layers and the append-only log prefix belong to the same revision.
         val layersSnapshot = s.layers
-        val commandsSnapshot = commandHistory.toList()
+        val commandsSnapshot = snapshot.commands
         val effectiveId = overrideProjectId ?: s.projectId
         val effectiveName = overrideProjectName ?: s.projectName
         val preview = LayerCompositor.composite(
@@ -1091,8 +1115,7 @@ class DrawingEngineController(
             commandCount = loaded.commands.size,
             revision = 1L,
         )
-        restored.commandHistory.clear()
-        restored.commandHistory.addAll(loaded.commands)
+        restored.commandHistory = AppendOnlyCommandLog<DocumentCommand>().apply { appendAll(loaded.commands) }
         restored.nextSequenceId = (loaded.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
         restored.documentExtras = loaded.extras
         return restored
@@ -1103,15 +1126,18 @@ class DrawingEngineController(
         outputFile: File,
         onProgress: (Float) -> Unit = {},
         isCancelled: () -> Boolean = { false },
-    ): TimelapseExportResult = TimelapseMp4Exporter.export(
-        canvasWidthPx = _state.value.widthPx,
-        canvasHeightPx = _state.value.heightPx,
-        commands = commandHistory.toList(),
-        config = config,
-        outputFile = outputFile,
-        onProgress = onProgress,
-        isCancelled = isCancelled,
-    )
+    ): TimelapseExportResult {
+        val snapshot = captureArtworkSnapshot()
+        return TimelapseMp4Exporter.export(
+            canvasWidthPx = snapshot.state.widthPx,
+            canvasHeightPx = snapshot.state.heightPx,
+            commands = snapshot.commands,
+            config = config,
+            outputFile = outputFile,
+            onProgress = onProgress,
+            isCancelled = isCancelled,
+        )
+    }
 
     private fun sha256File(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
