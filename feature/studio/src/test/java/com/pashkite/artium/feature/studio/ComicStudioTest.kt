@@ -215,6 +215,31 @@ class ComicStudioTest {
     }
 
     @Test
+    fun applyingWebtoonWithTooFewLayers_isRejectedBeforeChangingTheArtwork() {
+        // Vector layers are empty and cheap; leave room for only one layer.
+        repeat(62) { vm.addLayer(LayerType.VECTOR) }
+        vm.addWebtoonPanel(com.pashkite.artium.core.drawing.media.ScreentonePattern.DOT_GRID, 300f, 30f)
+        vm.addSpeechBubble("테스트")
+        val beforeIds = state.layers.map { it.id }
+        val beforeActive = state.activeLayerId
+        val beforeUndo = state.undoDepth
+        vm.applyWebtoonToCanvas()
+        assertThat(state.layers.map { it.id }).isEqualTo(beforeIds)
+        assertThat(state.activeLayerId).isEqualTo(beforeActive)
+        assertThat(state.undoDepth).isEqualTo(beforeUndo)
+        assertThat(vm.uiState.value.statusBannerKo).contains("레이어가 부족")
+    }
+
+    @Test
+    fun aFontIdMustBeAContentAddress_notAFilePath() {
+        val book = com.pashkite.artium.core.drawing.tools.FontBook
+        assertThat(book.isFileId(book.idOf(byteArrayOf(1, 2, 3)))).isTrue()
+        listOf("file:../secret", "file:/data/private", "file:123", "file:abcdefghijklmnopqrstuvwx").forEach {
+            assertThat(book.isFileId(it)).isFalse()
+        }
+    }
+
+    @Test
     fun aFontOfTheUser_isKept_andGoesWithTheArtwork() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val file = File(app.cacheDir, "손글씨.ttf").apply { outputStream().use { o -> app.assets.open("fonts/DoHyeon_400Regular.ttf").use { it.copyTo(o) } } }

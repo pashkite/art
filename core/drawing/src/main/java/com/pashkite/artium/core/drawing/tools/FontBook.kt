@@ -40,6 +40,11 @@ object FontBook {
         else -> Typeface.create(id, Typeface.NORMAL)
     }
 
+    private val fileIdPattern = Regex("file:[0-9a-f]{24}")
+
+    /** Only ids created from font bytes may address files in the app-owned fonts directory. */
+    fun isFileId(id: String): Boolean = fileIdPattern.matches(id)
+
     fun idOf(bytes: ByteArray): String = "file:" + MessageDigest.getInstance("SHA-256").digest(bytes).take(12).joinToString("") { "%02x".format(it) }
 
     /** TrueType, OpenType, or a collection of them. */
@@ -47,6 +52,7 @@ object FontBook {
 
     /** Makes a font file usable; false if it is none. */
     fun add(id: String, file: File): Boolean {
+        if (!isFileId(id)) return false
         val face = runCatching { Typeface.Builder(file).build() }.getOrNull() ?: return false
         faces[id] = face
         revision++

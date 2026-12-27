@@ -338,6 +338,38 @@ class StudioViewModelTest {
     }
 
     @Test
+    fun startupRestore_doesNotReplaceEditsMadeWhileArchiveIsLoading() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val seed = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        seed.createNewProjectEntry("이전 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val pending = java.util.ArrayDeque<Pair<kotlin.coroutines.CoroutineContext, Runnable>>()
+        var paused = true
+        val io = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (paused) pending.addLast(context to block) else testDispatcher.dispatch(context, block)
+            }
+        }
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), io)
+        val freshId = vm.drawingController.state.value.projectId
+        // Execute startup up to the paused disk read, then draw before it returns.
+        testScheduler.runCurrent()
+        assertThat(pending).isNotEmpty()
+        vm.drawStroke("while_loading")
+        paused = false
+        while (pending.isNotEmpty()) {
+            val (context, block) = pending.removeFirst()
+            testDispatcher.dispatch(context, block)
+        }
+        advanceUntilIdle()
+        assertThat(vm.drawingController.state.value.projectId).isEqualTo(freshId)
+        assertThat(vm.drawingController.getCommandHistory().filterIsInstance<DocumentCommand.AddStroke>().map { it.stroke.strokeId })
+            .contains("while_loading")
+    }
+
+    @Test
     fun startupRestore_opensLatestProjectWhenCanvasIsPristine() = runTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val projects = FakeProjectRepository()

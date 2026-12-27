@@ -367,6 +367,8 @@ def main() -> None:
                 fail(f"Image {iid} is personal-use-only and must name its author")
         elif not img_allowed.search(im["license"]):
             fail(f"Image {iid} has a licence the app cannot rely on: {im['license']}")
+        if re.search(r"\bBY\b", im["license"], re.I) and not re.match(r"https?://", im.get("licenseUrl", "") or ""):
+            fail(f"Image {iid} is CC BY(-SA) but has no licence URL")
         if re.search(r"\bBY\b", im["license"], re.I) and not im.get("author", "").strip() and "작가" not in im["attribution"]:
             fail(f"Image {iid} is CC BY(-SA) but has no author/attribution")
         f = ROOT / "core/content/src/main/assets" / im["file"]

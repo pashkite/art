@@ -512,6 +512,14 @@ private fun AboutCard() {
                 OutlinedButton(onClick = { shown = "개인정보 처리방침" to LegalTexts.PRIVACY_POLICY_KO }) { Text("개인정보 처리방침") }
                 OutlinedButton(onClick = { shown = "오픈소스 라이선스" to LegalTexts.OPEN_SOURCE_KO }) { Text("오픈소스 라이선스") }
             }
+            OutlinedButton(onClick = {
+                val licences = listOf("jua", "do-hyeon", "black-han-sans", "nanum-myeongjo", "nanum-pen-script")
+                    .joinToString("\n\n") { id ->
+                        runCatching { context.assets.open("fonts/OFL-$id.txt").bufferedReader().use { it.readText() } }
+                            .getOrElse { "$id: https://openfontlicense.org" }
+                    }
+                shown = "글꼴 라이선스" to licences
+            }) { Text("글꼴 라이선스") }
             OutlinedButton(onClick = { shown = "참고 그림 출처" to LegalTexts.IMAGE_CREDITS_KO }) { Text("참고 그림 출처") }
         }
     }

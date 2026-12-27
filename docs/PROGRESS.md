@@ -482,3 +482,9 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - PiP 경계·작은 화면 스크롤, 태블릿 커스텀 브러시, 간단 모드 표기, 가이드 삽입 직전 재검사, 불투명도 고정폭 숫자와 다크 선택색을 수정했다.
 - Cloud Linux / JDK 21에서 `git diff --check`, `ARTIUM_REPO_PRIVATE=false python3 tools/content_validator/validate_curriculum.py --structure-only`, `python3 -m unittest discover -s tools/content_validator -p 'test_*.py'` 통과 (6건). Android 동작 검증은 대기 중이다.
 - PR #28 첫 push CI에서 StudioPhase3Test의 PiP 복원 후 왼쪽 위치 검사가 실패했다. 최초 측정 전 계산한 이동 범위가 복원값을 덮어쓰지 않도록 두 크기가 모두 확인된 구성에서만 좌표 보정 효과를 시작한다. 테스트의 경계값은 그대로 유지했다.
+
+
+## 2026-12-28 배포 전 안정화 후보 (ADR-0038)
+- 복원 중 편집 보존, 웹툰 일괄 삽입 사전 검사, 글꼴 ID 검증·용량 제한, ZIP 체크섬 항목 누락 거부, 타일 임시 메모리 회수.
+- 참조 이미지 원본 기관 라이선스 URL 6건 보완, OFL 글꼴 고지 화면 추가, 콘텐츠 품질 검사 필수화.
+- Python 구조/품질 검사 및 검증기 6개 통과. Android 의존성 해석 실패로 로컬 Android 테스트는 실행하지 못함. CI와 실기기 검증 대기.

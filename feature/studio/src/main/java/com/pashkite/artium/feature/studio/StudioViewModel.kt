@@ -247,58 +247,6 @@ class StudioViewModel(
     private var recordedSequenceIds: MutableSet<Long>? = null
     private var recordingSegmentStart: Int? = null
 
-    init {
-        com.pashkite.artium.core.drawing.tools.FontBook.open(appContext)
-        loadCustomBrushes()
-        loadRecentColors()
-        loadReferenceWindowGeometry()
-        viewModelScope.launch {
-            settingsRepository.settings.collect { settings ->
-                _uiState.value = _uiState.value.copy(
-                    studioMode = settings.studioMode,
-                    handMode = settings.handMode,
-                    subToolPanelExpanded = settings.studioSubToolPanelExpanded,
-                    colorLayerPanelExpanded = settings.studioColorLayerPanelExpanded,
-                    mobileLayout = settings.mobileStudioLayout,
-                    inputMode = settings.inputMode,
-                    sPenOnly = settings.sPenOnly,
-                    twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
-                    threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
-                    strokePostCorrection = settings.strokePostCorrection,
-                    penPrediction = settings.penPrediction,
-                    penDiagnosticsAvailable = BuildConfig.DEBUG || settings.penDiagnosticsEnabled,
-                    showStylusDebugHud = _uiState.value.showStylusDebugHud && (BuildConfig.DEBUG || settings.penDiagnosticsEnabled),
-                )
-            }
-        }
-        // Any document change schedules the debounced autosave, whichever input path made it
-        // (brush, smart fill, two/three-finger undo/redo, toolbar). Loading or saving clears isDirty.
-        viewModelScope.launch {
-            drawingController.state
-                .map { it.revision to it.isDirty }
-                .distinctUntilChanged()
-                .collect { (_, dirty) -> if (dirty) notifyCanvasEdited() }
-        }
-        beginAutoRecording(enabled = true) // fresh canvas = free drawing (T01)
-        // Read what was saved before the system ended the process, before anything below overwrites it.
-        val restore = StudioRestoreState.read(savedState)
-        // On startup reopen the artwork that was open when the system ended the process, or else the most
-        // recently saved one, then bring back the tab and the brush, colour, size, opacity and stabilization.
-        viewModelScope.launch {
-            val wanted = restore?.projectId
-                ?.let { projectRepository.getById(it) }
-                ?.takeIf { it.deletedAtMs == null && File(it.filePath).exists() }
-            val target = wanted ?: projectRepository.observeActiveProjects().firstOrNull()
-                ?.maxByOrNull { it.updatedAtMs }
-            if (target != null && File(target.filePath).exists()) {
-                // Only restore into a pristine canvas: if the user already started drawing
-                // before the repository emitted, their strokes must not be replaced.
-                openProjectInternal(target, onlyIfPristine = true)
-            }
-            if (restore != null) applyRestoredTools(restore)
-            keepRestoreStateCurrent()
-        }
-    }
 
     private fun applyRestoredTools(r: StudioRestoreState) {
         val brush = (com.pashkite.artium.core.drawing.brush.DefaultBrushes.ALL + _uiState.value.customBrushes)
@@ -746,6 +694,18 @@ class StudioViewModel(
                 }
             }
             res.onSuccess { (doc, gaps) ->
+                // The user may have drawn while decoding the archive on IO. Do not discard those edits.
+                val current = drawingController.state.value
+                if (onlyIfPristine) {
+                    if (current.isDirty || current.revision != 0L) return@withLock
+                } else if (current.isDirty && !flushDirtyBeforeSwitchLocked()) {
+                    return@withLock
+                }
+                // A save racing further edits also cannot make it safe to switch documents.
+                if (drawingController.state.value.isDirty) {
+                    banner("작업 중인 그림을 먼저 저장한 뒤 다시 열어 주세요.")
+                    return@withLock
+                }
                 drawingController.loadDocument(doc)
                 restoreDocumentExtras(doc.extras)
                 beginAutoRecording(enabled = project.timelapseEnabled, previouslyUnrecorded = gaps)
@@ -1920,26 +1880,25 @@ class StudioViewModel(
     private val _ownFonts = MutableStateFlow<List<com.pashkite.artium.core.drawing.tools.FontBook.Font>>(emptyList())
     val ownFonts: StateFlow<List<com.pashkite.artium.core.drawing.tools.FontBook.Font>> = _ownFonts
 
-    private fun fontFile(id: String) = File(fontFolder, id.removePrefix("file:") + ".font")
+    private fun fontFile(id: String): File? = if (com.pashkite.artium.core.drawing.tools.FontBook.isFileId(id)) {
+        File(fontFolder, id.removePrefix("file:") + ".font")
+    } else null
 
     private fun loadFonts() {
         _ownFonts.value = fontFolder.listFiles { f -> f.name.endsWith(".font") }.orEmpty().sortedBy { it.lastModified() }.mapNotNull { f ->
             val id = "file:" + f.name.removeSuffix(".font")
+            if (!com.pashkite.artium.core.drawing.tools.FontBook.isFileId(id) || f.length() !in 1L..MAX_FONT_BYTES.toLong()) return@mapNotNull null
             if (!com.pashkite.artium.core.drawing.tools.FontBook.add(id, f)) return@mapNotNull null
             com.pashkite.artium.core.drawing.tools.FontBook.Font(id, runCatching { File(f.path + ".name").readText() }.getOrDefault("내 글꼴"), own = true)
         }
     }
 
-    // Here and not in the first init: what it fills in is made just above.
-    init { loadFonts() }
-
-    private val fontBytes = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
-
     /** Keeps a font in the app; null if the file is none. */
+    @Synchronized
     private fun keepFont(bytes: ByteArray, name: String): String? {
-        if (!com.pashkite.artium.core.drawing.tools.FontBook.looksLikeFont(bytes)) return null
+        if (bytes.size > MAX_FONT_BYTES || !com.pashkite.artium.core.drawing.tools.FontBook.looksLikeFont(bytes)) return null
         val id = com.pashkite.artium.core.drawing.tools.FontBook.idOf(bytes)
-        val file = fontFile(id)
+        val file = fontFile(id) ?: return null
         fontFolder.mkdirs()
         if (!file.exists()) {
             val part = File(file.path + ".part")
@@ -2688,16 +2647,25 @@ class StudioViewModel(
             banner("먼저 컷이나 말풍선을 추가하세요.")
             return
         }
-        val drawOn = drawingController.state.value.activeLayerId
+        val state = drawingController.state.value
+        val drawOn = state.activeLayerId
+        // Preserve distinct tone spacing and reject the whole layout before any partial edit.
+        val groups = doc.panels.filter { it.screentone != null }.groupBy { it.screentone to it.screentoneDensityPx }
+        val required = groups.size + (if (doc.panels.isNotEmpty()) 1 else 0) + doc.bubbles.size
+        if (required > 64 - state.layers.size) {
+            banner("레이어가 부족합니다. 컷과 말풍선을 모두 넣으려면 ${required}개의 빈 레이어가 필요합니다.")
+            return
+        }
         // As layers that the panel and text tools can still change.
-        for ((pattern, panels) in doc.panels.filter { it.screentone != null }.groupBy { it.screentone }) {
+        for ((tone, panels) in groups) {
+            val (pattern, spacing) = tone
             val kind = when (pattern) {
                 ScreentonePattern.HORIZONTAL_LINES, ScreentonePattern.DIAGONAL_HATCH -> com.pashkite.artium.core.model.ToneKind.LINES
                 ScreentonePattern.CROSSHATCH -> com.pashkite.artium.core.model.ToneKind.GRID
                 else -> com.pashkite.artium.core.model.ToneKind.DOTS
             }
             val spec = com.pashkite.artium.core.model.ToneSpec(
-                kind = kind, spacingPx = panels.first().screentoneDensityPx.toFloat(), density = 0.2f,
+                kind = kind, spacingPx = spacing.toFloat(), density = 0.2f,
                 angleDeg = when (pattern) { ScreentonePattern.HORIZONTAL_LINES -> 0f; ScreentonePattern.DIAGONAL_HATCH -> -45f; else -> 45f },
             )
             val areas = panels.map { p -> com.pashkite.artium.core.drawing.tools.Panels.box(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom) }
@@ -2748,7 +2716,10 @@ class StudioViewModel(
         }
         // Fonts of the user travel with the artwork; those of the app are everywhere.
         for (id in drawingController.state.value.layers.mapNotNullTo(LinkedHashSet()) { it.textContent?.look?.font?.takeIf { f -> f.startsWith("file:") } }) {
-            val bytes = fontBytes[id] ?: fontFile(id).takeIf { it.exists() }?.readBytes()?.also { fontBytes[id] = it } ?: continue
+            // Imported documents are untrusted: only a content-addressed font in our own folder is allowed.
+            val file = fontFile(id)?.takeIf { it.isFile && it.length() in 1L..MAX_FONT_BYTES.toLong() } ?: continue
+            val bytes = file.inputStream().use { it.readNBytesUpTo(MAX_FONT_BYTES + 1) }
+            if (bytes.size > MAX_FONT_BYTES || com.pashkite.artium.core.drawing.tools.FontBook.idOf(bytes) != id) continue
             extras[FONT_FOLDER + id.removePrefix("file:")] = bytes
             extras[FONT_FOLDER + id.removePrefix("file:") + ".name"] = (_ownFonts.value.firstOrNull { f -> f.id == id }?.name ?: "내 글꼴").toByteArray()
         }
@@ -2784,9 +2755,10 @@ class StudioViewModel(
         var newFonts = false
         for ((name, bytes) in extras) if (name.startsWith(FONT_FOLDER) && !name.endsWith(".name")) {
             val id = "file:" + name.removePrefix(FONT_FOLDER)
-            if (!fontFile(id).exists() && com.pashkite.artium.core.drawing.tools.FontBook.idOf(bytes) == id) {
-                runCatching { keepFont(bytes, extras["$name.name"]?.let { String(it).take(40) } ?: "내 글꼴") }
-                newFonts = true
+            val file = fontFile(id) ?: continue
+            if (bytes.size <= MAX_FONT_BYTES && !file.exists() && com.pashkite.artium.core.drawing.tools.FontBook.idOf(bytes) == id) {
+                val restored = runCatching { keepFont(bytes, extras["$name.name"]?.let { String(it).take(40) } ?: "내 글꼴") }.getOrNull()
+                if (restored != null) newFonts = true
             }
         }
         if (newFonts) loadFonts()
@@ -2919,6 +2891,63 @@ class StudioViewModel(
         finalHoldSeconds = 1.5f,
         includeWatermark = false,
     )
+
+    // Start restoration only after every field and editor is initialized. Main.immediate can run
+    // the coroutine synchronously with a populated repository and an immediate IO dispatcher.
+    init {
+        com.pashkite.artium.core.drawing.tools.FontBook.open(appContext)
+        loadFonts()
+        loadCustomBrushes()
+        loadRecentColors()
+        loadReferenceWindowGeometry()
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _uiState.value = _uiState.value.copy(
+                    studioMode = settings.studioMode,
+                    handMode = settings.handMode,
+                    subToolPanelExpanded = settings.studioSubToolPanelExpanded,
+                    colorLayerPanelExpanded = settings.studioColorLayerPanelExpanded,
+                    mobileLayout = settings.mobileStudioLayout,
+                    inputMode = settings.inputMode,
+                    sPenOnly = settings.sPenOnly,
+                    twoFingerUndoEnabled = settings.twoFingerUndoEnabled,
+                    threeFingerRedoEnabled = settings.threeFingerRedoEnabled,
+                    strokePostCorrection = settings.strokePostCorrection,
+                    penPrediction = settings.penPrediction,
+                    penDiagnosticsAvailable = BuildConfig.DEBUG || settings.penDiagnosticsEnabled,
+                    showStylusDebugHud = _uiState.value.showStylusDebugHud && (BuildConfig.DEBUG || settings.penDiagnosticsEnabled),
+                )
+            }
+        }
+        // Any document change schedules the debounced autosave, whichever input path made it
+        // (brush, smart fill, two/three-finger undo/redo, toolbar). Loading or saving clears isDirty.
+        viewModelScope.launch {
+            drawingController.state
+                .map { it.revision to it.isDirty }
+                .distinctUntilChanged()
+                .collect { (_, dirty) -> if (dirty) notifyCanvasEdited() }
+        }
+        beginAutoRecording(enabled = true) // fresh canvas = free drawing (T01)
+        // Read what was saved before the system ended the process, before anything below overwrites it.
+        val restore = StudioRestoreState.read(savedState)
+        // On startup reopen the artwork that was open when the system ended the process, or else the most
+        // recently saved one, then bring back the tab and the brush, colour, size, opacity and stabilization.
+        viewModelScope.launch {
+            val wanted = restore?.projectId
+                ?.let { projectRepository.getById(it) }
+                ?.takeIf { it.deletedAtMs == null && File(it.filePath).exists() }
+            val target = wanted ?: projectRepository.observeActiveProjects().firstOrNull()
+                ?.maxByOrNull { it.updatedAtMs }
+            if (target != null && File(target.filePath).exists()) {
+                // Only restore into a pristine canvas: if the user already started drawing
+                // before the repository emitted, their strokes must not be replaced.
+                openProjectInternal(target, onlyIfPristine = true)
+            }
+            if (restore != null) applyRestoredTools(restore)
+            keepRestoreStateCurrent()
+        }
+    }
+
 }
 
 

@@ -508,7 +508,9 @@ class VectorLayerCache(
         made[layer.id]?.takeIf { it.key == key && it.font == font && it.width == width && it.height == height }?.let { return it.tiles }
         made.remove(layer.id)
         // Drawn without checking first: it would have to be drawn anyway, and most of it is usually empty.
-        val tiles = VectorTiles.filled(LayerCompositor.renderLayerToBitmap(width, height, layer) ?: return null)
+        val rendered = LayerCompositor.renderLayerToBitmap(width, height, layer) ?: return null
+        // filled copies each non-empty tile into an independent bitmap, so the full temporary can go now.
+        val tiles = try { VectorTiles.filled(rendered) } finally { rendered.recycle() }
         if (made.values.sumOf { it.tiles.bytes } + tiles.bytes <= MADE_BYTES) made[layer.id] = Made(key, font, width, height, tiles)
         return tiles
     }

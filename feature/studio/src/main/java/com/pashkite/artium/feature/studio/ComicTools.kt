@@ -77,7 +77,7 @@ class LineEditor(private val controller: DrawingEngineController, private val ed
     /** The line as it is while the pen moves it. */
     private var working by mutableStateOf<StrokeRecord?>(null)
 
-    fun release() { picked = null; working = null; start = null }
+    fun release() { if (start != null || working != null) cancel(); picked = null }
 
     override fun down(at: Vec2, reach: Float) {
         val layer = layer ?: return tell("선 편집은 벡터 레이어의 선에 쓸 수 있습니다. 벡터 레이어를 고르세요.")
