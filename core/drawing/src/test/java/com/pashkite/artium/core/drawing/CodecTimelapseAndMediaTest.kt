@@ -168,6 +168,63 @@ class CodecTimelapseAndMediaTest {
     }
 
     @Test
+    fun autosaveDuringPreviewStoresCommittedLayersAndMatchingLog() {
+        val c = DrawingEngineController(widthPx = 48, heightPx = 48)
+        val initial = c.state.value.layers.single()
+        c.execute(DocumentCommand.UpdateLayerProps(c.nextSeq(), 1, layerId = initial.id, props = initial.props.copy(opacity = 0.7f)))
+        val committed = c.captureArtworkSnapshot()
+        c.previewLayerProps(initial.id, initial.props.copy(opacity = 0.2f))
+        assertThat(c.state.value.layers.single().props.opacity).isEqualTo(0.2f)
+        val saved = File(tempFolder.root, "preview.artium")
+        c.saveAtomic(saved)
+        val loaded = ArtiumDocumentCodec.load(saved)
+        assertThat(loaded.layers.single().props.opacity).isEqualTo(0.7f)
+        assertThat(loaded.commands).isEqualTo(committed.commands)
+        c.endPreview()
+        c.execute(DocumentCommand.UpdateLayerProps(c.nextSeq(), 2, layerId = initial.id, props = initial.props.copy(opacity = 0.4f)))
+        assertThat(committed.commands).hasSize(2)
+        assertThat(committed.state.layers.single().props.opacity).isEqualTo(0.7f)
+        val beforeRename = c.state.value.revision
+        c.renameProject("변경")
+        assertThat(c.state.value.revision).isGreaterThan(beforeRename)
+        c.resetNewDocument("new", newWidthPx = 48, newHeightPx = 48)
+        assertThat(committed.commands).hasSize(2)
+        assertThat(c.captureArtworkSnapshot().commands).hasSize(1)
+    }
+
+    @Test
+    fun backgroundSnapshotsKeepCommandAndLayerRevisionTogether() {
+        val c = DrawingEngineController(widthPx = 8, heightPx = 8)
+        val initial = c.state.value.layers.single()
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val started = java.util.concurrent.CountDownLatch(1)
+        try {
+            val reader = executor.submit<Boolean> {
+                started.countDown()
+                do {
+                    val snap = c.captureArtworkSnapshot()
+                    if (snap.state.commandCount != snap.commands.size) return@submit false
+                    val last = snap.commands.last()
+                    if (last is DocumentCommand.UpdateLayerProps && last.props != snap.state.layers.single().props) return@submit false
+                } while (running.get())
+                true
+            }
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+            repeat(1500) { i ->
+                c.execute(DocumentCommand.UpdateLayerProps(c.nextSeq(), i.toLong(), layerId = initial.id,
+                    props = initial.props.copy(name = "layer-$i")))
+            }
+            running.set(false)
+            assertThat(reader.get(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+            assertThat(c.captureArtworkSnapshot().commands).hasSize(1501)
+        } finally {
+            running.set(false)
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun extrasSnapshotOlderThanSaveKeepsDocumentDirty() {
         val c = DrawingEngineController(widthPx = 48, heightPx = 48)
         val oldRevision = c.state.value.revision
