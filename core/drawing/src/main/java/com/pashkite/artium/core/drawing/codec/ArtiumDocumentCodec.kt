@@ -21,7 +21,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 @Serializable
@@ -155,101 +155,159 @@ object ArtiumDocumentCodec {
         }
     }
 
-    /**
-     * Number of layers in an `.artium` archive, read from the zip directory only (no image is decoded),
-     * for the gallery's "4L" badge. Null if the file is missing or unreadable.
-     */
+    // These limits match the currently supported canvas size and layer count. The byte admission
+    // budgets are specific to today's eager in-memory decoder, not the future sparse file format.
+    private const val MAX_SIDE = 8192
+    private const val MAX_PIXELS = 4096L * 4096
+    private const val MAX_ENTRIES = 4096
+    private const val MAX_LAYERS = 64
+    private const val MIB = 1024L * 1024
+    private val safeId = Regex("[A-Za-z0-9_-]{1,128}")
+
+    internal data class ReadBudget(
+        val metadataBytes: Long = (Runtime.getRuntime().maxMemory() / 8).coerceIn(32 * MIB, 256 * MIB),
+        val bitmapBytes: Long = (Runtime.getRuntime().maxMemory() * 2).coerceIn(256 * MIB, 1536 * MIB),
+    )
+
+    private fun pixels(w: Int, h: Int): Long {
+        require(w in 1..MAX_SIDE && h in 1..MAX_SIDE && w.toLong() * h <= MAX_PIXELS) { "지원 범위를 벗어난 작품 크기: ${w}x$h" }
+        return w.toLong() * h
+    }
+
+    /** Gallery count includes vector, text, adjustment and group layers, not just raster PNGs. */
     fun layerCount(sourceFile: File): Int? = runCatching {
-        if (!sourceFile.exists()) return null
-        java.util.zip.ZipFile(sourceFile).use { zip ->
-            zip.entries().asSequence().count { it.name.startsWith("layers/layer_") && it.name.endsWith(".png") }
+        ZipFile(sourceFile).use { zip ->
+            val entry = zip.getEntry("manifest.json") ?: return@use null
+            ArtiumJson.decodeFromString<ArtiumArchiveManifest>(readExact(zip, entry, MIB).toString(Charsets.UTF_8))
+                .layerCount.takeIf { it in 0..MAX_LAYERS }
         }
     }.getOrNull()
 
-    fun load(sourceFile: File): ArtiumDocumentData {
-        require(sourceFile.exists()) { "Artium archive not found: ${sourceFile.absolutePath}" }
-        // One streaming pass. Small entries (JSON, the command log, extras) are kept as bytes; layer and
-        // mask PNGs are decoded straight from the archive into mutable bitmaps, so the compressed images are
-        // never all held in the Java heap at once. Every entry is hashed as it is read and checked below.
-        val entries = linkedMapOf<String, ByteArray>()
-        val bitmaps = linkedMapOf<String, Bitmap>()
-        val hashes = linkedMapOf<String, String>()
-        val decodeOptions = BitmapFactory.Options().apply {
-            inMutable = true
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        try {
-            ZipInputStream(BufferedInputStream(FileInputStream(sourceFile))).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    val name = entry.name
-                    require(!name.contains("..") && !name.startsWith("/") && !name.contains("\\")) {
-                        "Unsafe zip entry path rejected: $name"
-                    }
-                    if (!entry.isDirectory) {
-                        require(!hashes.containsKey(name)) { "Duplicate zip entry rejected: $name" }
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        val input = java.security.DigestInputStream(NonClosingInputStream(zis), digest)
-                        if (name.startsWith("layers/") && name.endsWith(".png")) {
-                            BitmapFactory.decodeStream(input, null, decodeOptions)?.let { bitmaps[name] = it }
-                            input.drainTo()
-                        } else if (name == "preview.png") {
-                            input.drainTo()
-                        } else {
-                            entries[name] = input.readBytes()
-                        }
-                        hashes[name] = digest.digest().toHex()
-                    }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                }
-            }
+    fun load(sourceFile: File): ArtiumDocumentData = load(sourceFile, ReadBudget())
 
-            val checksumRaw = entries["checksums.json"] ?: error("Missing checksums.json in .artium archive")
-            val checksums = ArtiumJson.decodeFromString<ArtiumChecksums>(checksumRaw.toString(Charsets.UTF_8))
-            require(checksums.sha256ByEntry.keys == hashes.keys - "checksums.json") {
-                "Unchecksummed or missing archive entries"
-            }
-            for ((entryName, expectedHash) in checksums.sha256ByEntry) {
-                val actualHash = hashes[entryName] ?: error("Missing checksummed entry: $entryName")
-                require(actualHash == expectedHash) {
-                    "Checksum mismatch for $entryName: expected=$expectedHash actual=$actualHash"
+    internal fun load(sourceFile: File, budget: ReadBudget): ArtiumDocumentData {
+        require(sourceFile.exists()) { "Artium archive not found: ${sourceFile.name}" }
+        val bitmaps = linkedMapOf<String, Bitmap>()
+        try {
+            return ZipFile(sourceFile).use { zip ->
+                // Read the central directory first, before any large allocation. Check the actual
+                // expanded bytes as well: ZIP size fields and checksums are untrusted.
+                val all = linkedMapOf<String, ZipEntry>()
+                val seen = hashSetOf<String>()
+                var metadataBytes = 0L
+                var expanded = 0L
+                val expandedLimit = budget.bitmapBytes * 2 + budget.metadataBytes
+                for (entry in zip.entries().asSequence()) {
+                    val name = entry.name
+                    require(name.isNotEmpty() && !name.contains("..") && !name.startsWith("/") && !name.contains("\\")) { "Unsafe zip entry path rejected: $name" }
+                    require(seen.add(name) && seen.size <= MAX_ENTRIES) { "중복 또는 과도한 ZIP 항목" }
+                    if (entry.isDirectory) continue
+                    require(entry.size in 0..(expandedLimit - expanded)) { "작품 압축 해제 크기가 너무 큽니다" }
+                    expanded += entry.size
+                    val pngLayer = name.startsWith("layers/") && name.endsWith(".png")
+                    require(pngLayer || name in setOf("manifest.json", "layers.json", "commands.jsonl", "checksums.json", "preview.png") || name.startsWith("extras/")) { "지원하지 않는 작품 항목: $name" }
+                    if (!pngLayer && name != "preview.png") {
+                        require(entry.size <= budget.metadataBytes - metadataBytes) { "작품 기록이 기기 메모리 한도를 넘습니다" }
+                        metadataBytes += entry.size
+                    }
+                    all[name] = entry
                 }
+                fun bytes(name: String, limit: Long = budget.metadataBytes): ByteArray = readExact(zip, all[name] ?: error("Missing $name"), limit)
+                val manifest = ArtiumJson.decodeFromString<ArtiumArchiveManifest>(bytes("manifest.json", MIB).toString(Charsets.UTF_8))
+                require(manifest.formatVersion == 1) { "지원하지 않는 작품 파일 버전" }
+                require(safeId.matches(manifest.projectId)) { "작품 식별자가 올바르지 않습니다" }
+                val canvasPixels = pixels(manifest.widthPx, manifest.heightPx)
+                require(manifest.layerCount in 0..MAX_LAYERS && manifest.commandCount >= 0) { "잘못된 레이어/명령 수" }
+                val checksumRaw = bytes("checksums.json", MIB)
+                val checksums = ArtiumJson.decodeFromString<ArtiumChecksums>(checksumRaw.toString(Charsets.UTF_8))
+                require(checksums.sha256ByEntry.keys == all.keys - "checksums.json") { "Unchecksummed or missing archive entries" }
+                // Verify all entries before the first bitmap decode. Hash PNGs as streams, not byte arrays.
+                val buffer = ByteArray(64 * 1024)
+                for ((name, expected) in checksums.sha256ByEntry) {
+                    val entry = all.getValue(name)
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var count = 0L
+                    zip.getInputStream(entry).use { input ->
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            count += n
+                            require(count <= entry.size) { "ZIP 항목 크기 불일치: $name" }
+                            digest.update(buffer, 0, n)
+                        }
+                    }
+                    require(count == entry.size && digest.digest().toHex() == expected) { "Checksum mismatch for $name" }
+                }
+                val metas = ArtiumJson.decodeFromString<List<SerializedLayerMeta>>(bytes("layers.json").toString(Charsets.UTF_8))
+                require(metas.size == manifest.layerCount && metas.all { safeId.matches(it.id) } && metas.map { it.id }.toSet().size == metas.size) { "레이어 목록 불일치 또는 중복 ID" }
+                // Cyclic parent references would otherwise hang the compositor.
+                val groups = metas.filter { it.type == LayerType.GROUP }.associateBy { it.id }
+                for (meta in metas) {
+                    val ancestors = hashSetOf(meta.id)
+                    var parent = meta.props.parentGroupId
+                    while (parent != null) {
+                        require(ancestors.add(parent)) { "레이어 그룹 순환 참조" }
+                        parent = groups[parent]?.props?.parentGroupId
+                    }
+                }
+                val pictureNames = metas.flatMap { listOfNotNull(it.rasterEntryName, it.maskEntryName) }
+                require(pictureNames.toSet().size == pictureNames.size) { "레이어 이미지가 중복 참조되었습니다" }
+                require(pictureNames.toSet() == all.keys.filter { it.startsWith("layers/") }.toSet()) { "레이어 이미지 목록 불일치" }
+                var bitmapEstimate = canvasPixels * 4 * pictureNames.size
+                val extras = all.keys.filter { it.startsWith("extras/") }.associate { name -> name.removePrefix("extras/") to bytes(name) }
+                // The timeline eagerly materializes every saved frame (including missing PNG fallback).
+                if (extras["animation.json"] == null) bitmapEstimate += canvasPixels * 4 // default blank frame in Studio
+                extras["animation.json"]?.let { raw ->
+                    val meta = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(raw) ?: error("애니메이션 정보가 손상되었습니다")
+                    require(meta.frames.size in 1..240 && meta.frames.all { safeId.matches(it.id) } && meta.frames.map { it.id }.toSet().size == meta.frames.size) { "잘못된 애니메이션 프레임 목록" }
+                    bitmapEstimate += pixels(meta.widthPx, meta.heightPx) * 4 * meta.frames.size
+                    for (frame in meta.frames) extras["animation/${frame.id}.png"]?.let { png ->
+                        validatePngHeader(png.inputStream(), meta.widthPx, meta.heightPx)
+                    }
+                }
+                require(bitmapEstimate <= budget.bitmapBytes) { "작품의 레이어 또는 프레임이 현재 기기 메모리 한도를 넘습니다" }
+                val commands = if (all.containsKey("commands.jsonl")) {
+                    zip.getInputStream(all.getValue("commands.jsonl")).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        lines.filter { it.isNotBlank() }.map { ArtiumJson.decodeFromString(DocumentCommand.serializer(), it.trim()) }.toList()
+                    }
+                } else emptyList()
+                require(commands.size == manifest.commandCount) { "편집 기록 수 불일치" }
+                val options = BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                for (name in pictureNames) {
+                    val entry = all.getValue(name)
+                    zip.getInputStream(entry).use { validatePngHeader(it, manifest.widthPx, manifest.heightPx) }
+                    val bitmap = zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, options) } ?: error("레이어 PNG 디코딩 실패: $name")
+                    bitmaps[name] = bitmap
+                    require(bitmap.width == manifest.widthPx && bitmap.height == manifest.heightPx) { "레이어 PNG 크기 불일치: $name" }
+                }
+                val layers = metas.map { meta ->
+                    DrawingLayer(id = meta.id, type = meta.type, props = meta.props,
+                        rasterBitmap = meta.rasterEntryName?.let { bitmaps.getValue(it) }, maskBitmap = meta.maskEntryName?.let { bitmaps.getValue(it) },
+                        vectorStrokes = meta.vectorStrokes, textContent = meta.textContent, isPrivate = meta.isPrivate)
+                }
+                ArtiumDocumentData(manifest, layers, commands, extras)
             }
         } catch (t: Throwable) {
             bitmaps.values.forEach { it.recycle() }
             throw t
         }
+    }
 
-        val manifest = ArtiumJson.decodeFromString<ArtiumArchiveManifest>(
-            (entries["manifest.json"] ?: error("Missing manifest.json")).toString(Charsets.UTF_8),
-        )
-        val layerMetas = ArtiumJson.decodeFromString<List<SerializedLayerMeta>>(
-            (entries["layers.json"] ?: error("Missing layers.json")).toString(Charsets.UTF_8),
-        )
-        val cmdText = (entries["commands.jsonl"] ?: ByteArray(0)).toString(Charsets.UTF_8)
-        val commands = cmdText.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { ArtiumJson.decodeFromString(DocumentCommand.serializer(), it) }
-            .toList()
-
-        val layers = layerMetas.map { meta ->
-            val raster = meta.rasterEntryName?.let { bitmaps[it] }
-            val mask = meta.maskEntryName?.let { bitmaps[it] }
-            DrawingLayer(
-                id = meta.id,
-                type = meta.type,
-                props = meta.props,
-                rasterBitmap = raster,
-                maskBitmap = mask,
-                vectorStrokes = meta.vectorStrokes,
-                textContent = meta.textContent,
-                isPrivate = meta.isPrivate,
-            )
+    private fun readExact(zip: ZipFile, entry: ZipEntry, limit: Long): ByteArray {
+        require(entry.size in 0..minOf(limit, Int.MAX_VALUE.toLong())) { "ZIP 항목이 너무 큽니다: ${entry.name}" }
+        return ByteArray(entry.size.toInt()).also { out ->
+            DataInputStream(zip.getInputStream(entry)).use { input ->
+                input.readFully(out)
+                require(input.read() == -1) { "ZIP 항목 크기 불일치: ${entry.name}" }
+            }
         }
-        val extras = entries.filterKeys { it.startsWith("extras/") }.mapKeys { it.key.removePrefix("extras/") }
-        return ArtiumDocumentData(manifest = manifest, layers = layers, commands = commands, extras = extras)
+    }
+
+    /** A PNG header is 24 bytes; reject bogus dimensions before calling Android's native decoder. */
+    private fun validatePngHeader(input: java.io.InputStream, width: Int, height: Int) {
+        val d = DataInputStream(input)
+        require(d.readLong() == 0x89504e470d0a1a0aUL.toLong() && d.readInt() == 13 && d.readInt() == 0x49484452) { "잘못된 PNG 헤더" }
+        require(d.readInt() == width && d.readInt() == height) { "레이어 또는 프레임 PNG 크기 불일치" }
     }
 
     private fun sha256Hex(bytes: ByteArray): String {

@@ -221,6 +221,8 @@ class StudioViewModel(
         widthPx = 512,
         heightPx = 512,
         initialFrameCount = 4,
+        onEdited = drawingController::markDocumentExtrasDirty,
+        onRejected = ::banner,
     )
 
     val activeProjects: StateFlow<List<Project>> = projectRepository.observeActiveProjects()
@@ -240,7 +242,7 @@ class StudioViewModel(
     private var autoSaveDebounceJob: Job? = null
     private var timelapseExportJob: Job? = null
     /** Encoded animation frames by id (declared before init, which can save documents). */
-    private val framePngCache = HashMap<String, Pair<Int, ByteArray>>()
+    private val framePngCache = HashMap<String, Pair<java.lang.ref.WeakReference<Bitmap>, ByteArray>>()
     private val timelapseCancelFlag = AtomicBoolean(false)
 
     // T01: only edits made while recording are replayed. Null = no recording session (export whole process).
@@ -558,8 +560,8 @@ class StudioViewModel(
                 val artiumFile = File(artworksDir, "${s.projectId}.artium")
                 val thumbFile = File(artworksDir, "${s.projectId}.thumb.png")
 
-                refreshDocumentExtras()
-                drawingController.saveAtomic(artiumFile, nowMs = now)
+                val extrasRevision = refreshDocumentExtras()
+                drawingController.saveAtomic(artiumFile, nowMs = now, extrasRevision = extrasRevision)
                 drawingController.exportThumbnail(thumbFile)
                 // A failure here only loses the pause marks, never the artwork (T03).
                 TimelapseGapLog.write(artiumFile, unrecorded)
@@ -596,6 +598,7 @@ class StudioViewModel(
                 statusBannerKo = "작품 저장 실패: ${err.message}",
             )
         }
+        if (result.isSuccess && drawingController.state.value.isDirty) notifyCanvasEdited()
         return result.isSuccess
     }
 
@@ -611,6 +614,10 @@ class StudioViewModel(
             _uiState.value = _uiState.value.copy(
                 statusBannerKo = "현재 작품을 저장하지 못해 전환을 취소했습니다. 작업 내용은 그대로 유지됩니다.",
             )
+        }
+        if (ok && drawingController.state.value.isDirty) {
+            banner("저장하는 동안 그림이 바뀌었습니다. 저장이 완료되면 다시 전환해 주세요.")
+            return false
         }
         return ok
     }
@@ -628,10 +635,11 @@ class StudioViewModel(
                         val artiumFile = File(artworksDir, "$newId.artium")
                         val thumbFile = File(artworksDir, "$newId.thumb.png")
 
-                        refreshDocumentExtras()
+                        val extrasRevision = refreshDocumentExtras()
                         val savedRevision = drawingController.saveAtomic(
                             targetFile = artiumFile,
                             nowMs = now,
+                            extrasRevision = extrasRevision,
                             overrideProjectId = newId,
                             overrideProjectName = cleaned,
                         )
@@ -690,7 +698,9 @@ class StudioViewModel(
                 runCatching {
                     val file = File(project.filePath)
                     require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
-                    ArtiumDocumentCodec.load(file) to TimelapseGapLog.read(file)
+                    val doc = ArtiumDocumentCodec.load(file)
+                    require(doc.manifest.projectId == project.id) { "작품 파일의 식별자가 목록과 일치하지 않습니다" }
+                    doc to TimelapseGapLog.read(file)
                 }
             }
             res.onSuccess { (doc, gaps) ->
@@ -737,8 +747,8 @@ class StudioViewModel(
                         val file = File(project.filePath)
                         if (isOpen) {
                             drawingController.renameProject(cleaned)
-                            refreshDocumentExtras()
-                            drawingController.saveAtomic(file, nowMs = now)
+                            val extrasRevision = refreshDocumentExtras()
+                            drawingController.saveAtomic(file, nowMs = now, extrasRevision = extrasRevision)
                         } else if (file.exists()) {
                             val copy = DrawingEngineController(projectId = project.id, projectName = project.name)
                             copy.loadDocument(ArtiumDocumentCodec.load(file))
@@ -902,8 +912,8 @@ class StudioViewModel(
                 restoreDocumentExtras(emptyMap())
 
                 withContext(ioDispatcher) {
-                    refreshDocumentExtras()
-                    drawingController.saveAtomic(artiumFile, nowMs = now)
+                    val extrasRevision = refreshDocumentExtras()
+                    drawingController.saveAtomic(artiumFile, nowMs = now, extrasRevision = extrasRevision)
                     drawingController.exportThumbnail(thumbFile)
                 }
 
@@ -1052,6 +1062,11 @@ class StudioViewModel(
                     }
                 }
                 res.onSuccess { (psd, doc) ->
+                    // The user can still draw while a PSD is decoded. Save those edits before switching.
+                    if (drawingController.state.value.isDirty && !flushDirtyBeforeSwitchLocked()) {
+                        _uiState.value = _uiState.value.copy(psdBusy = false)
+                        return@withLock
+                    }
                     drawingController.loadDocument(doc)
                     restoreDocumentExtras(doc.extras)
                     val saved = persistCurrentLocked(isAutoSave = true)
@@ -2378,7 +2393,12 @@ class StudioViewModel(
                 }
             }
             parsed.onSuccess { (doc, prepared) ->
-                val room = 64 - drawingController.state.value.layers.size
+                val current = drawingController.state.value
+                if (current.projectId != st.projectId || current.widthPx != st.widthPx || current.heightPx != st.heightPx) {
+                    banner("PSD를 읽는 동안 작품이 바뀌었습니다. 대상 작품에서 다시 불러와 주세요.")
+                    return@launch
+                }
+                val room = 64 - current.layers.size
                 val taken = prepared.take(room.coerceAtLeast(0))
                 for ((l, png, m) in taken) {
                     val id = ArtiumId.newUuid()
@@ -2611,11 +2631,13 @@ class StudioViewModel(
             webtoonDoc = doc.copy(panels = doc.panels + newPanel),
             statusBannerKo = "웹툰 컷 프레임이 추가되었습니다 (${doc.panels.size + 1}컷).",
         )
+        drawingController.markDocumentExtrasDirty()
     }
 
     fun deleteWebtoonPanel(id: String) {
         val doc = _uiState.value.webtoonDoc
         _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(panels = doc.panels.filterNot { it.id == id }))
+        drawingController.markDocumentExtrasDirty()
     }
 
     /** Adds a bubble in the top-left of panel [panelIndex] (or near the top of the page with no panels). */
@@ -2633,11 +2655,13 @@ class StudioViewModel(
             textKo = textKo.ifBlank { "대사를 입력하세요" },
         )
         _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(bubbles = doc.bubbles + bubble))
+        drawingController.markDocumentExtrasDirty()
     }
 
     fun deleteSpeechBubble(id: String) {
         val doc = _uiState.value.webtoonDoc
         _uiState.value = _uiState.value.copy(webtoonDoc = doc.copy(bubbles = doc.bubbles.filterNot { it.id == id }))
+        drawingController.markDocumentExtrasDirty()
     }
 
     /** Puts the panel layout and the speech bubbles on the canvas as two layers on top. */
@@ -2708,7 +2732,8 @@ class StudioViewModel(
      * Puts the animation frames and webtoon layout into the document's extra parts so they are saved
      * with the artwork. Frame PNGs are re-encoded only when a frame's picture changed.
      */
-    private fun refreshDocumentExtras() {
+    private fun refreshDocumentExtras(): Long {
+        val revision = drawingController.state.value.revision
         val extras = LinkedHashMap<String, ByteArray>()
         val webtoon = _uiState.value.webtoonDoc
         if (webtoon.panels.isNotEmpty() || webtoon.bubbles.isNotEmpty()) {
@@ -2728,6 +2753,7 @@ class StudioViewModel(
             for (id in stored.scene.props.mapNotNull { it.model }) documentModels[id]?.let { extras["$MODEL_FOLDER$id"] = it }
         }
         val anim = animationController.state.value
+        framePngCache.keys.retainAll(anim.frames.mapTo(HashSet()) { it.id })
         if (anim.frames.isNotEmpty()) {
             val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(
                 anim.widthPx, anim.heightPx, anim.fps, anim.onionSkinEnabled,
@@ -2735,18 +2761,18 @@ class StudioViewModel(
             )
             extras["animation.json"] = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeAnimation(meta)
             for (f in anim.frames) {
-                val key = System.identityHashCode(f.bitmap)
                 val cached = framePngCache[f.id]
-                val png = if (cached != null && cached.first == key) {
+                val png = if (cached != null && cached.first.get() === f.bitmap) {
                     cached.second
                 } else {
                     java.io.ByteArrayOutputStream().also { f.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-                        .also { framePngCache[f.id] = key to it }
+                        .also { framePngCache[f.id] = java.lang.ref.WeakReference(f.bitmap) to it }
                 }
                 extras["animation/${f.id}.png"] = png
             }
         }
         drawingController.documentExtras = extras
+        return revision
     }
 
     /** Restores the animation and webtoon layout saved with an artwork (or resets them if it has none). */
@@ -2783,7 +2809,7 @@ class StudioViewModel(
         }
         val frames = meta.frames.map { f ->
             val bytes = extras["animation/${f.id}.png"]
-            val bmp = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.copy(Bitmap.Config.ARGB_8888, true) }
+            val bmp = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size, android.graphics.BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 }) }
                 ?: Bitmap.createBitmap(meta.widthPx, meta.heightPx, Bitmap.Config.ARGB_8888)
             com.pashkite.artium.core.drawing.media.AnimationFrame(id = f.id, bitmap = bmp, label = f.label)
         }
@@ -2796,9 +2822,10 @@ class StudioViewModel(
     fun captureCanvasToFrame() {
         val st = drawingController.state.value
         val bmp = drawingController.renderComposite(excludePrivateAndRef = true, transparentBackground = true)
-        animationController.resize(st.widthPx, st.heightPx)
-        animationController.setFrameBitmap(animationController.state.value.currentFrameIndex, bmp)
-        bmp.recycle()
+        try {
+            if (!animationController.resize(st.widthPx, st.heightPx)) return
+            animationController.setFrameBitmap(animationController.state.value.currentFrameIndex, bmp)
+        } finally { bmp.recycle() }
         banner("캔버스 그림을 프레임 ${animationController.state.value.currentFrameIndex + 1}에 담았습니다.")
     }
 

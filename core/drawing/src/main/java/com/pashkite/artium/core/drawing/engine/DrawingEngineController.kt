@@ -36,6 +36,7 @@ import com.pashkite.artium.core.model.StrokeRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.security.MessageDigest
 
@@ -777,6 +778,11 @@ class DrawingEngineController(
         )
     }
 
+    /** Edits to saved extras (webtoon/animation) need the same autosave and revision protection as ink. */
+    fun markDocumentExtrasDirty() {
+        _state.update { it.copy(isDirty = true, revision = it.revision + 1) }
+    }
+
     fun renameProject(newName: String) {
         val cleaned = newName.trim().ifBlank { "새 작품" }
         _state.value = _state.value.copy(projectName = cleaned, isDirty = true)
@@ -972,8 +978,11 @@ class DrawingEngineController(
         nowMs: Long = System.currentTimeMillis(),
         overrideProjectId: String? = null,
         overrideProjectName: String? = null,
+        extrasRevision: Long? = null,
     ): Long {
         val s = _state.value
+        val savedRevision = minOf(s.revision, extrasRevision ?: s.revision)
+        val extrasSnapshot = documentExtras
         // Published bitmaps are never drawn on again (see [execute]), so the snapshot can share them
         // instead of copying every layer on each autosave.
         val layersSnapshot = s.layers
@@ -1005,15 +1014,18 @@ class DrawingEngineController(
                 layers = layersSnapshot,
                 commands = commandsSnapshot,
                 previewBitmap = preview,
-                extras = documentExtras,
+                extras = extrasSnapshot,
             )
-            if (overrideProjectId == null && _state.value.projectId == s.projectId) {
-                _state.value = _state.value.copy(
-                    isDirty = _state.value.revision != s.revision,
-                    lastSavedAtMs = nowMs,
-                )
+            if (overrideProjectId == null) {
+                // CAS rather than overwriting an edit arriving between the read and the write.
+                _state.update { latest ->
+                    if (latest.projectId != s.projectId) latest else latest.copy(
+                        isDirty = latest.revision != savedRevision,
+                        lastSavedAtMs = nowMs,
+                    )
+                }
             }
-            return s.revision
+            return savedRevision
         } finally {
             preview.recycle()
         }
@@ -1078,6 +1090,8 @@ class DrawingEngineController(
         )
         restored.commandHistory.clear()
         restored.commandHistory.addAll(loaded.commands)
+        restored.nextSequenceId = (loaded.commands.maxOfOrNull { it.sequenceId } ?: 0L) + 1L
+        restored.documentExtras = loaded.extras
         return restored
     }
 

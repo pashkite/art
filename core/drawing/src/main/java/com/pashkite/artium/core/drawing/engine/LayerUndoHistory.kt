@@ -60,6 +60,13 @@ internal class LayerUndoHistory(
             afterOnlyBitmaps.values.sumOf { it.allocationByteCount.toLong() }
     }
 
+    // Alternating Undo/Redo often revisits the same two immutable bitmap states. Keep at most
+    // one additional large picture for that exact step, only within the existing history budget.
+    private class Replay(val step: Step, val key: String, val before: Bitmap, val after: Bitmap) {
+        val extraBytes: Long get() = maxOf(before.allocationByteCount, after.allocationByteCount).toLong()
+    }
+    private var replay: Replay? = null
+
     private val undoSteps = ArrayDeque<Step>()
     private val redoSteps = ArrayDeque<Step>()
     private var scratchA: IntArray = IntArray(0)
@@ -71,9 +78,11 @@ internal class LayerUndoHistory(
     val canRedo: Boolean get() = redoSteps.isNotEmpty()
 
     /** Bytes currently held by undo and redo steps (patches and unrecoverable bitmaps). */
-    val retainedBytes: Long get() = undoSteps.sumOf { it.bytes } + redoSteps.sumOf { it.bytes }
+    val retainedBytes: Long get() = historyBytes() + (replay?.extraBytes ?: 0L)
+    private fun historyBytes(): Long = undoSteps.sumOf { it.bytes } + redoSteps.sumOf { it.bytes }
 
     fun clear() {
+        replay = null
         undoSteps.clear()
         redoSteps.clear()
     }
@@ -92,6 +101,7 @@ internal class LayerUndoHistory(
         commandIsPrivate: Boolean,
         damage: StrokeDamage? = null,
     ) {
+        replay = null // A new edit invalidates every previously memoized transition.
         val patches = HashMap<String, List<PixelPatch>>()
         val beforeOnly = HashMap<String, Bitmap>()
         val afterOnly = HashMap<String, Bitmap>()
@@ -166,11 +176,25 @@ internal class LayerUndoHistory(
     ): List<DrawingLayer> {
         val currentById = current.associateBy { it.id }
         val now = pictures(current)
+        if (replay?.step !== step) replay = null
         fun picture(key: String): Bitmap? {
             val changed = step.patches[key]
             return when {
-                changed != null -> copyBitmap(now[key] ?: error("Undo history is out of sync: $key has no bitmap on the canvas")).also { copy ->
-                    for (patch in changed) paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
+                changed != null -> {
+                    val source = now[key] ?: error("Undo history is out of sync: $key has no bitmap on the canvas")
+                    val cached = replay?.takeIf { it.key == key && (if (useBefore) it.after else it.before) === source }
+                    if (cached != null) {
+                        if (useBefore) cached.before else cached.after
+                    } else {
+                        replay = null
+                        val copy = copyBitmap(source)
+                        for (patch in changed) paste(copy, if (useBefore) patch.before else patch.after, patch.left, patch.top)
+                        if (step.patches.size == 1 && source.allocationByteCount >= 8 * 1024 * 1024) {
+                            val candidate = if (useBefore) Replay(step, key, copy, source) else Replay(step, key, source, copy)
+                            if (candidate.extraBytes <= maxBytes - historyBytes() && candidate.extraBytes <= 64L * 1024 * 1024) replay = candidate
+                        }
+                        copy
+                    }
                 }
                 key in storedBitmaps -> storedBitmaps.getValue(key)
                 key in step.shared -> now[key] ?: error("Undo history is out of sync: $key has no bitmap on the canvas")
