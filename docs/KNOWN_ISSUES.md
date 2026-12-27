@@ -114,3 +114,6 @@ Artium은 자동화 테스트 통과와 실기기 검증 완료를 엄격히 구
 ## Studio 후속 수정 검증 대기
 
 Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실패로 Gradle 8.11.1을 받지 못했다. `:feature:studio:testDebugUnitTest` 및 StudioPhase3Test 지정 실행은 빌드 시작 전 중단됐다. 폰·태블릿·S펜 실기기 검증도 미실행이다.
+
+## ADR-0039 후보 (2026-12-28)
+원본 파일 포맷 유지, 디코딩 전 예산/PNG/식별자/그룹 검사와 PSD 입력 길이 검증, 큰 단일 래스터의 반복 Undo/Redo 복사 재사용, 애니메이션/웹툰 단독 편집 자동저장. 새 Android 회귀 검증 대기. 저장 가능한 모든 대형 문서가 저메모리 기기에서 열리는 것은 아니며 타일 기반 디스크 저장 및 10ms 실기기 측정은 별도 과제다.

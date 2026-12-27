@@ -55,6 +55,33 @@ class LayerCopyAheadTest {
         check(ahead.retainedBytes == 0L && !a.isRecycled)
     }
 
+    @Test fun alternatingHistoryMoveUsesOneCopyAndStaysWithinBudget() {
+        var copies = 0
+        val budget = 32L * 1024 * 1024
+        val history = com.pashkite.artium.core.drawing.engine.LayerUndoHistory(20, budget) { source ->
+            copies++; source.copy(Bitmap.Config.ARGB_8888, true)
+        }
+        val before = bitmap(Color.WHITE)
+        val after = before.copy(Bitmap.Config.ARGB_8888, true).apply { setPixel(12, 15, Color.RED) }
+        fun layer(image: Bitmap) = DrawingLayer("a", LayerType.RASTER, LayerProps("a"), image)
+        history.record(listOf(layer(before)), listOf(layer(after)), 1, false)
+        var current = listOf(layer(after))
+        repeat(20) {
+            current = history.undo(current)!!.second
+            check(current.single().rasterBitmap!!.sameAs(before))
+            current = history.redo(current)!!.second
+            check(current.single().rasterBitmap === after)
+        }
+        check(copies == 1)
+        check(history.retainedBytes <= budget)
+        val next = after.copy(Bitmap.Config.ARGB_8888, true).apply { setPixel(20, 21, Color.BLUE) }
+        history.record(current, listOf(layer(next)), 2, false)
+        check(history.undo(listOf(layer(next)))!!.second.single().rasterBitmap!!.sameAs(after))
+        check(copies == 2)
+        history.clear()
+        check(history.retainedBytes == 0L)
+    }
+
     @Test fun publishedLayersNeverChangeWhileStrokesUndoAndRedoUsePreparedCopies() {
         val c = DrawingEngineController(widthPx = 16, heightPx = 16)
         fun raster(id: String, color: Int) = DrawingLayer(id, LayerType.RASTER, LayerProps(id), bitmap(color))

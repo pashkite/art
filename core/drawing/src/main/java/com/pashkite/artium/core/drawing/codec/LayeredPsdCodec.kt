@@ -223,7 +223,18 @@ object LayeredPsdCodec {
      * Reads an 8-bit RGB PSD with its raster layers. Group folders are dropped (their layers are
      * kept in order), layer masks and adjustment/effect layers are reported in [PsdDocument.warnings].
      */
+    // The current reader expands each layer to a full-canvas IntArray. Reject unsupported
+    // dimensions and oversized sections before allocation, not after the import completed.
+    private const val LOAD_SIDE = 8192
+    private const val LOAD_PIXELS = 4096L * 4096
+    private const val MIB = 1024L * 1024
+    private fun checkedPixels(w: Int, h: Int): Long {
+        require(w in 1..LOAD_SIDE && h in 1..LOAD_SIDE && w.toLong() * h <= LOAD_PIXELS) { "지원 범위를 벗어난 PSD 이미지 크기: ${w}x$h" }
+        return w.toLong() * h
+    }
+
     fun read(input: InputStream): PsdDocument {
+        val budget = (Runtime.getRuntime().maxMemory() / 2).coerceIn(64 * MIB, 1024 * MIB)
         val d = DataInputStream(input)
         val sig = ByteArray(4).also { d.readFully(it) }
         require(String(sig, Charsets.US_ASCII) == "8BPS") { "PSD 파일이 아닙니다." }
@@ -235,7 +246,9 @@ object LayeredPsdCodec {
         val w = d.readInt()
         val depth = d.readUnsignedShort()
         val mode = d.readUnsignedShort()
-        require(w in 1..MAX_SIDE && h in 1..MAX_SIDE) { "PSD 크기가 올바르지 않습니다: ${w}x$h" }
+        val canvasPixels = checkedPixels(w, h)
+        require(channels in 3..56) { "PSD 채널 수가 잘못되었습니다" }
+        require(canvasPixels * 7 <= budget) { "현재 기기에서 PSD를 불러올 메모리가 부족합니다" }
         require(depth == 8 && mode == 3) { "8비트 RGB PSD만 불러올 수 있습니다 (depth=$depth, mode=$mode)." }
         d.skipFully(d.readInt().toLong())
         d.skipFully(d.readInt().toLong())
@@ -243,9 +256,10 @@ object LayeredPsdCodec {
         val warnings = linkedSetOf<String>()
         val layers = mutableListOf<PsdLayer>()
         val lmLen = d.readInt().toLong()
+        require(lmLen in 0..minOf(256 * MIB, budget - canvasPixels * 7)) { "PSD 레이어 데이터가 너무 큽니다" }
         if (lmLen > 0) {
             val section = ByteArray(lmLen.toInt()).also { d.readFully(it) }
-            readLayers(DataInputStream(section.inputStream()), w, h, layers, warnings)
+            readLayers(DataInputStream(section.inputStream()), w, h, layers, warnings, budget - lmLen)
         }
         val compression = d.readUnsignedShort()
         val planes = readPlanes(d, compression, channels, w, h)
@@ -258,26 +272,41 @@ object LayeredPsdCodec {
         return PsdDocument(w, h, layers, composite, warnings.toList())
     }
 
-    private fun readLayers(d: DataInputStream, w: Int, h: Int, out: MutableList<PsdLayer>, warnings: MutableSet<String>) {
+    private fun readLayers(d: DataInputStream, w: Int, h: Int, out: MutableList<PsdLayer>, warnings: MutableSet<String>, budget: Long) {
         val infoLen = d.readInt()
+        require(infoLen in 0..d.available()) { "PSD 레이어 정보 길이 불일치" }
         if (infoLen == 0) return
         val count = kotlin.math.abs(d.readShort().toInt())
+        require(count <= 256) { "PSD 레이어 레코드가 너무 많습니다" }
+        val canvasBytes = w.toLong() * h * 4
+        fun dimensions(a: Int, b: Int): Int {
+            val delta = a.toLong() - b.toLong()
+            require(delta in 0..LOAD_SIDE.toLong()) { "PSD 레이어 좌표 범위 오류" }
+            return delta.toInt()
+        }
         class Rec(val t: Int, val l: Int, val b: Int, val r: Int, val ch: List<Pair<Int, Int>>, val blend: String,
                   val opacity: Int, val clip: Boolean, val visible: Boolean, val name: String, val divider: Int,
                   val mask: IntArray?)
         val recs = List(count) {
             val t = d.readInt(); val l = d.readInt(); val b = d.readInt(); val r = d.readInt()
+            val lw = dimensions(r, l); val lh = dimensions(b, t)
+            require(lw.toLong() * lh <= LOAD_PIXELS) { "PSD 레이어 면적 초과" }
             val n = d.readUnsignedShort()
-            val ch = List(n) { d.readShort().toInt() to d.readInt() }
+            require(n in 0..56) { "PSD 레이어 채널 수 오류" }
+            val ch = List(n) { d.readShort().toInt() to d.readInt().also { len -> require(len >= 0) { "PSD 채널 길이 오류" } } }
+            require(ch.map { it.first }.toSet().size == ch.size) { "PSD 중복 채널" }
             d.skipFully(4) // 8BIM
             val key = String(ByteArray(4).also { d.readFully(it) }, Charsets.US_ASCII)
             val opacity = d.readUnsignedByte()
             val clip = d.readUnsignedByte() != 0
             val flags = d.readUnsignedByte()
             d.skipFully(1)
-            val extra = ByteArray(d.readInt()).also { d.readFully(it) }
+            val extraLen = d.readInt()
+            require(extraLen in 0..minOf(d.available(), 8 * 1024 * 1024)) { "PSD 레이어 메타데이터 크기 오류" }
+            val extra = ByteArray(extraLen).also { d.readFully(it) }
             val e = DataInputStream(extra.inputStream())
             val maskLen = e.readInt()
+            require(maskLen in 0..e.available()) { "PSD 마스크 정보 길이 오류" }
             // Layer mask: top, left, bottom, right, default colour, flags (bit 1 = disabled).
             var mask: IntArray? = null
             if (maskLen >= 18) {
@@ -286,6 +315,8 @@ object LayeredPsdCodec {
                 m[4] = e.readUnsignedByte()
                 m[5] = e.readUnsignedByte()
                 e.skipFully((maskLen - 18).toLong())
+                val mw = dimensions(m[3], m[1]); val mh = dimensions(m[2], m[0])
+                require(mw.toLong() * mh <= LOAD_PIXELS) { "PSD 마스크 면적 초과" }
                 if (m[5] and 2 == 0) mask = m
             } else {
                 e.skipFully(maskLen.toLong())
@@ -302,10 +333,12 @@ object LayeredPsdCodec {
                 if (s != "8BIM" && s != "8B64") break
                 val k = String(ByteArray(4).also { e.readFully(it) }, Charsets.US_ASCII)
                 val len = e.readInt()
+                require(len in 0..e.available()) { "PSD 레이어 태그 길이 오류" }
                 val data = ByteArray(len).also { e.readFully(it) }
                 when (k) {
                     "luni" -> DataInputStream(data.inputStream()).let { u ->
                         val c = u.readInt()
+                        require(c in 0..minOf(65536, u.available() / 2)) { "PSD 레이어 이름 길이 오류" }
                         name = String(CharArray(c) { u.readChar() })
                     }
                     "lsct" -> divider = DataInputStream(data.inputStream()).readInt()
@@ -316,11 +349,18 @@ object LayeredPsdCodec {
             }
             Rec(t, l, b, r, ch, key, opacity, clip, flags and 2 == 0, name, divider, mask)
         }
+        val rasterCount = recs.count { it.divider == 0 }
+        val retained = canvasBytes * (rasterCount + 2L)
+        require(rasterCount <= 64 && retained <= budget) { "현재 기기에서 PSD 레이어를 불러올 메모리가 부족합니다" }
         for (rec in recs) {
-            val lw = rec.r - rec.l
-            val lh = rec.b - rec.t
+            val lw = dimensions(rec.r, rec.l)
+            val lh = dimensions(rec.b, rec.t)
+            val maskPixels = rec.mask?.let { dimensions(it[3], it[1]).toLong() * dimensions(it[2], it[0]) } ?: 0L
+            val scratchBytes = lw.toLong() * lh * 4 + maskPixels + (rec.ch.maxOfOrNull { it.second } ?: 0)
+            require(scratchBytes <= budget - retained) { "PSD 레이어/마스크 디코딩 메모리 한도 초과" }
             val planes = HashMap<Int, ByteArray>()
             for ((id, len) in rec.ch) {
+                require(len in 0..minOf(d.available().toLong(), budget).toInt()) { "PSD 채널 데이터 길이 오류" }
                 val data = ByteArray(len).also { d.readFully(it) }
                 if (lw <= 0 || lh <= 0 || len < 2) continue
                 val cd = DataInputStream(data.inputStream())
@@ -332,7 +372,7 @@ object LayeredPsdCodec {
                     if (mw > 0 && mh > 0) planes[-2] = readPlanes(cd, comp, 1, mw, mh)[0]
                     continue
                 }
-                if (id < -1) continue // real user mask (-3) etc.
+                if (id !in -1..2) continue // discard unsupported extra channels, not whole-canvas planes
                 planes[id] = readPlanes(cd, comp, 1, lw, lh)[0]
             }
             if (rec.divider != 0) {
@@ -347,22 +387,24 @@ object LayeredPsdCodec {
             if (lw > 0 && lh > 0) {
                 val a = planes[-1]; val r = planes[0]; val g = planes[1]; val b = planes[2]
                 for (yy in 0 until lh) {
-                    val y = rec.t + yy
-                    if (y !in 0 until h) continue
+                    val yLong = rec.t.toLong() + yy
+                    if (yLong !in 0L until h.toLong()) continue
+                    val y = yLong.toInt()
                     for (xx in 0 until lw) {
-                        val x = rec.l + xx
-                        if (x !in 0 until w) continue
+                        val xLong = rec.l.toLong() + xx
+                        if (xLong !in 0L until w.toLong()) continue
+                        val x = xLong.toInt()
                         val i = yy * lw + xx
                         val av = a?.get(i)?.toInt()?.and(0xFF) ?: 255
                         val rv = r?.get(i)?.toInt()?.and(0xFF) ?: 0
                         val gv = g?.get(i)?.toInt()?.and(0xFF) ?: rv
                         val bv = b?.get(i)?.toInt()?.and(0xFF) ?: rv
                         val mv = rec.mask?.let { m ->
-                            val mx = x - m[1]
-                            val my = y - m[0]
+                            val mx = x.toLong() - m[1]
+                            val my = y.toLong() - m[0]
                             val mp = planes[-2]
-                            if (mp != null && mx in 0 until (m[3] - m[1]) && my in 0 until (m[2] - m[0])) {
-                                mp[my * (m[3] - m[1]) + mx].toInt() and 0xFF
+                            if (mp != null && mx in 0L until (m[3].toLong() - m[1]) && my in 0L until (m[2].toLong() - m[0])) {
+                                mp[(my * (m[3].toLong() - m[1]) + mx).toInt()].toInt() and 0xFF
                             } else {
                                 m[4]
                             }
@@ -377,7 +419,9 @@ object LayeredPsdCodec {
     }
 
     private fun readPlanes(d: DataInputStream, compression: Int, channels: Int, w: Int, h: Int): Array<ByteArray> {
-        val keep = minOf(channels, 3).coerceAtLeast(1)
+        checkedPixels(w, h)
+        require(channels in 1..56) { "PSD 채널 수 오류" }
+        val keep = minOf(channels, 3)
         val planes = Array(keep) { ByteArray(w * h) }
         when (compression) {
             0 -> for (c in 0 until channels) {
@@ -410,6 +454,7 @@ object LayeredPsdCodec {
     }
 
     private fun DataInputStream.skipFully(n: Long) {
+        require(n >= 0) { "PSD 섹션 길이 오류" }
         var left = n
         while (left > 0) {
             val s = skip(left)

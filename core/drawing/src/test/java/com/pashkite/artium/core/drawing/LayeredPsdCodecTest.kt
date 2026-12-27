@@ -84,6 +84,24 @@ class LayeredPsdCodecTest {
     }
 
     @Test
+    fun rejectsUnsupportedCanvasAndMaliciousLayerSectionBeforeAllocating() {
+        fun header(w: Int, h: Int, lmLength: Int): ByteArray = ByteArrayOutputStream().also { bytes ->
+            java.io.DataOutputStream(bytes).use { d ->
+                d.writeBytes("8BPS"); d.writeShort(1); d.write(ByteArray(6)); d.writeShort(3)
+                d.writeInt(h); d.writeInt(w); d.writeShort(8); d.writeShort(3)
+                d.writeInt(0); d.writeInt(0); d.writeInt(lmLength)
+            }
+        }.toByteArray()
+        val huge = runCatching { LayeredPsdCodec.read(ByteArrayInputStream(header(30000, 30000, 0))) }.exceptionOrNull()
+        assertThat(huge).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(huge!!.message).contains("크기")
+        listOf(Int.MAX_VALUE, -1).forEach { n ->
+            val error = runCatching { LayeredPsdCodec.read(ByteArrayInputStream(header(64, 64, n))) }.exceptionOrNull()
+            assertThat(error).isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun rejectsNonPsdAndOversizedDocuments() {
         val notPsd = runCatching { LayeredPsdCodec.read(ByteArrayInputStream("PNG?....".toByteArray())) }
         assertThat(notPsd.isFailure).isTrue()

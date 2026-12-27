@@ -109,6 +109,64 @@ class CodecTimelapseAndMediaTest {
     }
 
     @Test
+    fun resourceLimitsRejectOversizedMetadataAndWrongPngDimensionsBeforeDecode() {
+        val c = DrawingEngineController(widthPx = 48, heightPx = 48)
+        val valid = File(tempFolder.root, "ordinary.artium")
+        c.saveAtomic(valid)
+        val doc = ArtiumDocumentCodec.load(valid)
+        assertThat(ArtiumDocumentCodec.layerCount(valid)).isEqualTo(1)
+        val huge = File(tempFolder.root, "huge.artium")
+        ArtiumDocumentCodec.saveAtomic(huge, doc.manifest.copy(widthPx = 40_000), doc.layers, doc.commands)
+        assertThat(runCatching { ArtiumDocumentCodec.load(huge) }.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+        val escaped = File(tempFolder.root, "escaped.artium")
+        ArtiumDocumentCodec.saveAtomic(escaped, doc.manifest.copy(projectId = "../other"), doc.layers, doc.commands)
+        assertThat(runCatching { ArtiumDocumentCodec.load(escaped) }.exceptionOrNull()!!.message).contains("식별자")
+        val wrong = File(tempFolder.root, "wrong-dimensions.artium")
+        ArtiumDocumentCodec.saveAtomic(wrong, doc.manifest.copy(widthPx = 64), doc.layers, doc.commands)
+        assertThat(runCatching { ArtiumDocumentCodec.load(wrong) }.exceptionOrNull()!!.message).contains("PNG 크기")
+        assertThat(runCatching { ArtiumDocumentCodec.load(valid, ArtiumDocumentCodec.ReadBudget(metadataBytes = 32, bitmapBytes = 1024 * 1024)) }.isFailure).isTrue()
+        assertThat(runCatching { ArtiumDocumentCodec.load(valid, ArtiumDocumentCodec.ReadBudget(metadataBytes = 1024 * 1024, bitmapBytes = 100)) }.isFailure).isTrue()
+        // Non-raster layers still count in the gallery.
+        c.execute(DocumentCommand.AddLayer(sequenceId = c.nextSeq(), timestampMs = 1, layerId = "vector", layerType = LayerType.VECTOR, props = LayerProps("vector"), insertIndex = 1))
+        c.saveAtomic(valid)
+        assertThat(ArtiumDocumentCodec.layerCount(valid)).isEqualTo(2)
+        assertThat(ArtiumDocumentCodec.load(valid).layers).hasSize(2)
+    }
+
+    @Test
+    fun cyclicGroupAndOversizeAnimationAreRejected() {
+        val c = DrawingEngineController(widthPx = 48, heightPx = 48)
+        val file = File(tempFolder.root, "cyclic.artium")
+        c.saveAtomic(file)
+        val doc = ArtiumDocumentCodec.load(file)
+        val a = com.pashkite.artium.core.drawing.layer.DrawingLayer("a", LayerType.GROUP, LayerProps("a", parentGroupId = "b"))
+        val b = com.pashkite.artium.core.drawing.layer.DrawingLayer("b", LayerType.GROUP, LayerProps("b", parentGroupId = "a"))
+        ArtiumDocumentCodec.saveAtomic(file, doc.manifest.copy(layerCount = 2), listOf(a, b), doc.commands)
+        assertThat(runCatching { ArtiumDocumentCodec.load(file) }.exceptionOrNull()!!.message).contains("순환")
+        val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(4096, 4096, 12, true,
+            List(240) { com.pashkite.artium.core.drawing.media.SavedAnimationFrame("frame$it", "") })
+        ArtiumDocumentCodec.saveAtomic(file, doc.manifest, doc.layers, doc.commands, extras = mapOf("animation.json" to com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.encodeAnimation(meta)))
+        assertThat(runCatching { ArtiumDocumentCodec.load(file) }.exceptionOrNull()!!.message).contains("메모리")
+    }
+
+    @Test
+    fun extrasSnapshotOlderThanSaveKeepsDocumentDirty() {
+        val c = DrawingEngineController(widthPx = 48, heightPx = 48)
+        val oldRevision = c.state.value.revision
+        c.markDocumentExtrasDirty()
+        val file = File(tempFolder.root, "revision.artium")
+        c.saveAtomic(file, extrasRevision = oldRevision)
+        assertThat(c.state.value.isDirty).isTrue()
+        c.saveAtomic(file, extrasRevision = c.state.value.revision)
+        assertThat(c.state.value.isDirty).isFalse()
+        c.documentExtras = mapOf("note.txt" to byteArrayOf(1, 2, 3))
+        val checkpoint = c.createCheckpoint(tempFolder.root, label = "with extras")
+        val restored = c.restoreCheckpointAsCopy(checkpoint)
+        assertThat(restored.documentExtras.getValue("note.txt")).isEqualTo(byteArrayOf(1, 2, 3))
+        assertThat(restored.nextSeq()).isGreaterThan(c.getCommandHistory().maxOf { it.sequenceId })
+    }
+
+    @Test
     fun psdAndImageExchange_roundTripWorks() {
         val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.rgb(40, 120, 200))

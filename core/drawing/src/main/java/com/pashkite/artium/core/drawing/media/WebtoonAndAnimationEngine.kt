@@ -313,7 +313,17 @@ class AnimationTimelineController(
     widthPx: Int = 512,
     heightPx: Int = 512,
     initialFrameCount: Int = 1,
+    private val onEdited: () -> Unit = {},
+    private val onRejected: (String) -> Unit = {},
 ) {
+    private fun fits(width: Int, height: Int, count: Int): Boolean {
+        val limit = Runtime.getRuntime().maxMemory().coerceIn(128L * 1024 * 1024, 512L * 1024 * 1024)
+        return width in 1..8192 && height in 1..8192 && width.toLong() * height <= 4096L * 4096 &&
+            count in 1..240 && width.toLong() * height * count * 4 <= limit
+    }
+
+    private fun rejectFrame() { onRejected("현재 프레임 크기와 개수로는 기기 메모리가 부족합니다. 프레임 수 또는 크기를 줄여 주세요.") }
+
     private val _state = MutableStateFlow(
         AnimationTimelineState(
             widthPx = widthPx,
@@ -330,7 +340,7 @@ class AnimationTimelineController(
 
     fun addFrame(afterIndex: Int = _state.value.currentFrameIndex): Int {
         val s = _state.value
-        if (s.frames.size >= 240) return s.currentFrameIndex
+        if (!fits(s.widthPx, s.heightPx, s.frames.size + 1)) { rejectFrame(); return s.currentFrameIndex }
         val insertAt = (afterIndex + 1).coerceIn(0, s.frames.size)
         val mutable = s.frames.toMutableList()
         mutable.add(
@@ -341,18 +351,20 @@ class AnimationTimelineController(
             ),
         )
         _state.value = s.copy(frames = mutable, currentFrameIndex = insertAt)
+        onEdited()
         return insertAt
     }
 
     fun duplicateCurrentFrame(): Int {
         val s = _state.value
-        if (s.frames.isEmpty() || s.frames.size >= 240) return s.currentFrameIndex
+        if (s.frames.isEmpty() || !fits(s.widthPx, s.heightPx, s.frames.size + 1)) { rejectFrame(); return s.currentFrameIndex }
         val current = s.frames[s.currentFrameIndex]
         val copyBmp = current.bitmap.copy(Bitmap.Config.ARGB_8888, true)
         val insertAt = s.currentFrameIndex + 1
         val mutable = s.frames.toMutableList()
         mutable.add(insertAt, AnimationFrame(bitmap = copyBmp, label = "${current.label} 복사"))
         _state.value = s.copy(frames = mutable, currentFrameIndex = insertAt)
+        onEdited()
         return insertAt
     }
 
@@ -365,6 +377,7 @@ class AnimationTimelineController(
             frames = mutable,
             currentFrameIndex = s.currentFrameIndex.coerceIn(0, mutable.lastIndex),
         )
+        onEdited()
     }
 
     fun selectFrame(index: Int) {
@@ -375,7 +388,8 @@ class AnimationTimelineController(
     }
 
     fun setFps(fps: Int) {
-        _state.value = _state.value.copy(fps = fps.coerceIn(1, 24))
+        val next = fps.coerceIn(1, 24)
+        if (_state.value.fps != next) { _state.value = _state.value.copy(fps = next); onEdited() }
     }
 
     /** Replaces a frame's picture (scaled to the frame size if needed). */
@@ -390,6 +404,7 @@ class AnimationTimelineController(
         val frames = s.frames.toMutableList()
         frames[index] = frames[index].copy(bitmap = fitted)
         _state.value = s.copy(frames = frames)
+        onEdited()
     }
 
     /** Replaces the whole timeline (used when an artwork with saved frames is opened). */
@@ -406,18 +421,21 @@ class AnimationTimelineController(
     }
 
     /** Changes the frame size, scaling every existing frame. */
-    fun resize(widthPx: Int, heightPx: Int) {
+    fun resize(widthPx: Int, heightPx: Int): Boolean {
         val s = _state.value
-        if (s.widthPx == widthPx && s.heightPx == heightPx) return
+        if (s.widthPx == widthPx && s.heightPx == heightPx) return true
+        if (!fits(widthPx, heightPx, s.frames.size)) { rejectFrame(); return false }
         _state.value = s.copy(
             widthPx = widthPx,
             heightPx = heightPx,
             frames = s.frames.map { it.copy(bitmap = Bitmap.createScaledBitmap(it.bitmap, widthPx, heightPx, true)) },
         )
+        onEdited()
+        return true
     }
 
     fun setOnionSkin(enabled: Boolean) {
-        _state.value = _state.value.copy(onionSkinEnabled = enabled)
+        if (_state.value.onionSkinEnabled != enabled) { _state.value = _state.value.copy(onionSkinEnabled = enabled); onEdited() }
     }
 
     /**

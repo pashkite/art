@@ -348,8 +348,10 @@ object LayerCompositor {
         if (!layer.props.visible) return false
         if (excludePrivateAndRef && layer.isExcludedFromTimelapse()) return false
         var parentId = layer.props.parentGroupId
+        var remaining = groupMap.size
         while (parentId != null) {
             val parent = groupMap[parentId] ?: break
+            if (remaining-- <= 0) return false
             if (!parent.props.visible) return false
             if (excludePrivateAndRef && parent.isExcludedFromTimelapse()) return false
             parentId = parent.props.parentGroupId
@@ -360,8 +362,10 @@ object LayerCompositor {
     internal fun effectiveOpacity(layer: DrawingLayer, groupMap: Map<String, DrawingLayer>): Float {
         var op = layer.props.opacity
         var parentId = layer.props.parentGroupId
+        var remaining = groupMap.size
         while (parentId != null) {
             val parent = groupMap[parentId] ?: break
+            if (remaining-- <= 0) return 0f
             op *= parent.props.opacity
             parentId = parent.props.parentGroupId
         }

@@ -315,6 +315,30 @@ class StudioViewModelTest {
     }
 
     @Test
+    fun webtoonAndAnimationEditsAutosaveWithoutDrawingAStroke() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        vm.createNewProjectEntry("만화", ProjectType.WEBTOON, 256, 256)
+        advanceUntilIdle()
+        val project = projects.allProjects().first { it.name == "만화" }
+        vm.addWebtoonPanel(heightPx = 100f, gutterPx = 12f)
+        vm.addSpeechBubble("저장 테스트")
+        vm.animationController.addFrame()
+        vm.animationController.setFps(18)
+        advanceUntilIdle()
+        val loaded = ArtiumDocumentCodec.load(File(project.filePath))
+        val comic = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeWebtoon(loaded.extras.getValue("webtoon.json"))!!
+        val anim = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(loaded.extras.getValue("animation.json"))!!
+        assertThat(comic.panels).hasSize(1)
+        assertThat(comic.bubbles.single().textKo).isEqualTo("저장 테스트")
+        assertThat(anim.frames).hasSize(2)
+        assertThat(anim.fps).isEqualTo(18)
+        assertThat(vm.drawingController.state.value.isDirty).isFalse()
+    }
+
+    @Test
     fun startupRestore_doesNotReplaceCanvasUserAlreadyDrewOn() = runTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val projects = FakeProjectRepository()
