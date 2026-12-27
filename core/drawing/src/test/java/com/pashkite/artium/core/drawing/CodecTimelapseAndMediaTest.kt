@@ -150,6 +150,24 @@ class CodecTimelapseAndMediaTest {
     }
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun animationPreparationRejectsUndecodablePngAndRestoresValidPixels() {
+        val meta = com.pashkite.artium.core.drawing.media.SavedAnimationMeta(12, 12, 18, true,
+            listOf(com.pashkite.artium.core.drawing.media.SavedAnimationFrame("f1", "first")))
+        val codec = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val png = java.io.ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        image.recycle()
+        val extras = mapOf("animation.json" to codec.encodeAnimation(meta), "animation/f1.png" to png)
+        val ready = codec.prepareAnimation(extras, 12, 12)
+        assertThat(ready.frames.single().bitmap.getPixel(0, 0)).isEqualTo(Color.RED)
+        ready.frames.single().bitmap.recycle()
+        assertThat(runCatching {
+            codec.prepareAnimation(extras + ("animation/f1.png" to png.copyOf(24)), 12, 12)
+        }.isFailure).isTrue()
+    }
+
+    @Test
     fun extrasSnapshotOlderThanSaveKeepsDocumentDirty() {
         val c = DrawingEngineController(widthPx = 48, heightPx = 48)
         val oldRevision = c.state.value.revision
@@ -160,7 +178,11 @@ class CodecTimelapseAndMediaTest {
         c.saveAtomic(file, extrasRevision = c.state.value.revision)
         assertThat(c.state.value.isDirty).isFalse()
         c.documentExtras = mapOf("note.txt" to byteArrayOf(1, 2, 3))
+        c.markDocumentExtrasDirty()
+        val savedAt = c.state.value.lastSavedAtMs
         val checkpoint = c.createCheckpoint(tempFolder.root, label = "with extras")
+        assertThat(c.state.value.isDirty).isTrue()
+        assertThat(c.state.value.lastSavedAtMs).isEqualTo(savedAt)
         val restored = c.restoreCheckpointAsCopy(checkpoint)
         assertThat(restored.documentExtras.getValue("note.txt")).isEqualTo(byteArrayOf(1, 2, 3))
         assertThat(restored.nextSeq()).isGreaterThan(c.getCommandHistory().maxOf { it.sequenceId })

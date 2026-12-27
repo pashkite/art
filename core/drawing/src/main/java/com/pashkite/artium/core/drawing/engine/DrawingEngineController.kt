@@ -979,6 +979,7 @@ class DrawingEngineController(
         overrideProjectId: String? = null,
         overrideProjectName: String? = null,
         extrasRevision: Long? = null,
+        markSaved: Boolean = true,
     ): Long {
         val s = _state.value
         val savedRevision = minOf(s.revision, extrasRevision ?: s.revision)
@@ -1016,7 +1017,7 @@ class DrawingEngineController(
                 previewBitmap = preview,
                 extras = extrasSnapshot,
             )
-            if (overrideProjectId == null) {
+            if (overrideProjectId == null && markSaved) {
                 // CAS rather than overwriting an edit arriving between the read and the write.
                 _state.update { latest ->
                     if (latest.projectId != s.projectId) latest else latest.copy(
@@ -1043,7 +1044,7 @@ class DrawingEngineController(
         checkpointDir.mkdirs()
         val id = ArtiumId.newUuid()
         val file = File(checkpointDir, "checkpoint_${nowMs}_$id.artium")
-        saveAtomic(file, nowMs)
+        saveAtomic(file, nowMs, markSaved = false)
         val hash = sha256File(file)
         val cp = RecoveryCheckpoint(
             checkpointId = id,
@@ -1063,7 +1064,9 @@ class DrawingEngineController(
             updated.removeAll(toPrune.toSet())
         }
 
-        _state.value = current.copy(checkpoints = updated.toList())
+        _state.update { latest ->
+            if (latest.projectId != current.projectId) latest else latest.copy(checkpoints = updated.toList())
+        }
         return cp
     }
 

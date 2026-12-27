@@ -545,7 +545,11 @@ class StudioViewModel(
         autoSaveDebounceJob?.cancel()
         viewModelScope.launch {
             val ok = if (drawingController.state.value.isDirty) saveNow(isAutoSave = true) else true
-            if (ok) onDone()
+            if (ok && !drawingController.state.value.isDirty) {
+                onDone()
+            } else if (ok) {
+                banner("저장하는 동안 그림이 바뀌었습니다. 저장이 완료되면 다시 나가 주세요.")
+            }
         }
     }
 
@@ -699,32 +703,50 @@ class StudioViewModel(
                     val file = File(project.filePath)
                     require(file.exists()) { "저장된 .artium 파일을 찾을 수 없습니다: ${file.name}" }
                     val doc = ArtiumDocumentCodec.load(file)
-                    require(doc.manifest.projectId == project.id) { "작품 파일의 식별자가 목록과 일치하지 않습니다" }
-                    doc to TimelapseGapLog.read(file)
+                    try {
+                        require(doc.manifest.projectId == project.id) { "작품 파일의 식별자가 목록과 일치하지 않습니다" }
+                        val gaps = TimelapseGapLog.read(file)
+                        val animation = com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.prepareAnimation(
+                            doc.extras, doc.manifest.widthPx, doc.manifest.heightPx,
+                        )
+                        Triple(doc, gaps, animation)
+                    } catch (t: Throwable) {
+                        doc.layers.forEach { it.rasterBitmap?.recycle(); it.maskBitmap?.recycle() }
+                        throw t
+                    }
                 }
             }
-            res.onSuccess { (doc, gaps) ->
-                // The user may have drawn while decoding the archive on IO. Do not discard those edits.
-                val current = drawingController.state.value
-                if (onlyIfPristine) {
-                    if (current.isDirty || current.revision != 0L) return@withLock
-                } else if (current.isDirty && !flushDirtyBeforeSwitchLocked()) {
-                    return@withLock
+            res.onSuccess { (doc, gaps, animation) ->
+                var installed = false
+                try {
+                    // The user may have drawn while decoding the archive on IO. Do not discard those edits.
+                    val current = drawingController.state.value
+                    if (onlyIfPristine) {
+                        if (current.isDirty || current.revision != 0L) return@withLock
+                    } else if (current.isDirty && !flushDirtyBeforeSwitchLocked()) {
+                        return@withLock
+                    }
+                    // A save racing further edits also cannot make it safe to switch documents.
+                    if (drawingController.state.value.isDirty) {
+                        banner("작업 중인 그림을 먼저 저장한 뒤 다시 열어 주세요.")
+                        return@withLock
+                    }
+                    drawingController.loadDocument(doc)
+                    installed = true
+                    restoreDocumentExtras(doc.extras, animation)
+                    beginAutoRecording(enabled = project.timelapseEnabled, previouslyUnrecorded = gaps)
+                    _uiState.value = _uiState.value.copy(
+                        workspaceTab = StudioWorkspaceTab.CANVAS,
+                        saveStatus = SaveStatus.SAVED,
+                        lastSavedTimeMs = doc.manifest.updatedAtMs,
+                        statusBannerKo = "'${doc.manifest.name}' 작품을 불러왔습니다 (레이어 ${doc.layers.size}개).",
+                    )
+                } finally {
+                    if (!installed) {
+                        doc.layers.forEach { it.rasterBitmap?.recycle(); it.maskBitmap?.recycle() }
+                        animation.frames.forEach { it.bitmap.recycle() }
+                    }
                 }
-                // A save racing further edits also cannot make it safe to switch documents.
-                if (drawingController.state.value.isDirty) {
-                    banner("작업 중인 그림을 먼저 저장한 뒤 다시 열어 주세요.")
-                    return@withLock
-                }
-                drawingController.loadDocument(doc)
-                restoreDocumentExtras(doc.extras)
-                beginAutoRecording(enabled = project.timelapseEnabled, previouslyUnrecorded = gaps)
-                _uiState.value = _uiState.value.copy(
-                    workspaceTab = StudioWorkspaceTab.CANVAS,
-                    saveStatus = SaveStatus.SAVED,
-                    lastSavedTimeMs = doc.manifest.updatedAtMs,
-                    statusBannerKo = "'${doc.manifest.name}' 작품을 불러왔습니다 (레이어 ${doc.layers.size}개).",
-                )
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     statusBannerKo = "작품 불러오기 실패: ${err.message}",
@@ -2765,7 +2787,9 @@ class StudioViewModel(
                 val png = if (cached != null && cached.first.get() === f.bitmap) {
                     cached.second
                 } else {
-                    java.io.ByteArrayOutputStream().also { f.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                    java.io.ByteArrayOutputStream().also {
+                        check(f.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "애니메이션 프레임 PNG 저장 실패" }
+                    }.toByteArray()
                         .also { framePngCache[f.id] = java.lang.ref.WeakReference(f.bitmap) to it }
                 }
                 extras["animation/${f.id}.png"] = png
@@ -2776,7 +2800,12 @@ class StudioViewModel(
     }
 
     /** Restores the animation and webtoon layout saved with an artwork (or resets them if it has none). */
-    private fun restoreDocumentExtras(extras: Map<String, ByteArray>) {
+    private fun restoreDocumentExtras(
+        extras: Map<String, ByteArray>,
+        preparedAnimation: com.pashkite.artium.core.drawing.media.AnimationTimelineState? = null,
+    ) {
+        val st = drawingController.state.value
+        val animation = preparedAnimation ?: com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.prepareAnimation(extras, st.widthPx, st.heightPx)
         framePngCache.clear()
         var newFonts = false
         for ((name, bytes) in extras) if (name.startsWith(FONT_FOLDER) && !name.endsWith(".name")) {
@@ -2797,23 +2826,7 @@ class StudioViewModel(
         }
         storedPoseScene = extras[StoredPoseScene.ENTRY]?.let { runCatching { StoredPoseScene.decode(String(it)) }.getOrNull() }
 
-        val meta = extras["animation.json"]?.let { com.pashkite.artium.core.drawing.media.DocumentExtrasCodec.decodeAnimation(it) }
-        val st = drawingController.state.value
-        if (meta == null) {
-            animationController.restore(
-                st.widthPx, st.heightPx,
-                listOf(com.pashkite.artium.core.drawing.media.AnimationFrame(bitmap = Bitmap.createBitmap(st.widthPx, st.heightPx, Bitmap.Config.ARGB_8888), label = "프레임 1")),
-                fps = 12, onionSkin = true,
-            )
-            return
-        }
-        val frames = meta.frames.map { f ->
-            val bytes = extras["animation/${f.id}.png"]
-            val bmp = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size, android.graphics.BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 }) }
-                ?: Bitmap.createBitmap(meta.widthPx, meta.heightPx, Bitmap.Config.ARGB_8888)
-            com.pashkite.artium.core.drawing.media.AnimationFrame(id = f.id, bitmap = bmp, label = f.label)
-        }
-        animationController.restore(meta.widthPx, meta.heightPx, frames, meta.fps, meta.onionSkin)
+        animationController.restore(animation.widthPx, animation.heightPx, animation.frames, animation.fps, animation.onionSkinEnabled)
     }
 
     // ---- animation frames <-> canvas ----

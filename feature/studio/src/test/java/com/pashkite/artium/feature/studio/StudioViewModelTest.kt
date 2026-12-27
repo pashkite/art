@@ -315,6 +315,30 @@ class StudioViewModelTest {
     }
 
     @Test
+    fun missingAnimationFrameDoesNotReplaceCurrentArtwork() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val projects = FakeProjectRepository()
+        val vm = StudioViewModel(ctx, projects, FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        vm.createNewProjectEntry("손상 파일", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val broken = projects.allProjects().single { it.name == "손상 파일" }
+        vm.createNewProjectEntry("유지할 작품", ProjectType.FREE_DRAWING, 64, 64)
+        advanceUntilIdle()
+        val current = projects.allProjects().single { it.name == "유지할 작품" }
+        val file = File(broken.filePath)
+        val stored = ArtiumDocumentCodec.load(file)
+        val extras = stored.extras.filterKeys { !it.startsWith("animation/") }
+        ArtiumDocumentCodec.saveAtomic(file, stored.manifest, stored.layers, stored.commands, extras = extras)
+        vm.drawStroke("do_not_lose")
+        vm.openProject(broken)
+        advanceUntilIdle()
+        assertThat(vm.drawingController.state.value.projectId).isEqualTo(current.id)
+        assertThat(strokeIdsIn(File(current.filePath))).contains("do_not_lose")
+        assertThat(vm.uiState.value.statusBannerKo).contains("프레임 누락")
+    }
+
+    @Test
     fun webtoonAndAnimationEditsAutosaveWithoutDrawingAStroke() = runTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val projects = FakeProjectRepository()
