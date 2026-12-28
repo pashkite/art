@@ -78,6 +78,19 @@ class DeviceDiskVectorTest {
                 assertArrayEquals(cached,view.render(r.layerId,0,0,512,512,40_000,40_000).consume())
                 assertEquals(0,view.lastReplayedTiles)
                 Log.i("ArtiumDeviceTest","vector device: append replay pixelIdentical=true")
+                assertTrue(view.lastHistoryTiles>0)
+                assertEquals(0,view.lastRenderedTiles)
+                assertTrue(store.redo())
+                assertArrayEquals(replayed,view.render(r.layerId,0,0,512,512,40_000,40_000).consume())
+                assertEquals(0,view.lastRenderedTiles)
+                assertTrue(store.undo())
+                val branch=second.copy(style=second.style.copy(colorArgb=0xffbb4422))
+                store.append(listOf(branch))
+                assertArrayEquals(DiskVectorViewport(store,cacheTiles=0).render(r.layerId,0,0,512,512,40_000,40_000).consume(),
+                    view.render(r.layerId,0,0,512,512,40_000,40_000).consume())
+                assertFalse(store.redo())
+                Log.i("ArtiumDeviceTest","vector device: verified history tile reuse and fork pixelIdentical=true")
+
                 Log.i("ArtiumDeviceTest","vector device: indexed query=1, direct ink=$reference, cached ink=${cached.count { it ushr 24!=0 }}")
             }
 

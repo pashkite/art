@@ -129,3 +129,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0055: old tile cache가 있거나 투명일 때만 정확 rect 보장. Cache miss/undo·redo는 whole tile; 작은 12×12 변경 cloud p95 3.09ms와 전체 tile p95 14.27ms는 별도 workload이며 실제 S펜 속도가 아님.
 
 - ADR-0056: recent tile 캐시 prime 후 전체 타일 재합성 p95 7.71~8.33ms이나 durable commit+render 직접 p95 10.85~11.14ms; 실제 기기 input→display 및 밀집 다층/undo 목표는 미충족.
+
+- ADR-0057: 100K 실제 48점 벡터 기록의 반복 40회 exact history restore dense p95 9.18ms/분산5.15ms는 cached render만; 100K 최초 cold dense draw+read 약803ms. 100K 전체를 동시에 표시한 것이 아니며 cache eviction/새 branch/임의 undo 및 실제 입력 지연은 기존 fallback. #65 phone monkey navigation IllegalStateException 및 Lab launch timeout 발견, 정확한 새 raster parity는 통과. CI 재시도와 안정성 원인 검증 필요.

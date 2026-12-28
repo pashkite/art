@@ -592,3 +592,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 21단계: 최근 committed raster tile LRU prime (ADR-0056)
 - 마지막 비투명 entry만 encode loop에서 detached canonical IntArray 최대256KiB 준비, sync/index/dirty 완료 뒤 기존 capacity LRU에 넣음. caller alias 없음, 오류/Undo·Redo/재열기 정상 경로, 디스크 스키마 불변.
 - native API35 37회귀+1 paired probe 2회 PASS. 40K 1024 실제 혼합 명세/8376 실제 24점 벡터 획/두 raster store, 120 whole tile stripe writes 교대 측정: render p95 11.253→8.333/10.362→7.708ms, commit+render total p95 15.065→10.848/11.626→11.135ms, 각각 120/120 exact premul. 두 total p95는 10ms 미달; physical S펜/밀집 cold/Undo 미검증. Android 실제 detach/parity 추가 CI 대기.
+
+## 2026-12-29 대형 캔버스 22단계: 검증된 벡터 history 상태 tile 캐시 (ADR-0057)
+- commit 후 runtime action before/after state identity, undo/redo expected endpoint 확인 시만 과거 exact state ID 복원. 분기 action ID 재사용 시 edge 제거; unknown은 새 ID; 최대128 edges. 기존 32/64 tile LRU 전체 예산 공유, history 최대 절반, 현재 우선. evicted/unknown fallback, schema 변경 없음.
+- Native API35 38회귀 +2 actual probes PASS. 40K 10K/100K 실제 distinct 48점 획(각 1천 hotspot, 100 long), 480K/4.8M 좌표. 10K dense p95 118.36→7.56ms, 분산 11.81→5.99. 100K dense 131.63→9.18ms, 분산 19.90→5.15ms, 40/40 각각 exact premul, optimized dirty tile rerender 0. Durable history mutation p95 5.31/2.06ms 별도, 100K cold dense draw+read 약803ms 여전히 병목. Android 실제 undo/redo/fork parity 추가 CI 대기.

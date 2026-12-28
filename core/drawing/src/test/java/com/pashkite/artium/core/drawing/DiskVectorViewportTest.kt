@@ -276,7 +276,7 @@ class DiskVectorViewportTest {
         lateinit var removed:IntArray
         DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
             store.append(listOf(a,b,c))
-            val view=DiskVectorViewport(store)
+            val view=DiskVectorViewport(store,reuseHistoryStates=false)
             original=pixels(view)
             store.remove(b.strokeId)
             removed=pixels(view)
@@ -286,7 +286,7 @@ class DiskVectorViewportTest {
             assertEquals(1,view.lastRenderedTiles)
         }
         DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { store ->
-            val view=DiskVectorViewport(store)
+            val view=DiskVectorViewport(store,reuseHistoryStates=false)
             assertArrayEquals(original,pixels(view))
             assertTrue(store.redo())
             assertArrayEquals(removed,pixels(view))
@@ -343,6 +343,53 @@ class DiskVectorViewportTest {
             val b=fresh.render("v",128,128,512,512,40_000,40_000)
             b.recycle()
             assertEquals(0,fresh.lastReplayedTiles)
+        }
+    }
+    @Test fun verifiedHistoryStatesReuseTilesWithoutReusingForkedActionIds() {
+        val file=File(dir.root,"state-cache.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
+            val cached=DiskVectorViewport(store,cacheTiles=12)
+            val cold=DiskVectorViewport(store,cacheTiles=0)
+            fun draw(view:DiskVectorViewport):IntArray {
+                val b=view.render("v",0,0,512,512,40_000,40_000)
+                return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+            }
+            fun equal():IntArray=draw(cached).also { assertArrayEquals(draw(cold),it);assertTrue(cached.retainedTileCount<=12) }
+            val a=List(120) { i -> stroke("dense-$i",listOf(Vec2(55f+i%20,65f+i%17),Vec2(205f,212f)),0xff331144,width=5f) }
+            store.append(a); val original=equal();val stateA=store.currentRenderState()
+            val b=a.first().copy(strokeId="tail",style=a.first().style.copy(colorArgb=0xffee6633))
+            store.append(listOf(b)); val painted=equal();val stateB=store.currentRenderState()
+            assertFalse(original.contentEquals(painted));assertNotEquals(stateA,stateB)
+            repeat(12) {
+                assertTrue(store.undo());assertEquals(stateA,store.currentRenderState());assertArrayEquals(original,equal())
+                assertEquals(0,cached.lastRenderedTiles);assertTrue(cached.lastHistoryTiles>0)
+                assertTrue(store.redo());assertEquals(stateB,store.currentRenderState());assertArrayEquals(painted,equal())
+                assertEquals(0,cached.lastRenderedTiles);assertTrue(cached.lastHistoryTiles>0)
+            }
+            assertTrue(store.undo());assertArrayEquals(original,equal())
+            val branch=b.copy(style=b.style.copy(colorArgb=0xff3366ee))
+            store.append(listOf(branch));val fork=equal();val forkState=store.currentRenderState()
+            assertNotEquals(stateB,forkState);assertFalse(painted.contentEquals(fork));assertFalse(store.redo())
+            assertTrue(store.undo());assertArrayEquals(original,equal())
+            assertTrue(store.redo());assertArrayEquals(fork,equal())
+            // Failed duplicate transaction has no render-state advance.
+            val rev=store.currentRevision()
+            assertTrue(runCatching { store.append(listOf(branch)) }.isFailure)
+            assertEquals(forkState,store.currentRenderState());assertEquals(rev,store.currentRevision())
+            assertArrayEquals(fork,equal())
+            // Replace / delete restore via exact durable history, not append proof.
+            store.replace(branch.copy(style=branch.style.copy(colorArgb=0xff44bb11)));val changed=equal()
+            assertFalse(fork.contentEquals(changed));assertTrue(store.undo());assertArrayEquals(fork,equal())
+            assertTrue(store.redo());assertArrayEquals(changed,equal())
+            store.remove(branch.strokeId);val gone=equal()
+            assertTrue(store.undo());assertArrayEquals(changed,equal())
+            assertTrue(store.redo());assertArrayEquals(gone,equal())
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { store ->
+            // Initial identity starts fresh; unknown durable edges acquire unique runtime IDs.
+            val a=store.currentRenderState();assertTrue(store.undo());val b=store.currentRenderState()
+            assertNotEquals(a,b);assertTrue(store.redo());assertEquals(a,store.currentRenderState())
+            assertTrue(store.undo());assertEquals(b,store.currentRenderState())
         }
     }
 }

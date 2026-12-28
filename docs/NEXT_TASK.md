@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 22단계 이후
+
+- #57 main CI 성공; #58 main 합류 재검증. #64·66 실제 Android pixel parity와 CI 통과. #65 실제 raster pixel parity 통과했지만 Lab launch timeout 및 release phone navigation 예외, 동일 SHA 재시도. #67 main ancestry 통합 후 재CI.
+- #68 정확한 런타임 벡터 history state 기반 tile 재사용: native 38회귀+2 probes PASS, 100K 실제 48점 획/480만 좌표(1천 hotspot), 반복 Undo/Redo dense p95 131.63→9.18ms, distributed 19.90→5.15ms, 40/40 각각 exact; durable mutation p95 5.31/2.06ms 별도. 최초 cold dense draw+read ~803ms, 임의/evicted history와 물리 입력 미충족.
+- 다음 cold dense 실제 렌더 개선, 큰 데이터/많은 populated layer 측정, raster total/undo, mixed identity/atomic undo, async UI 및 실제 기기. 파일 형식·일반 Studio 한도 불변.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 21단계 이후
 
 - #67 최종 비투명 tile one detached canonical copy, bounded 기존 LRU prime. native 37회귀+1 paired probe 2회 PASS, 120/120 exact씩. 전체 tile render p95 11.25→8.33 / 10.36→7.71ms; commit+render total p95 15.07→10.85 / 11.63→11.14ms로 10ms 이상. #66 12×12 actual damage p95 3.09ms, #64 vector append p95 8.00/8.06ms. #57 main 병합 확인 및 CI 대기. #58~67 순차 통합/검증.
