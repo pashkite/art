@@ -25,6 +25,7 @@ internal class MixedLargeViewport(
     private val spatialVectorAdmission:Boolean=true,
     private val cacheVectorAdmission:Boolean=false,
     replayVectorAppends:Boolean=true,
+    private val viewportFirstAdmission:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -94,7 +95,7 @@ internal class MixedLargeViewport(
             val edits=vector.dirtySince(previous.revision)
             if(prior!=null && edits!=null) {
                 val touched=edits.asSequence().map { it.layer }.filter { it in ids }.toSet()
-                val refreshed=vector.layersWithCandidates(touched,previous.box,isCurrent)
+                val refreshed=vector.layersWithCandidates(touched,previous.box,useViewportIndex=viewportFirstAdmission,isCurrent=isCurrent)
                 if(refreshed!=null) {
                     val result=(prior-touched)+refreshed
                     lastAdmission=Admission(revision,ids,previous.box,result)
@@ -102,7 +103,7 @@ internal class MixedLargeViewport(
                 }
             }
         }
-        val result=vector.layersWithCandidates(ids,box,isCurrent)
+        val result=vector.layersWithCandidates(ids,box,useViewportIndex=viewportFirstAdmission,isCurrent=isCurrent)
         if(cacheVectorAdmission) lastAdmission=Admission(revision,ids,box,result)
         return result
     }

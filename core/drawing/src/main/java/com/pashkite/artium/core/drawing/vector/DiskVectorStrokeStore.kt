@@ -16,7 +16,8 @@ import kotlin.math.ceil
  * a proven brush margin (or read the full layer). Unknown geometry always passes.
  * Use one worker and one store instance per private .avdb file.
  */
-internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean, historyEnabled: Boolean) : Closeable {
+internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean, historyEnabled: Boolean,
+    internal val viewportIndexed:Boolean) : Closeable {
     private val history = if(historyEnabled) DiskVectorHistory(db) else null
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
@@ -108,6 +109,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
     companion object {
         private const val VERSION = 1
+        // Optional covering index on new private lineart stores. Existing stores are
+        // never silently rebuilt or migrated; old readers ignore the extra index.
+        private const val VIEWPORT_INDEX_SQL="CREATE INDEX cells_viewport ON cells(level,x,y,layer,seq)"
+        private const val VIEWPORT_ROW_CAP=16_384
         private const val LINEART_APP_ID = 0x41564c31
         private const val HISTORY_APP_ID = 0x41564831
         private const val MIN_LEVEL = 8
@@ -120,7 +125,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_QUERY_CELLS = 128
         private const val MAX_COORD = 131_072
         // Bounds remain integer and outward-rounded.
-        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false): DiskVectorStrokeStore {
+        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false, viewportIndex:Boolean=lineartOnly): DiskVectorStrokeStore {
+            require(!viewportIndex || lineartOnly)
             require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && diskBudget >= 1024*1024)
             require(path.createNewFile()) { "Cannot replace an existing vector document" }
@@ -133,6 +139,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     db.execSQL("CREATE INDEX stroke_layer_seq ON strokes(layer,seq)")
                     db.execSQL("CREATE TABLE cells(layer TEXT NOT NULL,level INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,seq INTEGER NOT NULL REFERENCES strokes(seq) ON DELETE CASCADE,PRIMARY KEY(layer,level,x,y,seq)) WITHOUT ROWID")
                     db.execSQL("CREATE INDEX cells_seq ON cells(seq)")
+                    if(viewportIndex) db.execSQL(VIEWPORT_INDEX_SQL)
                     db.version=VERSION
                     if (lineartOnly) {
                         db.execSQL("PRAGMA application_id=${if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
@@ -141,7 +148,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     if(historyEnabled) DiskVectorHistory.createSchema(db)
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
-                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled)
+                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -154,7 +161,11 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 val applicationId=db.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst()); it.getInt(0) }
                 require(applicationId == when { historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }) { "Wrong vector store mode" }
                 configure(db,diskBudget)
-                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled)
+                // Recognize only our exact optional schema, never build on open.
+                val indexed=lineartOnly && db.rawQuery(
+                    "SELECT sql FROM sqlite_master WHERE type='index' AND name='cells_viewport' AND tbl_name='cells'",null
+                ).use { it.moveToFirst() && it.getString(0)==VIEWPORT_INDEX_SQL }
+                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled,indexed)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -476,11 +487,19 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
      * No payload decoding or retained per-layer cache, bounded binds per query.
      */
     @Synchronized internal fun layersWithCandidates(
-        layers: Set<String>, box: Box, isCurrent:()->Boolean={true},
+        layers: Set<String>, box: Box, useViewportIndex:Boolean=true, isCurrent:()->Boolean={true},
     ): Set<String>? {
         require(lineartOnly && layers.size<=4096 && layers.none { it.isBlank() })
+        lastViewportFirst=false
         if(layers.isEmpty()) return emptySet()
         val cells=requested(box) ?: return null
+        if(useViewportIndex && viewportIndexed && layers.size>=128) {
+            // Bound the raw candidate rows, not just distinct matched layers.
+            // Large cells may contain many unrelated/dense strokes; never turn
+            // overflow into false negatives. Fall back to layer-first EXISTS.
+            val result=viewportFirstCandidates(layers,box,cells,isCurrent)
+            if(result!=null) { lastViewportFirst=true;return result }
+        }
         val cellPlaceholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
         val cellArgs=cells.flatMap { (level,x,y) -> listOf(level.toString(),x.toString(),y.toString()) }
         val result=HashSet<String>()
@@ -506,6 +525,44 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             val args=(batch+cellArgs+listOf(box.right.toString(),box.bottom.toString(),box.left.toString(),box.top.toString())).toTypedArray()
             db.rawQuery(sql,args).use { cursor ->
                 while(cursor.moveToNext()) result.add(cursor.getString(0))
+            }
+        }
+        if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
+        return result
+    }
+
+    internal var lastViewportFirst=false
+        private set
+
+    private fun viewportFirstCandidates(layers:Set<String>,box:Box,cells:List<Triple<Int,Int,Int>>,
+                                        isCurrent:()->Boolean):Set<String>? {
+        if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
+        val placeholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
+        val args=cells.flatMap { (level,x,y)->listOf(level.toString(),x.toString(),y.toString()) }.toTypedArray()
+        // Index is spatial-first; use the same typed grid keys including UNKNOWN.
+        // Exact centerline overlap after joining stroke ID, no payload columns.
+        // SQL LIMIT is on raw rows before Kotlin filters, so even a pathological
+        // crowded cell cannot grow the result or be mistaken for complete coverage.
+        val sql="""
+            WITH requested(level,x,y) AS (VALUES $placeholders)
+            SELECT c.layer,s.l,s.t,s.r,s.b
+            FROM requested q CROSS JOIN cells c INDEXED BY cells_viewport CROSS JOIN strokes s
+            WHERE c.level=q.level AND c.x=q.x AND c.y=q.y AND s.seq=c.seq
+            LIMIT ${VIEWPORT_ROW_CAP+1}
+        """.trimIndent()
+        val result=HashSet<String>()
+        var rows=0
+        db.rawQuery(sql,args).use { cursor ->
+            while(cursor.moveToNext()) {
+                if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
+                if(++rows>VIEWPORT_ROW_CAP) return null
+                val layer=cursor.getString(0)
+                if(layer !in layers || layer in result) continue
+                if(cursor.isNull(1) || (cursor.getInt(1)<=box.right && cursor.getInt(2)<=box.bottom &&
+                            cursor.getInt(3)>=box.left && cursor.getInt(4)>=box.top)) {
+                    result.add(layer)
+                    if(result.size==layers.size) return result
+                }
             }
         }
         if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")

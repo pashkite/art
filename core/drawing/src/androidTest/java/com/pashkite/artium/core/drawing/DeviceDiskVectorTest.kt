@@ -198,6 +198,17 @@ class DeviceDiskVectorTest {
                             renderedPoints=listOf(Vec2(30_000f,30_000f),Vec2(30_100f,30_100f)))))
                         val ids=setOf(stroke.layerId,"far-layer","empty")
                         assertEquals(setOf(stroke.layerId),vector.layersWithCandidates(ids,DiskVectorStrokeStore.Box(-384,-384,896,896)))
+                        val wideIds=ids+(0 until 150).map { "extra-$it" }
+                        val queryBox=DiskVectorStrokeStore.Box(-384,-384,896,896)
+                        assertTrue(vector.viewportIndexed)
+                        assertEquals(vector.layersWithCandidates(wideIds,queryBox,useViewportIndex=false),
+                            vector.layersWithCandidates(wideIds,queryBox))
+                        assertTrue(vector.lastViewportFirst)
+                        val many=listOf(rasterLayer,vectorLayer)+(0 until 150).map { MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("extra-$it"),visible=true) }
+                        assertArrayEquals(MixedLargeViewport(raster,vector,viewportFirstAdmission=false).render(many,0,0,512,512).consume(),
+                            MixedLargeViewport(raster,vector).render(many,0,0,512,512).consume())
+                        Log.i("ArtiumDeviceTest","mixed device: viewport-first candidate index pixelIdentical=true")
+
                         val offscreenBase=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("far-layer"))
                         val remoteOrder=listOf(rasterLayer,offscreenBase,vectorLayer)
                         val culled=mixed.render(remoteOrder,0,0,512,512).consume()
