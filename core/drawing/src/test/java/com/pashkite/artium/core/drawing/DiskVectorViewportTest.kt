@@ -596,4 +596,41 @@ class DiskVectorViewportTest {
         }
     }
 
+
+    @Test fun sharedOutputBuffersClearGapsAndNeverAliasDetachedFrames() {
+        DiskVectorStrokeStore.create(File(dir.root,"output-buffers.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val rows=listOf(
+                stroke("left",listOf(Vec2(32f,48f),Vec2(50f,64f)),0x99553388,width=8f).copy(layerId="wide"),
+                stroke("right",listOf(Vec2(200f,230f),Vec2(290f,250f)),0xff225533,width=6f).copy(layerId="wide"),
+                stroke("small",listOf(Vec2(30f,30f),Vec2(42f,45f)),0xff112233,width=3f).copy(layerId="small"))
+            store.append(rows)
+            val base=DiskVectorViewport(store,compactCache=true,reuseOutputBuffers=false)
+            val fast=DiskVectorViewport(store,compactCache=true,reuseOutputBuffers=true)
+            fun pixels(b:Bitmap)=IntArray(b.width*b.height).also { NativeRasterPixels.read(b,it,b.width) }
+            DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                val retained=fast.renderWithScratch("wide",0,0,512,512,40_000,40_000,fs){true}
+                try {
+                    val before=pixels(retained)
+                    for(i in 0..11) {
+                        val id=listOf("wide","small","empty")[i%3]
+                        val w=if(i%2==0) 257 else 110
+                        val h=if(i%2==0) 299 else 103
+                        val a=base.renderWithScratch(id,0,0,w,h,40_000,40_000,bs){true}
+                        val b=fast.renderWithScratch(id,0,0,w,h,40_000,40_000,fs){true}
+                        try { assertArrayEquals(pixels(a),pixels(b)) } finally { a.recycle();b.recycle() }
+                        val t=base.renderTightWithScratch(id,0,0,w,h,40_000,40_000,bs){true}
+                        val u=fast.renderTightWithScratch(id,0,0,w,h,40_000,40_000,fs){true}
+                        try {
+                            assertEquals(t?.left,u?.left);assertEquals(t?.top,u?.top)
+                            if(t!=null && u!=null) {
+                                assertEquals(t.bitmap.width,u.bitmap.width);assertEquals(t.bitmap.height,u.bitmap.height)
+                                assertArrayEquals(pixels(t.bitmap),pixels(u.bitmap))
+                            } else assertTrue(t==null && u==null)
+                        } finally { t?.bitmap?.recycle();u?.bitmap?.recycle() }
+                    }
+                    assertArrayEquals(before,pixels(retained));assertTrue(before.any { it!=0 })
+                } finally { retained.recycle() }
+            } }
+        }
+    }
 }

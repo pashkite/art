@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -580,7 +580,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         }
         ensureCurrent(isCurrent)
         val out=Bitmap.createBitmap(rect.width,rect.height,Bitmap.Config.ARGB_8888)
-        try { NativeRasterPixels.write(out,pixels,fast=fastNativePixels) } catch(t:Throwable) { out.recycle();throw t }
+        try {
+            val reusable=if(reuseOutputBuffers && shared!=null && rect.width.toLong()*rect.height<=1024*1024)
+                shared.transferBuffer(out.byteCount) else null
+            NativeRasterPixels.write(out,pixels,fast=fastNativePixels,scratchBytes=reusable)
+        } catch(t:Throwable) { out.recycle();throw t }
         TightBitmap(out,rect.left,rect.top)
     }
 }

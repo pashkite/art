@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 48단계 (ADR-0083)
+
+공유 native output byte scratch 재사용, bitmap detached, output IntArray 유지(재사용 실험은 hotspot 회귀로 폐기). Native65, 48 viewport paired exact/101352 distinct records. 24회 host allocation 898→882MB, near p50 254→242/217→213ms; p95 한 번 회귀, 한 번 개선. Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 47단계 (ADR-0082)
 
 고정 래스터 encode scratch 재사용, zlib reset+close, compressed prefix detached. Native64, 480 brush pairs exact journal/reopen. Caller-thread allocation 726→560MB/240획(-22.9%), p95 16.67→11.56 /13.71→10.57ms (두 번째 p50 소폭 회귀, 물리 지연 아님). Android CI 대기.

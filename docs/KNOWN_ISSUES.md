@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 vector output native transfer scratch (ADR-0083)
+
+Native65/48 exact, 24회 host allocation 약15.5~15.7MB 감소. Full cold p95 329→350/349→343ms, 회귀 포함; 여전히 밀집 cold 10ms 미충족. 물리 S Pen 미확인, Android CI 대기.
+
 ## 2026-12-29 래스터 encoder scratch (ADR-0082)
 
 Native64/480 brush pairs byte exact. 고정 ~525KiB Java workspace+zlib native, 기존 cache budget과 별도. Host 누적 allocation -22.9%; p95 10.57~11.56ms, physical input/display 미측정. Android CI 대기.
