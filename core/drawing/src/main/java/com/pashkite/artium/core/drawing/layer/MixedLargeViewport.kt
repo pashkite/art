@@ -59,6 +59,14 @@ internal class MixedLargeViewport(
         private set
     init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
 
+    /** The caller binds the intended stores; only layout dimensions and referenced raster IDs are known here. */
+    fun render(layout:MixedLayerLayout,left:Int,top:Int,width:Int,height:Int,
+               background:Int=0,isCurrent:()->Boolean={true}):Bitmap {
+        val frozen=layout.detached()
+        require(frozen.width==raster.width && frozen.height==raster.height) { "Mixed layout dimensions differ" }
+        return render(frozen.forViewport(),left,top,width,height,background,isCurrent)
+    }
+
     fun render(layers: List<Layer>, left:Int, top:Int, width:Int, height:Int,
                background:Int=0, isCurrent:()->Boolean={true}):Bitmap = synchronized(raster) {
         synchronized(vector) {
