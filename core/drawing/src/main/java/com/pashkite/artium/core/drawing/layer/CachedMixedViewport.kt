@@ -21,6 +21,7 @@ internal class CachedMixedViewport(
     replayVectorAppends:Boolean=true,
     private val reuseRasterEdits:Boolean=true,
     private val preciseRasterDamage:Boolean=true,
+    private val rememberDisjointFrames:Boolean=true,
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
@@ -94,6 +95,31 @@ internal class CachedMixedViewport(
             else DirtyPatch.Full
     }
     private var previous:Frame?=null
+    // All retained frames share one exact store/layout/background state.
+    // Prior retained bytes remain within the original 1M-pixel frame budget.
+    private val frames=LinkedHashMap<Region,Frame>(8,.75f,true)
+    private var frameState:State?=null
+    internal var retainedFrameBytes=0L
+        private set
+    internal val retainedFrameCount get()=frames.size
+    internal var lastExactFrameHit=false
+        private set
+    private fun remember(frame:Frame) {
+        if(!rememberDisjointFrames || !reuseOverlap) { previous=frame;return }
+        if(frameState!=frame.state) {
+            frames.clear();retainedFrameBytes=0;frameState=frame.state
+        }
+        val canonical=frame.copy(state=checkNotNull(frameState))
+        previous=canonical
+        frames.put(canonical.region,canonical)?.let { retainedFrameBytes-=it.pixels.size }
+        retainedFrameBytes+=canonical.pixels.size
+        // Bound metadata as well as bytes; reserve a small per-entry allowance
+        // separately via the hard count. 4MiB packed bytes is the old maximum.
+        while(frames.size>16 || retainedFrameBytes>4L*1024*1024) {
+            val victim=frames.keys.first()
+            retainedFrameBytes-=checkNotNull(frames.remove(victim)).pixels.size
+        }
+    }
     internal var lastReusedPixels=0
         private set
     internal var lastRenderedPixels=0
@@ -121,7 +147,7 @@ internal class CachedMixedViewport(
 
     fun render(layers:List<MixedLargeViewport.Layer>,left:Int,top:Int,width:Int,height:Int,
                background:Int=0,isCurrent:()->Boolean={true}):Bitmap=synchronized(raster) {
-        synchronized(vector) {
+        synchronized(vector) vectorLock@{
             require(width in 1..2048 && height in 1..2048 && width.toLong()*height<=1024L*1024)
             require(left in 0..raster.width-width && top in 0..raster.height-height && layers.size<=4096)
             val ordered=layers.toList()
@@ -140,6 +166,19 @@ internal class CachedMixedViewport(
             // Failed/rolled back commits restore the prior length and state;
             // compaction writes a separate file, never truncates this open store.
             val state=State(raster.bytesOnDisk,vector.currentRevision(),ordered,background)
+            lastExactFrameHit=false
+            if(reuseOverlap && rememberDisjointFrames && frameState==state) {
+                val hit=frames[region]
+                if(hit!=null) {
+                    lastReusedPixels=width*height;lastRenderedPixels=0
+                    val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+                    try {
+                        writePacked(out,hit.pixels);checkCurrent()
+                        previous=hit;lastExactFrameHit=true
+                        return@vectorLock out
+                    } catch(t:Throwable) { out.recycle();throw t }
+                }
+            }
             val prior=previous?.takeIf { reuseOverlap }
             val old=prior?.takeIf { it.state==state }
             val editPatch=prior?.let { dirtyPatch(it,state,region) } ?: DirtyPatch.Full
@@ -165,7 +204,7 @@ internal class CachedMixedViewport(
                 try {
                     writePacked(out,bytes)
                     checkCurrent()
-                    previous=Frame(region,state,bytes)
+                    remember(Frame(region,state,bytes))
                     out
                 } catch(t:Throwable) { out.recycle();throw t }
             } else if(old!=null && intersection==region && old.region==region) {
@@ -180,7 +219,7 @@ internal class CachedMixedViewport(
                     if(reuseOverlap) {
                         val pixels=readPacked(full)
                         checkCurrent()
-                        previous=Frame(region,state,pixels)
+                        remember(Frame(region,state,pixels))
                     }
                     full
                 } catch(t:Throwable) { full.recycle();throw t }
@@ -216,7 +255,7 @@ internal class CachedMixedViewport(
                 try {
                     writePacked(out,pixels)
                     checkCurrent()
-                    previous=Frame(region,state,pixels)
+                    remember(Frame(region,state,pixels))
                     out
                 } catch(t:Throwable) { out.recycle();throw t }
             }

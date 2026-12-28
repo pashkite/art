@@ -151,3 +151,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0066: 실제 clipping 4096 specs/100862 strokes cold p95 198.53~201.21ms, near 211.87~235.12ms로 10ms 미달. Viewport rectangle crop은 정확한 픽셀 테스트 검증, 모든 레이어가 한 화면에 밀집된 상황/실제 GPU·S Pen 미검증. 기존 제품 한도 유지.
 
 - ADR-0067: 1000 populated hotspot layers 반복 near median 13.52~14.62ms, p95 55.08~64.53ms. Fresh cold near median626ms, 전체 p95 835.99ms(이전751.44ms 대비 회귀). Far 반복 median 일부 악화, cache weight는 추정값이지 RSS 아님. 물리 입력 및 일반 Studio 통합 미완.
+
+- ADR-0068: same-state disjoint cached revisit p95 1.14~1.58ms는 캐시 히트/복사만 해당. First four unseen view p95 376~403ms(4개 표본), 수정/미방문 프레임·실제 S펜 지연 10ms 미충족/미측정. 4MiB packed cap, 일반 Studio 미연동.

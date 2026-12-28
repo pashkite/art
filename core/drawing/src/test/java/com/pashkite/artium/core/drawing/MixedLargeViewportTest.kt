@@ -659,4 +659,46 @@ class MixedLargeViewportTest {
             }
         }
     }
+
+    @Test fun exactDisjointFramesReuseWithinByteBudgetAndNeverAcrossEdits() {
+        SparseTileJournal.open(File(folder.root,"frames.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val raster=r.addLayer("paint");val mask=r.addLayer("mask")
+            installRaster(r,raster,0);installRaster(r,mask,2)
+            DiskVectorStrokeStore.create(File(folder.root,"frames.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val row=stroke("frame","v1",0xff443388,0)
+                v.append(listOf(row))
+                var layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(raster)),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),maskRasterId=mask,clipping=true))
+                val full=CachedMixedViewport(r,v,rememberDisjointFrames=false)
+                val fast=CachedMixedViewport(r,v)
+                val coords=listOf(0 to 0,4096 to 4096,8192 to 8192,39488 to 39488)
+                fun verify(i:Int,bg:Int=0):IntArray {
+                    val (x,y)=coords[i]
+                    val a=full.render(layers,x,y,512,512,bg);val b=fast.render(layers,x,y,512,512,bg)
+                    return try { pixels(a).also { assertArrayEquals(it,pixels(b));assertTrue(fast.retainedFrameBytes<=4L*1024*1024) } }
+                    finally { a.recycle();b.recycle() }
+                }
+                repeat(4) { verify(it);assertFalse(fast.lastExactFrameHit) }
+                assertEquals(4,fast.retainedFrameCount)
+                repeat(8) { verify(it%4);assertTrue(fast.lastExactFrameHit);assertEquals(0,fast.lastRenderedPixels) }
+                v.replace(row.copy(style=row.style.copy(colorArgb=0xffcc9933)))
+                verify(3);assertFalse(fast.lastExactFrameHit);assertEquals(1,fast.retainedFrameCount)
+                verify(0);assertFalse(fast.lastExactFrameHit)
+                verify(3);assertTrue(fast.lastExactFrameHit)
+                assertTrue(v.undo());verify(0);assertFalse(fast.lastExactFrameHit)
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(raster,0,0),IntArray(SparseTileJournal.PIXELS) {0xff778899.toInt()})))
+                verify(0);assertFalse(fast.lastExactFrameHit)
+                layers=layers.reversed();verify(3);assertFalse(fast.lastExactFrameHit)
+                verify(3,Color.WHITE);assertFalse(fast.lastExactFrameHit)
+                var checks=0
+                assertTrue(runCatching { fast.render(layers,coords[3].first,coords[3].second,512,512,Color.WHITE) { ++checks<2 } }
+                    .exceptionOrNull() is CancellationException)
+                verify(3,Color.WHITE);assertTrue(fast.lastExactFrameHit)
+                // A fifth full frame evicts least recent, and a 1M px frame
+                // consumes the entire byte budget without retaining other data.
+                fast.render(layers,0,0,1024,1024,Color.WHITE).recycle()
+                assertEquals(1,fast.retainedFrameCount);assertEquals(4L*1024*1024,fast.retainedFrameBytes)
+            }
+        }
+    }
 }

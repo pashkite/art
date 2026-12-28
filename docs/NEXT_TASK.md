@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 33단계 이후
+
+- ADR-0068: 동일 상태 분리 frame LRU(기존 4MiB, 16 entries). Native50 + 실제 80 paired exact; 36/40 hits 두 번, warm revisit p95 22.18→1.14 /32.30→1.58ms. Cold/수정/물리 입력 별도.
+- 다음: 다른 viewport의 raster/vector 변경이 해당 frame과 확실히 겹치지 않는 경우에만 revision 재사용 검증(UNKNOWN/만료/history/layout 변경 fail closed) 또는 mixed store identity 및 안전한 작업 소유권 검증. 글로벌 atomic undo, 일반 Studio, physical S Pen 여전히 미완; 기존 제품 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 32단계 이후
 
 - ADR-0067 compact exact vector cache, native49 회귀 + 실제 80 반복/20 fresh cold exact. Near 반복 median 513~536→13.52~14.62ms, 전체 p95 749~763→42.89~51.54. Cold 전체 p95 회귀, far 반복 median 일부 회귀, 실제 입력 10ms 미충족.
