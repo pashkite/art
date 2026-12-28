@@ -520,3 +520,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 관리형 ATP1 세션, 레이어 이동·투명도·가시성·Undo/Redo, native brush 40K 경계·재열기, 기존 코어 테스트까지 직접 JDK21/Kotlin2.1.21/API36 컴파일 후 API35 Robolectric native graphics 및 실제 폰트 자산 resource APK를 사용한 코어 208개 검사 전수 통과.
 - Debug 빌드에만 별도 런처(Artium 대형 캔버스 Lab) 추가. 40,000×40,000 고정 실험 문서를 앱 전용 독립 .atj 파일에 저장하고 기존 Studio 작품은 접근하지 않는다. 입력 중 UI는 단순 선 미리보기, 펜을 떼면 작업 스레드에서 실제 타일 렌더·커밋·viewport 생성. 레이어 선택/추가/표시/투명도, 지우기, Undo/Redo, 좌표 이동, 재열기. 제한된 브러시와 normal 합성만 실험하며, 정식 Studio 기능 또는 실기기 10ms 달성 주장이 아니다.
 - CI 기기 검사에 debug APK 설치, 별도 실험 화면 시작, 터치 스트로크 저장, 프로세스 강제 종료 후 같은 저널 길이로 재열기를 검증하는 smoke 추가. E2E CI 대기. UI 소스의 독립 API36 Kotlin 컴파일 및 manifest/Python 구문 검사는 통과.
+
+### Experimental disk vector records (not yet Studio integration)
+- Private .avdb SQLite storage uses bounded compressed/checksummed complete stroke records, including raw pressure/tilt and edited render points. Atomic batch append/edit/delete, stable ordered paging, revision-bound cursors and a hierarchical centerline grid. Unknown geometry is retained, broad regions fall back to layer scan. Centerline index is deliberately not a brush footprint index.
+- Regression cases exercise native SQLite, reopening, negative/cross-cell coordinates, mutation/duplicate rollback, payload corruption and oversize rejection. Store is isolated and no production canvas limit or artwork format is changed. Actual renderer/undo integration, realistic million-stroke benchmarks and real-device latency remain separate verification gates.
