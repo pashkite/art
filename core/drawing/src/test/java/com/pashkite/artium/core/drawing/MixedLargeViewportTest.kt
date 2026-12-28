@@ -139,4 +139,59 @@ class MixedLargeViewportTest {
             }
         }
     }
+    @Test fun sparseEmptySourcesAndEmptyClippingBasesAreExactForEveryBlendMode() {
+        SparseTileJournal.open(File(folder.root,"sparse.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint"); val empty=r.addLayer("empty"); val remote=r.addLayer("remote")
+            val zeroMask=r.addLayer("empty mask")
+            installRaster(r,a,0)
+            r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(remote,0,0),
+                IntArray(SparseTileJournal.PIXELS) { 0xff223344.toInt() })))
+            // Caller-supplied visibility must win over hidden store metadata.
+            r.updateLayer(r.layers().first { it.id==a }.copy(visible=false,opacity=0f))
+            DiskVectorStrokeStore.create(File(folder.root,"sparse.avdb"),lineartOnly=true).use { v ->
+                v.append(listOf(stroke("line","v1",0xffcc3355,0)))
+                val fast=MixedLargeViewport(r,v)
+                val slow=MixedLargeViewport(r,v,skipEmptySources=false)
+                val paint=MixedLargeViewport.Source.Raster(a)
+                val line=MixedLargeViewport.Source.Vector("v1")
+                for(mode in BlendModeType.entries) {
+                    val layers=listOf(
+                        MixedLargeViewport.Layer(paint,opacity=.7f),
+                        MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(empty),blend=mode),
+                        MixedLargeViewport.Layer(line,blend=mode,clipping=true),
+                        MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("empty"),clipping=true),
+                        MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(remote),blend=mode),
+                        MixedLargeViewport.Layer(line,clipping=true),
+                        MixedLargeViewport.Layer(line,maskRasterId=zeroMask,blend=mode),
+                        MixedLargeViewport.Layer(paint,clipping=true),
+                        MixedLargeViewport.Layer(paint,blend=mode,opacity=.4f),
+                        MixedLargeViewport.Layer(line,opacity=.8f,blend=mode,clipping=true))
+                    val expected=slow.render(layers,originX,originY,w,h,Color.WHITE)
+                    val actual=fast.render(layers,originX,originY,w,h,Color.WHITE)
+                    try {
+                        assertArrayEquals("empty source blend $mode",pixels(expected),pixels(actual))
+                        assertTrue(fast.lastSourcesSkipped>=7)
+                        assertEquals(layers.size,slow.lastSourcesRendered)
+                    } finally { expected.recycle();actual.recycle() }
+                }
+                // The first, empty orphan clipping layer must establish an empty base.
+                val orphan=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("empty"),clipping=true),
+                    MixedLargeViewport.Layer(line,clipping=true))
+                val actual=fast.render(orphan,originX,originY,w,h)
+                try { assertTrue(pixels(actual).all { it==0 }); assertEquals(0,fast.lastSourcesRendered) }
+                finally { actual.recycle() }
+                // Delete/undo of the only vector record must change global occupancy immediately.
+                v.remove("line")
+                val deleted=fast.render(listOf(MixedLargeViewport.Layer(line)),originX,originY,w,h)
+                try { assertEquals(0,fast.lastSourcesRendered); assertTrue(pixels(deleted).all { it==0 }) }
+                finally { deleted.recycle() }
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(empty,originX/256,originY/256),
+                    IntArray(SparseTileJournal.PIXELS) { 0xff224488.toInt() })))
+                val painted=fast.render(listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(empty))),originX,originY,w,h)
+                try { assertEquals(1,fast.lastSourcesRendered); assertTrue(pixels(painted).any { it ushr 24!=0 }) }
+                finally { painted.recycle() }
+            }
+        }
+    }
+
 }

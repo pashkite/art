@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 internal class MixedLargeViewport(
     private val raster: SparseTileJournal,
     private val vector: DiskVectorStrokeStore,
+    private val skipEmptySources:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -50,6 +51,10 @@ internal class MixedLargeViewport(
         private const val MAX_LAYERS=4096
     }
     private val viewport=DiskVectorViewport(vector)
+    internal var lastSourcesRendered=0
+        private set
+    internal var lastSourcesSkipped=0
+        private set
     init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
 
     fun render(layers: List<Layer>, left:Int, top:Int, width:Int, height:Int,
@@ -68,6 +73,20 @@ internal class MixedLargeViewport(
                 if(!isCurrent()) throw CancellationException("Superseded mixed viewport")
             }
             checkCurrent()
+            lastSourcesRendered=0; lastSourcesSkipped=0
+            val occupied=if(skipEmptySources) {
+                val relevant=HashSet<Long>()
+                ordered.forEach { layer ->
+                    (layer.source as? Source.Raster)?.let { relevant.add(it.layerId) }
+                    layer.maskRasterId?.let(relevant::add)
+                }
+                raster.occupiedLayersInRegion(left,top,width,height,relevant)
+            } else emptySet()
+            val nonemptyVector=HashMap<String,Boolean>()
+            fun emptySource(source:Source):Boolean=skipEmptySources && when(source) {
+                is Source.Raster -> source.layerId !in occupied
+                is Source.Vector -> !nonemptyVector.getOrPut(source.layerId) { vector.hasAnyStroke(source.layerId) }
+            }
             var rasterPixels:IntArray?=null
             fun rasterBitmap(id:Long):Bitmap {
                 val pixels=rasterPixels ?: IntArray(width*height).also { rasterPixels=it }
@@ -83,6 +102,8 @@ internal class MixedLargeViewport(
             }
             val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
             var base:Bitmap?=null
+            // A real, fully transparent base is NOT the same as no clipping base.
+            var emptyBase=false
             var succeeded=false
             try {
                 out.eraseColor(background)
@@ -92,6 +113,21 @@ internal class MixedLargeViewport(
                 for(layer in ordered) {
                     checkCurrent()
                     if(!layer.visible) continue
+                    val hasBase=base!=null || emptyBase
+                    val clippedHere=layer.clipping && hasBase
+                    val transparent=if(skipEmptySources) (clippedHere && emptyBase) ||
+                        (layer.maskRasterId!=null && layer.maskRasterId !in occupied) ||
+                        emptySource(layer.source) else false
+                    if(transparent || (skipEmptySources && layer.opacity==0f && !needsBase)) {
+                        lastSourcesSkipped++
+                        // Transparent source-over has no effect in every supported blend;
+                        // still update the clipping base if this layer would create one.
+                        if(needsBase && !clippedHere) {
+                            base?.recycle(); base=null; emptyBase=true
+                        }
+                        continue
+                    }
+                    lastSourcesRendered++
                     var own:Bitmap?=picture(layer.source)
                     try {
                         checkCurrent()
@@ -117,6 +153,7 @@ internal class MixedLargeViewport(
                             if(needsBase) {
                                 base?.recycle()
                                 base=own
+                                emptyBase=false
                                 own=null
                             }
                         }
