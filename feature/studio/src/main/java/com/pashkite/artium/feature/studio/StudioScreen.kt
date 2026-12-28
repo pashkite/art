@@ -670,9 +670,9 @@ private fun DrawingWorkspaceContent(
                     ) {
                         Text("레이어 (${canvasState.layers.size}/64)", style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AssistChip(onClick = { viewModel.addLayer(LayerType.RASTER) }, label = { Text("+래스터") })
-                            AssistChip(onClick = { viewModel.addLayer(LayerType.VECTOR) }, label = { Text("+벡터") })
-                            AssistChip(onClick = viewModel::addOneTapColoringLayer, label = { Text("채색 레이어") })
+                            AssistChip(enabled = canvasState.layers.size < 64, onClick = { viewModel.addLayer(LayerType.RASTER) }, label = { Text("+래스터") })
+                            AssistChip(enabled = canvasState.layers.size < 64, onClick = { viewModel.addLayer(LayerType.VECTOR) }, label = { Text("+벡터") })
+                            AssistChip(enabled = canvasState.layers.size < 64, onClick = viewModel::addOneTapColoringLayer, label = { Text("채색 레이어") })
                         }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 520.dp)) {
                             items(canvasState.layers.reversed(), key = { it.id }) { layer ->

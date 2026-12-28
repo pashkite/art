@@ -51,6 +51,29 @@ class StudioViewModelTest {
     }
 
     @Test
+    fun coloringLayerCannotExceedArchiveLayerLimit() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val vm = StudioViewModel(ctx, FakeProjectRepository(), FakeSettingsRepository(), testDispatcher)
+        advanceUntilIdle()
+        vm.createNewProjectEntry("레이어 제한", ProjectType.FREE_DRAWING, 8, 8)
+        advanceUntilIdle()
+        repeat(62) { vm.addLayer(LayerType.VECTOR) }
+        val before = vm.drawingController.state.value
+        assertThat(before.layers).hasSize(63)
+        vm.addOneTapColoringLayer()
+        val full = vm.drawingController.state.value
+        assertThat(full.layers).hasSize(64)
+        assertThat(full.layers[62].type).isEqualTo(LayerType.RASTER)
+        assertThat(full.layers[63].id).isEqualTo(before.activeLayerId)
+        assertThat(full.activeLayerId).isEqualTo(full.layers[62].id)
+        vm.addOneTapColoringLayer()
+        vm.addLayer(LayerType.VECTOR)
+        assertThat(vm.drawingController.state.value.layers).isEqualTo(full.layers)
+        assertThat(vm.drawingController.state.value.revision).isEqualTo(full.revision)
+        assertThat(vm.uiState.value.statusBannerKo).contains("64")
+    }
+
+    @Test
     fun beginnerToAdvancedToggle_preservesCanvasStateAndLayers() = runTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val fakeSettings = FakeSettingsRepository()
