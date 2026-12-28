@@ -27,6 +27,46 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     private val session = UUID.randomUUID().toString()
     private var revision = 0L
 
+    /**
+     * Local to one synchronized viewport request. Stable seq + store session
+     * + revision identifies a payload; never retained across edits/renders.
+     * Raw JSON length is conservative accounting input, not a JVM heap byte
+     * measurement. Both the retained input length and entry count are bounded.
+     */
+    internal class DecodeMemo internal constructor(
+        val session: String, val revision: Long, private val budget: Int,
+    ) {
+        private data class Entry(val raw: Int, val record: StrokeRecord)
+        private val cache=HashMap<Long,Entry>()
+        var retainedBytes=0
+            private set
+        var decoded=0
+            private set
+        var reused=0
+            private set
+        val size get()=cache.size
+
+        internal fun resolve(seq:Long,raw:Int,load:()->StrokeRecord):StrokeRecord {
+            cache[seq]?.let {
+                check(it.raw==raw) { "Vector record changed within a read revision" }
+                reused++
+                return it.record
+            }
+            val record=load()
+            decoded++
+            if(cache.size<1024 && raw<=budget-retainedBytes) {
+                cache[seq]=Entry(raw,record)
+                retainedBytes+=raw
+            }
+            return record
+        }
+    }
+
+    @Synchronized internal fun newDecodeMemo(bytes:Int=4*1024*1024):DecodeMemo {
+        require(bytes in 0..8*1024*1024)
+        return DecodeMemo(session,revision,bytes)
+    }
+
     /** Conservative painted bounds, including old and new footprints for replacement. */
     internal data class DirtyRegion(val layer: String, val box: Box?)
     private data class Edit(val revision: Long, val regions: List<DirtyRegion>)
@@ -294,8 +334,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     }
 
     /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
-    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null): Page {
+    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null): Page {
         require(layer.isNotBlank())
+        if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
         if(token!=null) require(token.session==session && token.revision==revision && token.layer==layer && token.box==box) {
             "Vector page token is stale"
         }
@@ -326,8 +367,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 val raw=cursor.getInt(1)
                 require(raw in 1..VectorRecordCodec.MAX_RAW)
                 if(records.size==PAGE_LIMIT || bytes+raw>PAGE_BYTES) { more=true; break }
-                records+=VectorRecordCodec.decode(cursor.getBlob(2),raw)
-                last=cursor.getLong(0); bytes+=raw
+                val seq=cursor.getLong(0)
+                records+=if(memo==null) VectorRecordCodec.decode(cursor.getBlob(2),raw)
+                    else memo.resolve(seq,raw) { VectorRecordCodec.decode(cursor.getBlob(2),raw) }
+                last=seq; bytes+=raw
             }
         }
         return Page(records,if(more) PageToken(session,revision,layer,box,last) else null)

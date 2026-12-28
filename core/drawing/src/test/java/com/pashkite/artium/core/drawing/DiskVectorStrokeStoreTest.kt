@@ -81,6 +81,63 @@ class DiskVectorStrokeStoreTest {
         DiskVectorStrokeStore.open(file).use { s -> assertEquals(199,collect(s,"v").size) }
     }
 
+    @Test fun decodeMemoIsRevisionBoundAndDoesNotChangePageOrderOrBudget() {
+        val file=File(folder.root,"memo.avdb")
+        DiskVectorStrokeStore.create(file).use { s ->
+            val records=List(200) { record(it,250f,250f) }
+            s.append(records)
+            val memo=s.newDecodeMemo()
+            val first=s.read("v",memo=memo)
+            assertEquals(records.take(128),first.records)
+            assertEquals(128,memo.decoded)
+            val next=s.read("v",token=first.next,memo=memo)
+            assertEquals(records.drop(128),next.records)
+            val localized=s.read("v",DiskVectorStrokeStore.Box(240,240,270,270),memo=memo)
+            assertEquals(first.records,localized.records)
+            assertEquals(200,memo.decoded)
+            assertEquals(128,memo.reused)
+            assertEquals(200,memo.size)
+            assertTrue(memo.retainedBytes in 1..4*1024*1024)
+            val disabled=s.newDecodeMemo(0)
+            assertEquals(first.records,s.read("v",memo=disabled).records)
+            assertEquals(0,disabled.size)
+            assertEquals(0,disabled.retainedBytes)
+            val one=s.newDecodeMemo(VectorRecordCodec.encode(records.first()).rawBytes)
+            assertEquals(first.records,s.read("v",memo=one).records)
+            assertEquals(1,one.size)
+            s.replace(records.first().copy(style=style.copy(colorArgb=0xff445566)))
+            assertTrue(runCatching { s.read("v",memo=memo) }.isFailure)
+            assertEquals(0xff445566L,s.read("v").records.first().style.colorArgb)
+        }
+        DiskVectorStrokeStore.open(file).use { s ->
+            val earlier=s.newDecodeMemo()
+            DiskVectorStrokeStore.create(File(folder.root,"other.avdb")).use { other ->
+                assertTrue(runCatching { other.read("v",memo=earlier) }.isFailure)
+            }
+        }
+    }
+
+    @Test fun memoRetentionCapsEntryCountAcrossManyPages() {
+        val file=File(folder.root,"memo-limit.avdb")
+        DiskVectorStrokeStore.create(file).use { s ->
+            val records=List(1100) { record(it,250f,250f) }
+            records.chunked(512).forEach(s::append)
+            val memo=s.newDecodeMemo(8*1024*1024)
+            var token:DiskVectorStrokeStore.PageToken?=null
+            var offset=0
+            do {
+                val page=s.read("v",token=token,memo=memo)
+                assertEquals(records.drop(offset).take(page.records.size),page.records)
+                offset+=page.records.size
+                token=page.next
+            } while(token!=null)
+            assertEquals(1100,offset)
+            assertEquals(1024,memo.size)
+            assertEquals(1100,memo.decoded)
+            assertTrue(memo.retainedBytes in 1..8*1024*1024)
+        }
+    }
+
     @Test fun recordBudgetRejectsOversizedStrokeWithoutPartialBatch() {
         val file=File(folder.root,"test.avdb")
         DiskVectorStrokeStore.create(file).use { s ->

@@ -52,17 +52,22 @@ internal object VectorViewportAdmission {
  * Canonical tile coordinates make overlapping pan requests pixel-identical.
  * This is a new render path, not a migration of old Studio vector raster pixels.
  */
-internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32) {
+internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32,
+                                  private val decodeMemoBytes: Int=4*1024*1024) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private val cache=LinkedHashMap<Key,IntArray>(16,.75f,true)
     private var cacheRevision=-1L
     internal var lastRenderedTiles = 0
         private set
+    internal var lastDecodedRecords=0
+        private set
+    internal var lastReusedRecords=0
+        private set
     private val layerMargins=HashMap<String,Int>()
     init {
         require(store.lineartOnly) { "A general vector file has no proven brush footprint bound" }
-        require(cacheTiles in 0..64)
+        require(cacheTiles in 0..64 && decodeMemoBytes in 0..8*1024*1024)
     }
 
     /** One work surface and one native transfer buffer for the entire viewport, not one allocation per tile. */
@@ -82,7 +87,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         override fun close() { bitmap?.recycle();bitmap=null;bytes=null }
     }
 
-    private fun tile(key:Key,scratch:Scratch,isCurrent: () -> Boolean):IntArray {
+    private fun tile(key:Key,scratch:Scratch,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent: () -> Boolean):IntArray {
         cache[key]?.let { return it }
         lastRenderedTiles++
         val left=key.col*SIDE;val top=key.row*SIDE
@@ -101,7 +106,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             var token: DiskVectorStrokeStore.PageToken?=null
             do {
                 ensureCurrent(isCurrent)
-                val page=store.read(key.layer,candidates,token)
+                val page=store.read(key.layer,candidates,token,memo)
                 page.records.forEach { stroke ->
                     ensureCurrent(isCurrent)
                     val margin=VectorViewportAdmission.requireSupported(stroke)
@@ -161,11 +166,13 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheRevision=revision
         }
         lastRenderedTiles=0
+        lastDecodedRecords=0; lastReusedRecords=0
+        val memo=store.newDecodeMemo(decodeMemoBytes)
         val pixels=IntArray(width*height)
         Scratch().use { scratch ->
         for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
             ensureCurrent(isCurrent)
-            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,isCurrent)
+            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent)
             val x0=maxOf(left,col*SIDE);val y0=maxOf(top,row*SIDE)
             val x1=minOf(left+width,(col+1)*SIDE);val y1=minOf(top+height,(row+1)*SIDE)
             for(y in y0 until y1) {
@@ -175,6 +182,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         }
         }
         ensureCurrent(isCurrent)
+        lastDecodedRecords=memo.decoded; lastReusedRecords=memo.reused
         val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try { NativeRasterPixels.write(out,pixels) } catch(t:Throwable) { out.recycle();throw t }
         out

@@ -56,8 +56,10 @@ class DiskVectorDenseProbe {
                 s.append((begin until minOf(count,begin+128)).map(::record))
             }
             println("dense actual records=$count points=${count.toLong()*pointCount} hotspot=$dense 2048px-long=$long insertMs=${(System.nanoTime()-start)/1e6} dbBytes=${file.length()}")
-            val renderer=DiskVectorViewport(s,cacheTiles=32)
-            val noCache=DiskVectorViewport(s,cacheTiles=0)
+            val memoBytes=System.getProperty("artium.vector.dense.memoBytes","4194304").toInt()
+            println("decode memo raw budget=$memoBytes bytes")
+            val renderer=DiskVectorViewport(s,cacheTiles=32,decodeMemoBytes=memoBytes)
+            val noCache=DiskVectorViewport(s,cacheTiles=0,decodeMemoBytes=memoBytes)
             fun queryCount(x:Int,y:Int):Pair<Int,Double> {
                 val m=s.lineartMargin("lineart")
                 val box=DiskVectorStrokeStore.Box(x-m,y-m,x+512+m,y+512+m)
@@ -82,6 +84,7 @@ class DiskVectorDenseProbe {
                 val cold=ArrayList<Double>()
                 val warm=ArrayList<Double>()
                 var painted=0
+                var decoded=0L; var reused=0L
                 val digest=java.security.MessageDigest.getInstance("SHA-256")
                 repeat(16) { i ->
                     val left=if(hot) 19_200+(i%4)*256 else 512+(i%4)*8192
@@ -91,6 +94,7 @@ class DiskVectorDenseProbe {
                     var t=System.nanoTime()
                     val baseline=noCache.render("lineart",left,top,512,512,40_000,40_000)
                     cold+=(System.nanoTime()-t)/1e6
+                    decoded+=noCache.lastDecodedRecords; reused+=noCache.lastReusedRecords
                     val expected=pix(baseline)
                     val bytes=java.nio.ByteBuffer.allocate(expected.size*4)
                     bytes.asIntBuffer().put(expected)
@@ -104,6 +108,7 @@ class DiskVectorDenseProbe {
                 }
                 val mode=if(hot) "hotspot" else "distributed"
                 println("$mode candidates min=${candidates.minOrNull()} max=${candidates.maxOrNull()} painted=$painted/16 exact=16/16")
+                println("$mode cold decoded=$decoded reused=$reused")
                 println("$mode exact digest="+digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) })
                 stats("$mode query",sql);stats("$mode cold render",cold);stats("$mode warm render",warm)
                 if(hot) assertEquals(16,painted)

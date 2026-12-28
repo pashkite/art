@@ -548,3 +548,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 현대형 비샘플링 선화의 canonical 타일에 영향을 줄 수 없는 스탬프만 도포 생략. 타일 원점·거리 phase·스탬프 seed와 기존 brush/일반 Studio 호출 유지. 구형·지우개·샘플링/커스텀 팁은 불변이다.
 - 동일 40K 문서의 서로 다른 1만 개 48점 획(48만 원시 좌표), 밀집 1천 획 및 그중 100개 약 2048px 길이로 측정. Native API35 -Xmx512m 16 sample/region: 밀집 cold p95 750.39→346.03ms, warm 10.49→5.26ms, 분산 cold 96.28→97.87ms(개선 없음). 32/32 canonical 픽셀 SHA256 동일. 실제 펜 지연이 아니며 density cold는 10ms를 넘는다.
 - PR #56 head f420642의 Android/Device/Release CI 모두 SUCCESS. API36 에뮬레이터 core 9개 및 실제 40K 벡터 UI 검사 재통과 (Device 52310770300: X0 523 픽셀, pan X512 487 픽셀, undo/force-stop/redo/reopen 해시 일치). 병합용 최종 코드·문서 통합 검증 별도 확인.
+
+## 2026-12-28 디스크 벡터 11단계: 한 viewport 내 decoded record 재사용 (ADR-0046)
+- 동일 revision/session의 seq payload만 한 render 안에서 재사용. 기본 4MiB raw JSON 길이 합 및 1024개 부가 보관 상한; 페이지 순서/byte budget, 취소와 편집 후 캐시 격리 유지. JVM heap 바이트를 정확히 제한하거나 일반 Studio 경로를 바꾸는 기능은 아니다.
+- 동일 40K/1만 distinct 48점 획의 순차 독립 native API35 JVM -Xmx512m 비교: 밀집 cold decode 9353→5053(4300회 재사용); p95 327.50→285.07ms, warm 8.32→4.08ms. 분산 cold 88.26→101.33ms(개선 없음). 32/32 전체 premul 픽셀 해시 동일, 각각 cached와 동일. 18개 native 회귀 및 새 1024개 상한 포함 store suite 8개 통과. 새 PR의 Android 전체 CI 및 실제 device/merge 검증은 대기.
