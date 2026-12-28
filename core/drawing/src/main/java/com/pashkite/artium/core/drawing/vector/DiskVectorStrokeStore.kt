@@ -16,7 +16,8 @@ import kotlin.math.ceil
  * a proven brush margin (or read the full layer). Unknown geometry always passes.
  * Use one worker and one store instance per private .avdb file.
  */
-internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean) : Closeable {
+internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean, historyEnabled: Boolean) : Closeable {
+    private val history = if(historyEnabled) DiskVectorHistory(db) else null
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
     }
@@ -37,6 +38,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     companion object {
         private const val VERSION = 1
         private const val LINEART_APP_ID = 0x41564c31
+        private const val HISTORY_APP_ID = 0x41564831
         private const val MIN_LEVEL = 8
         private const val MAX_LEVEL = 18
         private const val UNKNOWN = -1
@@ -47,7 +49,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_QUERY_CELLS = 128
         private const val MAX_COORD = 131_072
         // Bounds remain integer and outward-rounded.
-        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false): DiskVectorStrokeStore {
+        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false): DiskVectorStrokeStore {
+            require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && diskBudget >= 1024*1024)
             require(path.createNewFile()) { "Cannot replace an existing vector document" }
             val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
@@ -61,24 +64,26 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     db.execSQL("CREATE INDEX cells_seq ON cells(seq)")
                     db.version=VERSION
                     if (lineartOnly) {
-                        db.execSQL("PRAGMA application_id=$LINEART_APP_ID")
+                        db.execSQL("PRAGMA application_id=${if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
                         db.execSQL("CREATE TABLE lineart_reach(layer TEXT PRIMARY KEY,margin INTEGER NOT NULL) WITHOUT ROWID")
                     }
+                    if(historyEnabled) DiskVectorHistory.createSchema(db)
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
-                return DiskVectorStrokeStore(db, lineartOnly)
+                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
-        fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false): DiskVectorStrokeStore {
+        fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false): DiskVectorStrokeStore {
+            require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && path.isFile && path.length() <= diskBudget)
             val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
             try {
                 require(db.version == VERSION) { "Unknown vector database version" }
                 val applicationId=db.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst()); it.getInt(0) }
-                require(applicationId == if (lineartOnly) LINEART_APP_ID else 0) { "Wrong vector store mode" }
+                require(applicationId == when { historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }) { "Wrong vector store mode" }
                 configure(db,diskBudget)
-                return DiskVectorStrokeStore(db,lineartOnly)
+                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -170,6 +175,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val layerMargins=HashMap<String,Int>()
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(records.size) else null
         change(dirty) {
+            val action=history?.begin()
             for (record in records) {
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
                 val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
@@ -180,8 +186,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
                 val seq=db.insertOrThrow("strokes",null,values(record,p,box))
                 index(seq,record.layerId,box)
+                if(action!=null) history?.record(action,seq,null,p)
             }
             layerMargins.forEach(::raiseLineartMargin)
+            if(action!=null) history?.finish(action)
         }
     }
 
@@ -204,6 +212,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val p=VectorRecordCodec.encode(record); val box=bounds(record)
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(2) else null
         change(dirty) {
+            val previous=history?.snapshot(record.strokeId)
+            val action=history?.begin()
             if (margin!=null) {
                 dirty?.add(oldDirty(record.strokeId))
                 dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
@@ -215,15 +225,59 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             check(db.update("strokes",values(record,p,box),"seq=?",arrayOf(seq.toString()))==1)
             index(seq,record.layerId,box)
             if(margin!=null) raiseLineartMargin(record.layerId,margin)
+            if(action!=null) {
+                check(previous?.seq==seq)
+                history?.record(action,seq,checkNotNull(previous).packed,p)
+                history?.finish(action)
+            }
         }
     }
 
     @Synchronized fun remove(id: String) {
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(1) else null
         change(dirty) {
+            val previous=history?.snapshot(id)
+            val action=history?.begin()
             if (dirty!=null) dirty.add(oldDirty(id))
             require(db.delete("strokes","id=?",arrayOf(id))==1) { "Unknown stroke" }
+            if(action!=null) {
+                val old=checkNotNull(previous)
+                history?.record(action,old.seq,old.packed,null)
+                history?.finish(action)
+            }
         }
+    }
+
+    @Synchronized fun undo(): Boolean = replay(false)
+    @Synchronized fun redo(): Boolean = replay(true)
+
+    private fun replay(redo: Boolean): Boolean {
+        val log=checkNotNull(history) { "Undo history was not enabled for this document" }
+        val action=log.next(redo) ?: return false
+        val dirty=ArrayList<DirtyRegion>()
+        change(dirty) {
+            log.replay(action,redo) { step ->
+                val expected=if(redo) step.before else step.after
+                val target=if(redo) step.after else step.before
+                log.requireUnchanged(step.seq,expected)
+                if(expected!=null) {
+                    val record=VectorRecordCodec.decode(expected.bytes,expected.rawBytes)
+                    dirty.add(oldDirty(record.strokeId))
+                    check(db.delete("strokes","seq=?",arrayOf(step.seq.toString()))==1)
+                }
+                if(target!=null) {
+                    val record=VectorRecordCodec.decode(target.bytes,target.rawBytes)
+                    val margin=VectorViewportAdmission.requireSupported(record)
+                    val box=bounds(record)
+                    val values=values(record,target,box).apply { put("seq",step.seq) }
+                    check(db.insertOrThrow("strokes",null,values)==step.seq)
+                    index(step.seq,record.layerId,box)
+                    raiseLineartMargin(record.layerId,margin)
+                    dirty.add(DirtyRegion(record.layerId,inflated(box,margin)))
+                }
+            }
+        }
+        return true
     }
 
     private fun requested(box: Box): List<Triple<Int,Int,Int>>? {

@@ -531,3 +531,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - [CLIP STUDIO PAINT](https://help.clip-studio.com/en-us/manual_en/180_layers/Vector_layers.htm): 벡터 선 편집, 굵기 변경, 교차점 eraser. 채우기·gradient·색 혼합은 래스터. [ibisPaint](https://ibispaint.com/lecture/index.jsp?no=191): 벡터 선화/래스터 채색 역할 분리. [Adobe Fresco](https://helpx.adobe.com/au/fresco/desktop/draw-paint-animate-and-share/layers.html): 브러시 종류에 따른 픽셀/벡터 레이어와 명시적 rasterize.
 - [Krita 성능 설정](https://docs.krita.org/en/reference_manual/preferences/performance_settings.html): RAM 예산, 오래된 undo 디스크 이전, swap 한도. [Procreate 레이어 한도](https://help.procreate.com/articles/YB7CjQ-maximum-layer-limit): 캔버스 픽셀 및 기기 RAM에 따른 한도. 상용 제품의 비공개 구현은 추정하지 않는다.
 - Artium: 선화는 편집 가능한 벡터, 채색/텍스처/색 혼합은 래스터, 벡터 원본 및 래스터 희소 타일은 디스크에서 페이지 단위로 접근. 기본 문서 호환성을 유지하고 사용자가 명시적으로 레이어 종류를 선택하도록 한다. 브러시별 지원 여부와 필요한 경우 채색 레이어 추가를 명확히 안내. 40K 크기 및 수백만 획의 실기기 10ms 목표는 리소스 예산과 실제 측정에 따라 단계적으로 검증하며 무조건 보장하지 않는다.
+
+## 2026-12-28 디스크 벡터 단계 4~8 (ADR-0039~0043)
+- 4~7단계(#49~#53) main 병합/Android·Release CI 통과. 선화/채색 레이어를 명시적으로 구분하고 기존 일반 Studio 한도를 유지. 허용된 기본 선화 브러시만 대상으로 고정 canonical 256px 타일 및 도포 여백, bounded cache, 변경된 타일만 무효화, 최신 요청 우선 백그라운드 worker를 추가했다. 일반 Studio에는 디스크 벡터 렌더러를 연결하지 않았다.
+- #48 실제 1,000만 distinct 2점 기록 저장/조회: 4,191,424,512B, 삽입 847.453초, 재열기 27.267ms, 1,000회 512² 조회 p95 55.0718ms. 전체 렌더링은 별개다.
+- #52 실제 100만 2점 기록/단일층/40K, native API35 512²: cold p95 93.14ms, warm p95 6.68ms. 100개 국소 편집 후 commit p95 6.00ms, 1/4 타일 갱신 p95 16.15ms vs 무캐시 p95 40.24ms, 100/100 canonical 픽셀 동일. 실기기 S펜 지연은 미확인.
+- 8단계(#54) opt-in history mode, stroke/공간 색인/undo cursor를 동일 SQLite 트랜잭션에 저장. 지워진 획의 원래 seq와 순서를 복원하며 최근 128개 행동·64MiB raw+packed 예산(파일/WAL 부가 공간 제외)을 유지한다. 중간 획 제거/복원 픽셀 동일, 재열기 cursor/redo, 실패 rollback, redo 분기·보존 개수·손상 predecessor 검사: 독립 API35 native JUnit 15개 통과. #54 통합 head 830703d의 Android/Device/Release CI 모두 통과; 이 문서 갱신 이후 최종 통합 CI 및 병합 검증은 별도로 필요하다.
+- 이전 .avdb 또는 .artium을 자동 변환하지 않는다. 기존 사용자 작품과 키는 그대로 보존한다. 대형 실험 저장/렌더러를 일반 라이브 Studio에 통합하기 전 실제 touch/재열기/UI, 혼합 래스터·벡터 합성/마스크·레이어 순서, 실제 밀집 장획·캐시 초과·실기기 입력을 검증할 것.

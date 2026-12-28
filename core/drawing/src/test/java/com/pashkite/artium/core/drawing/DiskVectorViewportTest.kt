@@ -205,4 +205,39 @@ class DiskVectorViewportTest {
         }
     }
 
+    @Test fun durableUndoRedoRestoresOverlappingPaintAndInvalidatesOnlyDirtyTile() {
+        val file=File(dir.root,"paint-history.avdb")
+        val a=stroke("a",listOf(Vec2(80f,80f),Vec2(150f,150f)),0xffaa0000,width=20f)
+        val b=stroke("b",listOf(Vec2(80f,150f),Vec2(150f,80f)),0xff0000aa,width=20f)
+        val c=stroke("c",listOf(Vec2(60f,110f),Vec2(180f,110f)),0xff00aa00,width=20f)
+        fun pixels(renderer:DiskVectorViewport):IntArray {
+            val bitmap=renderer.render("v",0,0,512,512,40_000,40_000)
+            return try { IntArray(512*512).also { NativeRasterPixels.read(bitmap,it,512) } }
+            finally { bitmap.recycle() }
+        }
+        lateinit var original:IntArray
+        lateinit var removed:IntArray
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
+            store.append(listOf(a,b,c))
+            val view=DiskVectorViewport(store)
+            original=pixels(view)
+            store.remove(b.strokeId)
+            removed=pixels(view)
+            assertFalse(original.contentEquals(removed))
+            assertTrue(store.undo())
+            assertArrayEquals(original,pixels(view))
+            assertEquals(1,view.lastRenderedTiles)
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { store ->
+            val view=DiskVectorViewport(store)
+            assertArrayEquals(original,pixels(view))
+            assertTrue(store.redo())
+            assertArrayEquals(removed,pixels(view))
+            assertEquals(1,view.lastRenderedTiles)
+            assertTrue(store.undo())
+            assertArrayEquals(original,pixels(view))
+            assertEquals(1,view.lastRenderedTiles)
+        }
+    }
+
 }
