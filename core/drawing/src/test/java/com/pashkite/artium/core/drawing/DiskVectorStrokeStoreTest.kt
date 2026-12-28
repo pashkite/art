@@ -89,4 +89,90 @@ class DiskVectorStrokeStoreTest {
             assertTrue(collect(s,"v").isEmpty())
         }
     }
+    @Test fun durableUndoRedoPreservesOrderSpatialIndexAndForkAcrossReopen() {
+        val file=File(folder.root,"history.avdb")
+        val a=record(1,70f,70f);val b=record(2,80f,80f);val c=record(3,90f,90f)
+        val moved=b.copy(layerId="other",renderedPoints=listOf(Vec2(39_000f,39_000f),Vec2(39_010f,39_010f)))
+        fun open()=DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true)
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { s ->
+            assertFalse(s.undo()); assertFalse(s.redo())
+            s.append(listOf(a,b,c))
+            s.remove(b.strokeId)
+            assertEquals(listOf(a,c),collect(s,"v"))
+            assertTrue(s.undo())
+            assertEquals(listOf(a,b,c),collect(s,"v"))
+        }
+        open().use { s ->
+            assertTrue(s.redo())
+            assertEquals(listOf(a,c),collect(s,"v"))
+            assertTrue(s.undo())
+            s.replace(moved) // fork old removal redo
+            assertFalse(s.redo())
+            assertEquals(listOf(a,c),collect(s,"v"))
+            assertEquals(listOf(moved),collect(s,"other",DiskVectorStrokeStore.Box(38_990,38_990,39_020,39_020)))
+            assertTrue(s.undo())
+            assertEquals(listOf(a,b,c),collect(s,"v"))
+            assertTrue(collect(s,"other").isEmpty())
+            val revision=s.currentRevision()
+            assertTrue(runCatching { s.append(listOf(record(4,0f,0f),a)) }.isFailure)
+            assertEquals(revision,s.currentRevision())
+            assertEquals(listOf(a,b,c),collect(s,"v"))
+            assertTrue(s.redo()) // failed edit must not discard redo
+            assertEquals(listOf(moved),collect(s,"other"))
+            assertTrue(s.undo())
+            assertTrue(s.undo()) // undo entire original 3-record append
+            assertTrue(collect(s,"v").isEmpty())
+            assertFalse(s.undo())
+        }
+        open().use { s ->
+            assertTrue(s.redo())
+            assertEquals(listOf(a,b,c),collect(s,"v"))
+            assertTrue(s.redo())
+            assertEquals(listOf(a,c),collect(s,"v"))
+            assertEquals(listOf(moved),collect(s,"other"))
+            s.append(listOf(record(5,100f,100f)))
+            assertEquals(listOf(a,c,record(5,100f,100f)),collect(s,"v"))
+        }
+        // Older clients and ordinary mode must not accidentally open this private format.
+        assertTrue(runCatching { DiskVectorStrokeStore.open(file,lineartOnly=true) }.isFailure)
+    }
+
+    @Test fun historyPrunesOnlyOldestActionsAndDoesNotDeleteArt() {
+        val file=File(folder.root,"bounded.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { s ->
+            for(i in 0..129) s.append(listOf(record(i,i.toFloat(),0f)))
+            repeat(128) { assertTrue(s.undo()) }
+            assertFalse(s.undo())
+            assertEquals(listOf(record(0,0f,0f),record(1,1f,0f)),collect(s,"v"))
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { s ->
+            repeat(128) { assertTrue(s.redo()) }
+            assertFalse(s.redo())
+            assertEquals(List(130) { record(it,it.toFloat(),0f) },collect(s,"v"))
+        }
+    }
+
+    @Test fun corruptHistoryTargetRollsBackActiveStrokeAndCursor() {
+        val file=File(folder.root,"corrupt.avdb")
+        val a=record(1,70f,70f)
+        val b=a.copy(renderedPoints=listOf(Vec2(200f,200f),Vec2(210f,210f)))
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use {
+            it.append(listOf(a));it.replace(b)
+        }
+        // Damage only the stored predecessor in this disposable test file.
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.absolutePath,null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE vector_history_steps SET before_payload=zeroblob(14) WHERE action=2")
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { s ->
+            val revision=s.currentRevision()
+            repeat(2) {
+                assertTrue(runCatching { s.undo() }.isFailure)
+                assertEquals(revision,s.currentRevision())
+                assertEquals(listOf(b),collect(s,"v"))
+                assertFalse(s.redo())
+            }
+        }
+    }
+
 }
