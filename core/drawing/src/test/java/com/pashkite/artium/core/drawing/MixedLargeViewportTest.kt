@@ -250,7 +250,7 @@ class MixedLargeViewportTest {
                 var layers=listOf(
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a),opacity=.61f,maskRasterId=m),
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("line"),blend=BlendModeType.MULTIPLY,clipping=true))
-                val fast=CachedMixedViewport(r,v)
+                val fast=CachedMixedViewport(r,v,reuseVectorEdits=false)
                 val slow=CachedMixedViewport(r,v,reuseOverlap=false)
                 fun equal(x:Int,y:Int,background:Int=0,ww:Int=w,hh:Int=h):IntArray {
                     val actual=fast.render(layers,x,y,ww,hh,background)
@@ -298,6 +298,48 @@ class MixedLargeViewportTest {
                 // Non-overlapping viewport must use a complete fresh composition.
                 equal(0,0,Color.WHITE)
                 assertEquals(w*h,fast.lastRenderedPixels);assertEquals(0,fast.lastReusedPixels)
+            }
+        }
+    }
+
+    @Test fun localizedVectorEditsReuseOnlyProvenUnaffectedCompositePixels() {
+        SparseTileJournal.open(File(folder.root,"patch.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint");val m=r.addLayer("mask")
+            installRaster(r,a,0);installRaster(r,m,2)
+            DiskVectorStrokeStore.create(File(folder.root,"patch.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val base=stroke("base","base",0xff335588,0)
+                val remote=stroke("remote","remote",0xffaa1133,0).copy(renderedPoints=listOf(Vec2(50f,50f),Vec2(70f,70f)))
+                v.append(listOf(base,remote))
+                val layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a)),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("base"),maskRasterId=m),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("remote"),clipping=true,blend=BlendModeType.MULTIPLY))
+                val fast=CachedMixedViewport(r,v)
+                val slow=CachedMixedViewport(r,v,reuseOverlap=false)
+                fun equal():IntArray {
+                    val actual=fast.render(layers,originX,originY,w,h)
+                    val expected=slow.render(layers,originX,originY,w,h)
+                    try { val result=pixels(actual);assertArrayEquals(pixels(expected),result);return result }
+                    finally { actual.recycle();expected.recycle() }
+                }
+                val initial=equal()
+                val local=stroke("local","remote",0xffcc5522,0).copy(
+                    renderedPoints=listOf(Vec2(originX+92f,originY+80f),Vec2(originX+103f,originY+90f)),
+                    style=base.style.copy(sizePx=6f))
+                v.append(listOf(local))
+                val edit=equal()
+                assertTrue(fast.lastRenderedPixels in 1 until w*h/4)
+                assertTrue(fast.lastReusedPixels>w*h*3/4)
+                assertFalse(initial.contentEquals(edit))
+                assertTrue(v.undo()); assertArrayEquals(initial,equal())
+                assertTrue(fast.lastRenderedPixels in 1 until w*h/4)
+                assertTrue(v.redo()); assertArrayEquals(edit,equal())
+                // Far change is retained as a vector edit but affects no visible pixel.
+                v.replace(remote.copy(renderedPoints=listOf(Vec2(800f,800f),Vec2(820f,820f))))
+                assertArrayEquals(edit,equal());assertEquals(0,fast.lastRenderedPixels)
+                assertEquals(w*h,fast.lastReusedPixels)
+                // Expired dirty journal must fail closed to complete render.
+                repeat(33) { i -> v.append(listOf(remote.copy(strokeId="far-$i",layerId="remote"))) }
+                assertArrayEquals(edit,equal());assertEquals(w*h,fast.lastRenderedPixels)
             }
         }
     }

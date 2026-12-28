@@ -10,13 +10,15 @@ import java.nio.ByteBuffer
  * integer-pixel pans. No retained full-layer/document bitmap. The underlying
  * mixed compositor is pixel-local; all vector source pixels remain canonical.
  * Geometry, source/mask order, background, raster append length and vector
- * revision are compared under the two store locks. There is no cross-edit
- * reuse or cross-file transaction. The caller still owns the returned Bitmap.
+ * revision are compared under the two store locks. A same-view vector-only
+ * change can reuse pixels outside the store's proven dirty union; raster,
+ * metadata or unproven revisions invalidate completely. No cross-file transaction. The caller still owns the returned Bitmap.
  */
 internal class CachedMixedViewport(
     private val raster:SparseTileJournal,
     private val vector:DiskVectorStrokeStore,
     private val reuseOverlap:Boolean=true,
+    private val reuseVectorEdits:Boolean=true,
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
@@ -33,6 +35,40 @@ internal class CachedMixedViewport(
     // Native ARGB_8888 bytes in tightly packed rows: never persisted or exchanged
     // with another device. Avoid swizzling every pixel for a same-format copy.
     private data class Frame(val region:Region,val state:State,val pixels:ByteArray)
+    private sealed interface DirtyPatch {
+        data object Full:DirtyPatch
+        data object None:DirtyPatch
+        data class Rect(val region:Region):DirtyPatch
+    }
+
+    private fun vectorPatch(old:Frame,state:State,region:Region):DirtyPatch {
+        if(!reuseVectorEdits || old.region!=region || old.state.vectorRevision==state.vectorRevision ||
+            old.state.rasterLength!=state.rasterLength || old.state.layers!=state.layers ||
+            old.state.background!=state.background) return DirtyPatch.Full
+        val edits=vector.dirtySince(old.state.vectorRevision) ?: return DirtyPatch.Full
+        val visible=state.layers.asSequence().filter { it.visible }
+            .mapNotNull { (it.source as? MixedLargeViewport.Source.Vector)?.layerId }.toSet()
+        var union:Region?=null
+        for(edit in edits) {
+            if(edit.layer !in visible) continue
+            val b=edit.box ?: return DirtyPatch.Full
+            // Store dirty boxes are inclusive. Intersect first using long
+            // arithmetic; no full-document allocation for a remote edit.
+            val l=maxOf(region.x.toLong(),b.left.toLong()).toInt()
+            val t=maxOf(region.y.toLong(),b.top.toLong()).toInt()
+            val r=minOf(region.right.toLong(),b.right.toLong()+1).toInt()
+            val bottom=minOf(region.bottom.toLong(),b.bottom.toLong()+1).toInt()
+            if(r<=l || bottom<=t) continue
+            val prev=union
+            union=if(prev==null) Region(l,t,r-l,bottom-t) else {
+                val x=minOf(prev.x,l);val y=minOf(prev.y,t)
+                Region(x,y,maxOf(prev.right,r)-x,maxOf(prev.bottom,bottom)-y)
+            }
+        }
+        val changed=union ?: return DirtyPatch.None
+        return if(changed.w.toLong()*changed.h*4<=region.w.toLong()*region.h) DirtyPatch.Rect(changed)
+            else DirtyPatch.Full
+    }
     private var previous:Frame?=null
     internal var lastReusedPixels=0
         private set
@@ -80,11 +116,35 @@ internal class CachedMixedViewport(
             // Failed/rolled back commits restore the prior length and state;
             // compaction writes a separate file, never truncates this open store.
             val state=State(raster.bytesOnDisk,vector.currentRevision(),ordered,background)
-            val old=previous?.takeIf { reuseOverlap && it.state==state }
+            val prior=previous?.takeIf { reuseOverlap }
+            val old=prior?.takeIf { it.state==state }
+            val editPatch=prior?.let { vectorPatch(it,state,region) } ?: DirtyPatch.Full
             val intersection=old?.region?.intersect(region)
                 ?.takeIf { it.w.toLong()*it.h*4>=width.toLong()*height*3 } // at least 75% overlap
             lastReusedPixels=0;lastRenderedPixels=0
-            if(old!=null && intersection==region && old.region==region) {
+            if(prior!=null && editPatch!=DirtyPatch.Full) {
+                val bytes=if(editPatch==DirtyPatch.None) prior.pixels else prior.pixels.copyOf()
+                if(editPatch is DirtyPatch.Rect) {
+                    val p=editPatch.region
+                    renderer.prepareVectorAdmission(ordered,left,top,width,height,isCurrent)
+                    val b=renderer.render(ordered,p.x,p.y,p.w,p.h,background,isCurrent)
+                    try {
+                        val src=readPacked(b)
+                        for(row in 0 until p.h) src.copyInto(bytes,((p.y-top+row)*width+p.x-left)*4,
+                            row*p.w*4,(row+1)*p.w*4)
+                    } finally { b.recycle() }
+                    lastRenderedPixels=p.w*p.h
+                }
+                lastReusedPixels=width*height-lastRenderedPixels
+                checkCurrent()
+                val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+                try {
+                    writePacked(out,bytes)
+                    checkCurrent()
+                    previous=Frame(region,state,bytes)
+                    out
+                } catch(t:Throwable) { out.recycle();throw t }
+            } else if(old!=null && intersection==region && old.region==region) {
                 lastReusedPixels=width*height
                 val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
                 try { writePacked(out,old.pixels);checkCurrent();out }

@@ -572,3 +572,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 16단계: 화면 이동 혼합 픽셀 재사용 (ADR-0051)
 - 한 이전 premultiplied viewport(최대 4MiB packed native row), 같은 revision/레이어/배경의 75% 이상 겹치는 정수 이동은 겹치는 픽셀 복사하고 노출 strip만 render. 동일 view는 native byte 복사, union 공간 후보 1개 revision/ID/포함영역 검증 재사용. raster append length·vector revision·metadata·배경 변경 시 전체 재검증, 취소/실패 partial 결과 미게시. 기존 일반 Studio/파일 한도 불변.
 - Native API35 32 JUnit PASS. 실제 40K, 1,024 혼합 명세, 512 전역 populated 벡터층·8,376개 실제 24점 획, 512² 최초 1회 이후 2px 대각선 이동 120회: p50 32.43→1.95ms, p95 53.09→7.08ms, 120/120 전체 premul 픽셀 배열 동일. 매회 260,100/262,144 픽셀 재사용, 2,044 갱신. 최초 frame(별도, read 포함)은 146.79ms; 실제 S펜 input→display 및 밀집 최초/편집 render p95 10ms는 여전히 미확인/미충족. 실제 Android test 추가 및 CI 대기.
+
+## 2026-12-29 대형 캔버스 17단계: 벡터 편집 후 혼합 composite 국소 갱신 (ADR-0052)
+- 같은 view/레이아웃/배경, raster append length 불변, vector dirty journal 범위가 확인되면 화면의 25% 이하 국소 영역만 혼합 재합성. 원격·숨은 층 편집은 픽셀 변경 없음, revision journal 만료/unknown/큰 영역/래스터·metadata 변경은 전체 안전 경로. 후보 layer set도 변경 ID만 이전 보수 영역에서 재조회. 현재 vector tile 내부는 전체 획 재생이므로 병목은 남음.
+- 실제 native API35 33 JUnit PASS. 40K 1,024 혼합 명세·8,376개 24점 획+120 실제 durable append, 120/120 전체 premul 배열 동일. commit p95 3.73ms, 전체 재합성 p50 44.40/p95 73.84ms→국소 37.53/61.63ms, 약99.47% 출력 픽셀 재사용. 편집 10ms 미충족. #61 Android hard-link 오류 exclusive reservation+atomic move로 고치고 빈 reservation 거부 검사 통과; 실제 Android 재검증 중. 일반 Studio·사용자 작품·제품 한도는 미변경.

@@ -175,8 +175,9 @@ class DeviceDiskVectorTest {
                         vector.append(listOf(stroke.copy(strokeId="pan-edit",style=stroke.style.copy(colorArgb=0xff559911))))
                         assertArrayEquals(mixed.render(ordered,2,2,512,512).consume(),
                             cachedPan.render(ordered,2,2,512,512).consume())
-                        assertEquals(0,cachedPan.lastReusedPixels)
-                        Log.i("ArtiumDeviceTest","mixed device: mask/clipping/opacity/multiply, empty/offscreen admission, layout reopen and cached pan pixelIdentical=true")
+                        assertTrue(cachedPan.lastReusedPixels>0)
+                        assertTrue(cachedPan.lastRenderedPixels in 1 until 512*512/4)
+                        Log.i("ArtiumDeviceTest","mixed device: mask/clipping/opacity/multiply, empty/offscreen admission, layout reopen, cached pan and dirty edit pixelIdentical=true")
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }
             }
