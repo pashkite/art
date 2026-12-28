@@ -500,10 +500,50 @@ class DeviceDiskVectorTest {
                     NativeRasterPixels.read(bitmap,direct,256,x,y,w,h)
                     scratch.readCrop(bitmap,cropped,x,y,w,h,true)
                     assertArrayEquals(direct,cropped)
+                    cropped.fill(0)
+                    scratch.readCrop(bitmap,cropped,x,y,w,h,true,bucketed=true)
+                    assertArrayEquals(direct,cropped)
                 }
             }
             Log.i("ArtiumDeviceTest","integer SRC crop native premul bytes pixelIdentical=true")
         } finally { bitmap.recycle() }
+    }
+
+
+    @Test fun deviceNarrowColdTransferMatchesCanonicalFullTile() {
+        val directory=File(context.cacheDir,"tight-cold-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            DiskVectorStrokeStore.create(File(directory,"ink.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+                val types=listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.INK_PEN,BrushType.MARKER)
+                val rows=types.mapIndexed { i,type ->
+                    val points=listOf(Vec2(60f+i,70f+i),Vec2(89f+i,95f+i))
+                    record().copy(strokeId="small$i",layerId="cold$i",renderedPoints=points,
+                        rawPoints=points.mapIndexed{j,p->RawStylusPoint(p.x,p.y,j*8L,.7f,0f,0f,StylusToolType.STYLUS)},
+                        style=record().style.copy(brushType=type,colorArgb=0x88335588,sizePx=9f))
+                }
+                store.append(rows)
+                val base=DiskVectorViewport(store,compactCache=true,tightColdTransfer=false)
+                val fast=DiskVectorViewport(store,compactCache=true,tightColdTransfer=true)
+                DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                    fun render(v:DiskVectorViewport,scratch:DiskVectorViewport.Scratch,id:String)=
+                        v.renderWithScratch(id,0,0,256,256,40_000,40_000,scratch){true}.consume()
+                    for(row in rows) {
+                        assertArrayEquals(render(base,bs,row.layerId),render(fast,fs,row.layerId))
+                        assertTrue(fast.lastNativeReadBytes<base.lastNativeReadBytes)
+                    }
+                    val previous=render(fast,fs,rows.first().layerId)
+                    store.append(listOf(rows.first().copy(strokeId="seeded",renderedPoints=listOf(Vec2(150f,160f),Vec2(170f,180f)))))
+                    val updated=render(fast,fs,rows.first().layerId)
+                    assertArrayEquals(render(base,bs,rows.first().layerId),updated)
+                    assertTrue(fast.lastReplayedTiles>0)
+                    assertTrue(store.undo())
+                    assertArrayEquals(previous,render(fast,fs,rows.first().layerId))
+                    assertTrue(store.redo())
+                    assertArrayEquals(updated,render(fast,fs,rows.first().layerId))
+                } }
+                Log.i("ArtiumDeviceTest","narrow canonical cold paint transfer with seed fallback pixelIdentical=true")
+            }
+        } finally { directory.deleteRecursively() }
     }
 
 }

@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -72,18 +72,20 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         fun union(other:PixelRect)=PixelRect(minOf(left,other.left),minOf(top,other.top),
             maxOf(right,other.right),maxOf(bottom,other.bottom))
     }
-    private class TilePixels(input:IntArray,knownEmpty:Boolean,compact:Boolean,borrowed:Boolean=false) {
+    private class TilePixels(input:IntArray,knownEmpty:Boolean,compact:Boolean,borrowed:Boolean=false,
+                             sample:PixelRect=PixelRect(0,0,SIDE,SIDE)) {
+        init { require(compact || sample==PixelRect(0,0,SIDE,SIDE)) }
         // Exact nonzero packed extent. Even an anomalous alpha-zero RGB byte
         // is kept; fully transparent ink detection is a separate property.
         private data class PackedExtent(val rect:PixelRect?,val inkIsSame:Boolean)
         private val packed=if(compact) {
-            if(knownEmpty) PackedExtent(null,true) else packedExtent(input)
+            if(knownEmpty) PackedExtent(null,true) else packedExtent(input,sample)
         } else null
         private val extent:PixelRect? = if(compact) checkNotNull(packed).rect else PixelRect(0,0,SIDE,SIDE)
         private val storage:IntArray=if(extent==null) IntArray(0) else if(extent.width==SIDE && extent.height==SIDE) if(borrowed) input.copyOf() else input
             else IntArray(extent.width*extent.height).also { dest ->
                 for(y in extent.top until extent.bottom) input.copyInto(dest,(y-extent.top)*extent.width,
-                    y*SIDE+extent.left,y*SIDE+extent.right)
+                    (y-sample.top)*SIDE+extent.left-sample.left,(y-sample.top)*SIDE+extent.right-sample.left)
             }
         val byteCount get()=storage.size.toLong()*4
         // Alpha bounds are immutable and shared with exact history aliases.
@@ -107,15 +109,15 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         }
         companion object {
-            private fun packedExtent(values:IntArray):PackedExtent {
-                var l=SIDE;var t=SIDE;var r=0;var b=0;var inkSame=true
-                for(row in 0 until SIDE) for(col in 0 until SIDE) {
+            private fun packedExtent(values:IntArray,sample:PixelRect):PackedExtent {
+                var l=sample.width;var t=sample.height;var r=0;var b=0;var inkSame=true
+                for(row in 0 until sample.height) for(col in 0 until sample.width) {
                     val pixel=values[row*SIDE+col]
                     if(pixel==0) continue
                     if(pixel ushr 24==0) inkSame=false
                     l=minOf(l,col);t=minOf(t,row);r=maxOf(r,col+1);b=maxOf(b,row+1)
                 }
-                return PackedExtent(if(l<r && t<b) PixelRect(l,t,r,b) else null,inkSame)
+                return PackedExtent(if(l<r && t<b) PixelRect(l+sample.left,t+sample.top,r+sample.left,b+sample.top) else null,inkSame)
             }
             private fun bounds(values:IntArray,x:Int,y:Int,w:Int,h:Int,alpha:Boolean):PixelRect? {
                 var l=w;var t=h;var r=0;var b=0
@@ -200,6 +202,13 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         private var cropPixels:IntArray?=null
         private var cropBitmap:Bitmap?=null
         private var cropCanvas:android.graphics.Canvas?=null
+        private data class CropBucket(val bitmap:Bitmap,val canvas:android.graphics.Canvas)
+        private val cropBuckets=HashMap<Int,CropBucket>()
+        private fun bucket(n:Int):Int {
+            require(n in 1..SIDE)
+            var b=16;while(b<n) b*=2
+            return b
+        }
         private val cropSrc=android.graphics.Rect()
         private val cropDst=android.graphics.Rect()
         private val cropPaint=android.graphics.Paint().apply {
@@ -208,17 +217,32 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         /** Integer SRC copy into an isolated ARGB_8888 crop, then transfer only
          * the canonical tile bytes rather than the whole apron. No filtering,
          * scaling, or unpremultiply/re-premultiply conversion. */
-        fun readCrop(source:Bitmap,pixels:IntArray,left:Int,top:Int,width:Int,height:Int,fast:Boolean):Long {
+        fun readCrop(source:Bitmap,pixels:IntArray,left:Int,top:Int,width:Int,height:Int,fast:Boolean,bucketed:Boolean=false):Long {
             check(!closed)
-            val old=cropBitmap
-            val target=if(old!=null && old.width==width && old.height==height) old else {
-                old?.recycle()
-                cropBitmap=null;cropCanvas=null
-                Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { cropBitmap=it;cropCanvas=android.graphics.Canvas(it) }
+            val target:Bitmap
+            val canvas:android.graphics.Canvas
+            if(bucketed) {
+                // At most 25 size buckets, <1 MiB pixel capacity total.
+                // Bytes outside the current requested rectangle are not read
+                // into the tile data and may contain previous brush pixels.
+                val bw=bucket(width);val bh=bucket(height)
+                val entry=cropBuckets.getOrPut(bw*1024+bh) {
+                    val b=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888)
+                    CropBucket(b,android.graphics.Canvas(b))
+                }
+                target=entry.bitmap;canvas=entry.canvas
+            } else {
+                val old=cropBitmap
+                target=if(old!=null && old.width==width && old.height==height) old else {
+                    old?.recycle()
+                    cropBitmap=null;cropCanvas=null
+                    Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { cropBitmap=it;cropCanvas=android.graphics.Canvas(it) }
+                }
+                canvas=checkNotNull(cropCanvas)
             }
             cropSrc.set(left,top,left+width,top+height)
             cropDst.set(0,0,width,height)
-            checkNotNull(cropCanvas).drawBitmap(source,cropSrc,cropDst,cropPaint)
+            canvas.drawBitmap(source,cropSrc,cropDst,cropPaint)
             NativeRasterPixels.read(target,pixels,SIDE,0,0,width,height,transferBuffer(target.byteCount),fast=fast)
             return target.byteCount.toLong()
         }
@@ -243,7 +267,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             check(!closed)
             return bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
         }
-        override fun close() { closed=true;bitmap?.recycle();bitmap=null;cropBitmap?.recycle();cropBitmap=null;cropCanvas=null;bytes=null;cropPixels=null }
+        override fun close() { closed=true;bitmap?.recycle();bitmap=null;cropBitmap?.recycle();cropBitmap=null;cropCanvas=null;cropBuckets.values.forEach { it.bitmap.recycle() };cropBuckets.clear();bytes=null;cropPixels=null }
     }
 
     private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
@@ -361,6 +385,10 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val seed=if(cursor!=null) checkNotNull(old).content.fullPixels() else null
         if(seed!=null) lastReplayedTiles++
         val pixels=if(compactCache) scratch.cropBuffer(w<SIDE || h<SIDE) else IntArray(SIDE*SIDE)
+        val fullSample=PixelRect(0,0,SIDE,SIDE)
+        var sample=fullSample
+        var proof=compactCache && cropNativeTransfer && tightColdTransfer && seed==null
+        var painted:PixelRect?=null
         run {
             val transform=Matrix().apply { setTranslate(-x0.toFloat(),-y0.toFloat()) }
             val crop=StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat())
@@ -368,6 +396,20 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 ensureCurrent(isCurrent)
                 require(margin<=queryMargin) { "Stored layer margin is inconsistent" }
                 if(box==null || box.overlaps(crop)) {
+                    if(proof) {
+                        // Same proved brush reach as the canonical tile query,
+                        // plus two extra pixels for integer rounding/AA.
+                        if(box==null) proof=false else {
+                            val l=(kotlin.math.floor(box.left.toDouble()-2).toInt()-left).coerceIn(0,w)
+                            val t=(kotlin.math.floor(box.top.toDouble()-2).toInt()-top).coerceIn(0,h)
+                            val r=(kotlin.math.ceil(box.right.toDouble()+2).toInt()-left).coerceIn(0,w)
+                            val b=(kotlin.math.ceil(box.bottom.toDouble()+2).toInt()-top).coerceIn(0,h)
+                            if(l>=r || t>=b) proof=false else {
+                                val rect=PixelRect(l,t,r,b)
+                                painted=painted?.union(rect) ?: rect
+                            }
+                        }
+                    }
                     val target=work ?: scratch.acquire(x1-x0,y1-y0).also {
                         if(seed!=null) NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
                             scratch.transferBuffer(it.byteCount),fast=fastNativePixels)
@@ -395,7 +437,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 } while(token!=null)
             }
             work?.let { bitmap ->
-                lastNativeReadBytes+=if(cropNativeTransfer) scratch.readCrop(bitmap,pixels,left-x0,top-y0,w,h,fastNativePixels)
+                val narrow=painted?.takeIf { proof && it.width.toLong()*it.height*2L<=w.toLong()*h }
+                lastNativeReadBytes+=if(narrow!=null) {
+                    sample=narrow
+                    scratch.readCrop(bitmap,pixels,left-x0+narrow.left,top-y0+narrow.top,narrow.width,narrow.height,fastNativePixels,bucketed=true)
+                } else if(cropNativeTransfer) scratch.readCrop(bitmap,pixels,left-x0,top-y0,w,h,fastNativePixels)
                     else {
                         NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount),fast=fastNativePixels)
                         bitmap.byteCount.toLong()
@@ -403,7 +449,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         }
         ensureCurrent(isCurrent)
-        val content=if(work==null && seed!=null) checkNotNull(old).content else TilePixels(pixels,work==null,compactCache,borrowed=compactCache)
+        val content=if(work==null && seed!=null) checkNotNull(old).content else TilePixels(pixels,work==null,compactCache,borrowed=compactCache,sample=sample)
         return Tile(content,revision,state).also { publish(key,it,old) }
     }
 

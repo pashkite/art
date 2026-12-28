@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 41단계 이후
+
+- ADR-0076 보수적으로 좁은 cold tile crop, bucket <1MiB. Native57, 48/48 exact 101352 실제 획, native read -94.1% 추가.
+- 다음: scratch apron clear를 이전 stamp의 보수 bbox에 한정(예외/seed/fallback 포함)하고 정확성·실제 성능 확인. 혼합 Lab CI, global action history·physical S Pen 계속. 일반 Studio 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 40단계 이후
 
 - ADR-0075 exact SRC cropped native transfer; native56 및 48/48 실제 paired pixel exact, read bytes -84.9%. 속도 일부 개선/변동. Android device CI 대기.
