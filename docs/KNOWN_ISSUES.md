@@ -157,3 +157,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0069: 다른 화면의 변경과 무관한 revisit p95 6.89~7.13ms, edited-view p95 35.18~49.13ms. Cold 포함 p95 321~358ms로 기존 대비 개선 없음. Durable edit 시간 별도, 물리 입력 및 normal Studio integration 미검증.
 
 - ADR-0070: unaffected frame revision-proof p95 3.54~4.37ms, edited view p95 30.95~46.72ms(두 번째 반복 회귀). Cold 전체 p95 약278~291ms, 실제 device pen/ordinary Studio 미검증.
+
+- ADR-0071: bound store UUID primitive만 구현. 두 저장소의 pair ownership/binding manifest, cross-file durable transaction/undo/checkpoint와 debug UI 미완. Bound mixed compositor는 fail closed. 기존 파일·제품 한도 유지.
