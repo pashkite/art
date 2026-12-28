@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 19단계 이후
+
+- #65 raster dirty tile journal + mixed 국소 합성 local 35 tests +1 probe PASS, 120/120 exact 픽셀. 120 래스터 edit p95 27.39→14.27ms, p50 10.20→4.76ms, commit p95 5.42ms 별도. #64 vector append replay p95 8.00/8.06ms; actual Android·순차 병합 대기.
+- 다음: raster 갱신 p95 추가 확보(실측 allocation/GC/레이어 admission·pixel transfer 병목; 정확성 유지), mixed store 신원·전역 atomic edit history, async UI 및 확대/변형/출력. 물리 S펜 및 일반 Studio 통합 전 한도 변경 금지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 18단계 이후
 
 - #56 main Android·Release 성공, #57 main 병합 준비 재CI, #58~63 원본 CI 성공(#61 Android 저장·#62 pan·#63 dirty edit 실제 pixelIdentical). #64 append-only replay local native 35 tests 및 120회 동일 픽셀 통과. ADR-0053; 순차 통합/검증.

@@ -10,9 +10,8 @@ import java.nio.ByteBuffer
  * integer-pixel pans. No retained full-layer/document bitmap. The underlying
  * mixed compositor is pixel-local; all vector source pixels remain canonical.
  * Geometry, source/mask order, background, raster append length and vector
- * revision are compared under the two store locks. A same-view vector-only
- * change can reuse pixels outside the store's proven dirty union; raster,
- * metadata or unproven revisions invalidate completely. No cross-file transaction. The caller still owns the returned Bitmap.
+ * revision are compared under the two store locks. A same-view tile/vector change can reuse pixels outside the
+ * committed dirty union; metadata or unproven revisions invalidate completely. No cross-file transaction. The caller still owns the returned Bitmap.
  */
 internal class CachedMixedViewport(
     private val raster:SparseTileJournal,
@@ -20,6 +19,7 @@ internal class CachedMixedViewport(
     private val reuseOverlap:Boolean=true,
     private val reuseVectorEdits:Boolean=true,
     replayVectorAppends:Boolean=true,
+    private val reuseRasterEdits:Boolean=true,
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
@@ -42,28 +42,48 @@ internal class CachedMixedViewport(
         data class Rect(val region:Region):DirtyPatch
     }
 
-    private fun vectorPatch(old:Frame,state:State,region:Region):DirtyPatch {
-        if(!reuseVectorEdits || old.region!=region || old.state.vectorRevision==state.vectorRevision ||
-            old.state.rasterLength!=state.rasterLength || old.state.layers!=state.layers ||
-            old.state.background!=state.background) return DirtyPatch.Full
-        val edits=vector.dirtySince(old.state.vectorRevision) ?: return DirtyPatch.Full
-        val visible=state.layers.asSequence().filter { it.visible }
-            .mapNotNull { (it.source as? MixedLargeViewport.Source.Vector)?.layerId }.toSet()
+    private fun dirtyPatch(old:Frame,state:State,region:Region):DirtyPatch {
+        if(old.region!=region || old.state.layers!=state.layers || old.state.background!=state.background)
+            return DirtyPatch.Full
+        val vectorChanged=old.state.vectorRevision!=state.vectorRevision
+        val rasterChanged=old.state.rasterLength!=state.rasterLength
+        if(!vectorChanged && !rasterChanged) return DirtyPatch.Full
+        if(vectorChanged && !reuseVectorEdits || rasterChanged && !reuseRasterEdits) return DirtyPatch.Full
+        val visible=state.layers.filter { it.visible }
         var union:Region?=null
-        for(edit in edits) {
-            if(edit.layer !in visible) continue
-            val b=edit.box ?: return DirtyPatch.Full
-            // Store dirty boxes are inclusive. Intersect first using long
-            // arithmetic; no full-document allocation for a remote edit.
-            val l=maxOf(region.x.toLong(),b.left.toLong()).toInt()
-            val t=maxOf(region.y.toLong(),b.top.toLong()).toInt()
-            val r=minOf(region.right.toLong(),b.right.toLong()+1).toInt()
-            val bottom=minOf(region.bottom.toLong(),b.bottom.toLong()+1).toInt()
-            if(r<=l || bottom<=t) continue
+        fun include(left:Long,top:Long,rightExclusive:Long,bottomExclusive:Long) {
+            val l=maxOf(region.x.toLong(),left).toInt()
+            val t=maxOf(region.y.toLong(),top).toInt()
+            val r=minOf(region.right.toLong(),rightExclusive).toInt()
+            val b=minOf(region.bottom.toLong(),bottomExclusive).toInt()
+            if(r<=l || b<=t) return
             val prev=union
-            union=if(prev==null) Region(l,t,r-l,bottom-t) else {
+            union=if(prev==null) Region(l,t,r-l,b-t) else {
                 val x=minOf(prev.x,l);val y=minOf(prev.y,t)
-                Region(x,y,maxOf(prev.right,r)-x,maxOf(prev.bottom,bottom)-y)
+                Region(x,y,maxOf(prev.right,r)-x,maxOf(prev.bottom,b)-y)
+            }
+        }
+        if(vectorChanged) {
+            val edits=vector.dirtySince(old.state.vectorRevision) ?: return DirtyPatch.Full
+            val ids=visible.mapNotNull { (it.source as? MixedLargeViewport.Source.Vector)?.layerId }.toSet()
+            for(edit in edits) {
+                if(edit.layer !in ids) continue
+                val b=edit.box ?: return DirtyPatch.Full
+                include(b.left.toLong(),b.top.toLong(),b.right.toLong()+1,b.bottom.toLong()+1)
+            }
+        }
+        if(rasterChanged) {
+            val keys=raster.dirtyTilesSince(old.state.rasterLength) ?: return DirtyPatch.Full
+            val ids=HashSet<Long>()
+            visible.forEach { layer ->
+                (layer.source as? MixedLargeViewport.Source.Raster)?.let { ids+=it.layerId }
+                layer.maskRasterId?.let { ids+=it }
+            }
+            val side=SparseTileJournal.SIDE.toLong()
+            for(key in keys) {
+                if(key.layer !in ids) continue
+                val x=key.col*side;val y=key.row*side
+                include(x,y,x+side,y+side)
             }
         }
         val changed=union ?: return DirtyPatch.None
@@ -119,7 +139,7 @@ internal class CachedMixedViewport(
             val state=State(raster.bytesOnDisk,vector.currentRevision(),ordered,background)
             val prior=previous?.takeIf { reuseOverlap }
             val old=prior?.takeIf { it.state==state }
-            val editPatch=prior?.let { vectorPatch(it,state,region) } ?: DirtyPatch.Full
+            val editPatch=prior?.let { dirtyPatch(it,state,region) } ?: DirtyPatch.Full
             val intersection=old?.region?.intersect(region)
                 ?.takeIf { it.w.toLong()*it.h*4>=width.toLong()*height*3 } // at least 75% overlap
             lastReusedPixels=0;lastRenderedPixels=0
