@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 52단계 (ADR-0087)
+
+Packed ARGB alpha 검증, zero/opaque만 skip, partial 검증/CRC 보존. Native73, final journal12/direct AndroidTest compile PASS. 10K actual history 6 reopen pairs exact: p50 2.78→1.96/2.46→2.01s, max3.01→2.00/3.50→2.02s. Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 51단계 (ADR-0086)
 
 래스터 recovery/cold read 256KiB raw+Inflater 재사용, 모든 과거 record CRC/alpha 검증 유지, cache IntArray detached. Native72, AndroidTest direct compile PASS. Actual 1,800/10,000/100,000 fsync raster tx, 256 active tiles, exact reopen. 100K 두 쌍 caller alloc 52.94→0.479GB(-99.1%), reopen 29.47~29.80→25.12~25.51s; linear replay 여전히 병목. Android CI 대기.
