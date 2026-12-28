@@ -69,7 +69,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
     /** Conservative painted bounds, including old and new footprints for replacement. */
     internal data class DirtyRegion(val layer: String, val box: Box?)
-    private data class Edit(val revision: Long, val regions: List<DirtyRegion>)
+    private data class Edit(val revision: Long, val regions: List<DirtyRegion>, val appendAfter: Long?)
     // Ephemeral, bounded journal. A lagging reader falls back to invalidating everything.
     // This is neither a persistent undo journal nor a change to the on-disk schema.
     private val edits = ArrayDeque<Edit>()
@@ -173,7 +173,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
     }
 
-    private inline fun change(dirty: List<DirtyRegion>? = null, block: () -> Unit) {
+    private inline fun change(dirty: List<DirtyRegion>? = null, appendAfter: () -> Long? = { null }, block: () -> Unit) {
         db.beginTransaction()
         try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() }
         revision++
@@ -181,7 +181,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             edits.clear()
             oldestCoveredRevision = revision
         } else {
-            edits.addLast(Edit(revision, dirty.toList()))
+            edits.addLast(Edit(revision, dirty.toList(), appendAfter()))
             while (edits.size > MAX_DIRTY_EDITS) oldestCoveredRevision = edits.removeFirst().revision
         }
     }
@@ -191,6 +191,17 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         if (previous == revision) return emptyList()
         if (previous < oldestCoveredRevision || previous > revision) return null
         return edits.asSequence().filter { it.revision > previous }.flatMap { it.regions.asSequence() }.toList()
+    }
+
+    /** Only uninterrupted committed AUTOINCREMENT appends can replay on old pixels.
+     * Return a revision-bound first page cursor; replace/remove/history and expiry
+     * fail closed. The store monitor is held across the full render.
+     */
+    @Synchronized internal fun appendCursorSince(previous: Long, layer: String, box: Box?): PageToken? {
+        if(previous < oldestCoveredRevision || previous >= revision) return null
+        val suffix=edits.filter { it.revision > previous }
+        if(suffix.isEmpty() || suffix.any { it.appendAfter==null }) return null
+        return PageToken(session,revision,layer,box,checkNotNull(suffix.first().appendAfter))
     }
 
     private fun inflated(box: Box?, margin: Int): Box? = box?.let {
@@ -214,7 +225,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         var bytes=0
         val layerMargins=HashMap<String,Int>()
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(records.size) else null
-        change(dirty) {
+        var firstSeq:Long?=null
+        change(dirty, appendAfter={ firstSeq?.minus(1) }) {
             val action=history?.begin()
             for (record in records) {
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
@@ -225,6 +237,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 val box=bounds(record)
                 if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
                 val seq=db.insertOrThrow("strokes",null,values(record,p,box))
+                if(firstSeq==null) firstSeq=seq
                 index(seq,record.layerId,box)
                 if(action!=null) history?.record(action,seq,null,p)
             }

@@ -297,4 +297,52 @@ class DiskVectorViewportTest {
         }
     }
 
+    @Test fun appendReplayMatchesFullCanonicalAcrossBrushesAndHistory() {
+        val file=File(dir.root,"append-cache.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
+            val cached=DiskVectorViewport(store)
+            val full=DiskVectorViewport(store,cacheTiles=0)
+            fun draw(view:DiskVectorViewport):IntArray {
+                val b=view.render("v",128,128,512,512,40_000,40_000)
+                return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+            }
+            val old=List(100) { i ->
+                stroke("old-$i",listOf(Vec2(210f+i%16,220f+i%13),Vec2(310f,320f)),0xff183050,width=5f)
+            }
+            store.append(old)
+            assertArrayEquals(draw(full),draw(cached))
+            val styles=listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.INK_PEN,BrushType.MARKER)
+            styles.forEachIndexed { i,type ->
+                val a=stroke("a-$i",listOf(Vec2(20f,230f),Vec2(810f,310f)),0x99cc5511,type,20f)
+                val b=a.copy(strokeId="legacy-$i",style=a.style.copy(brushVersion=1),
+                    clipPolygon=listOf(Vec2(100f,100f),Vec2(600f,100f),Vec2(600f,600f)))
+                store.append(listOf(a,b))
+                assertArrayEquals(draw(full),draw(cached))
+                assertTrue(cached.lastReplayedTiles>0)
+                assertTrue(cached.lastDecodedRecords<=2)
+            }
+            store.append(listOf(old.last().copy(strokeId="cancel")))
+            var checks=0
+            assertThrows(java.util.concurrent.CancellationException::class.java) {
+                cached.render("v",128,128,512,512,40_000,40_000) { ++checks<5 }
+            }
+            assertArrayEquals(draw(full),draw(cached))
+            assertTrue(store.undo())
+            assertArrayEquals(draw(full),draw(cached))
+            assertEquals(0,cached.lastReplayedTiles)
+            assertTrue(store.redo())
+            assertArrayEquals(draw(full),draw(cached))
+            assertEquals(0,cached.lastReplayedTiles)
+            store.replace(old.first().copy(style=old.first().style.copy(colorArgb=0xff112244)))
+            store.append(listOf(old.last().copy(strokeId="after-replace")))
+            assertArrayEquals(draw(full),draw(cached))
+            assertEquals(0,cached.lastReplayedTiles)
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { store ->
+            val fresh=DiskVectorViewport(store)
+            val b=fresh.render("v",128,128,512,512,40_000,40_000)
+            b.recycle()
+            assertEquals(0,fresh.lastReplayedTiles)
+        }
+    }
 }

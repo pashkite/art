@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 18단계 이후
+
+- #56 main Android·Release 성공, #57 main 병합 준비 재CI, #58~63 원본 CI 성공(#61 Android 저장·#62 pan·#63 dirty edit 실제 pixelIdentical). #64 append-only replay local native 35 tests 및 120회 동일 픽셀 통과. ADR-0053; 순차 통합/검증.
+- 같은 1,024 혼합 명세 / 8,376개 실제 24점 획+120 append 국소 갱신: p95 57.10→8.00ms, p50 37.58→4.15ms, commit p95 2.04ms 별도. 다른 workload, 실제 S펜 input→display/밀집 cold/undo/redo 10ms 미검증.
+- 다음: raster dirty tile journal / cached composite 갱신과 mixed 파일 신원·전역 atomic edit history, async UI, 줌/회전/변형/샘플링/출력. 일반 Studio 파일/한도는 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 17단계 이후
 
 - #56 병합 main CI 확인, #57~60 원본 CI 통과, #61 Android hard-link 거부를 exclusive reservation+atomic move로 수정(재검증), #62 pan native p95 7.08ms, #63 국소 편집 composite native 33 tests 및 120회 정확 비교 통과. 최종 통합 CI와 순차 병합 확인. PROGRESS.md, ADR-0044~0052.

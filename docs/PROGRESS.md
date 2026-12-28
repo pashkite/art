@@ -576,3 +576,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 17단계: 벡터 편집 후 혼합 composite 국소 갱신 (ADR-0052)
 - 같은 view/레이아웃/배경, raster append length 불변, vector dirty journal 범위가 확인되면 화면의 25% 이하 국소 영역만 혼합 재합성. 원격·숨은 층 편집은 픽셀 변경 없음, revision journal 만료/unknown/큰 영역/래스터·metadata 변경은 전체 안전 경로. 후보 layer set도 변경 ID만 이전 보수 영역에서 재조회. 현재 vector tile 내부는 전체 획 재생이므로 병목은 남음.
 - 실제 native API35 33 JUnit PASS. 40K 1,024 혼합 명세·8,376개 24점 획+120 실제 durable append, 120/120 전체 premul 배열 동일. commit p95 3.73ms, 전체 재합성 p50 44.40/p95 73.84ms→국소 37.53/61.63ms, 약99.47% 출력 픽셀 재사용. 편집 10ms 미충족. #61 Android hard-link 오류 exclusive reservation+atomic move로 고치고 빈 reservation 거부 검사 통과; 실제 Android 재검증 중. 일반 Studio·사용자 작품·제품 한도는 미변경.
+
+## 2026-12-29 대형 캔버스 18단계: append-only vector tile replay (ADR-0053)
+- 성공 append revision의 최초 seq 직전 값만 bounded dirty journal에 기록, cache tile은 실제 적용 revision 유지. 모든 사이 commit이 append인 경우만 seq 이후 indexed page를 기존 canonical crop premul seed 위에 정확히 재생. 삭제/교체/undo·redo/만료는 cold fallback; 실패·취소 partial 미게시.
+- native API35 local 35 tests PASS(1 probe 포함). 40K 1024 혼합 명세/512 전역 populated vector/8,376 24점 초기 획 +120 durable append, 동일 국소 composite의 replay off→on p50 37.580→4.150ms, p95 57.100→7.997ms, 모든 120/120 premul 픽셀 동일. commit p95 2.042ms 별도. 실제 S펜 input→display/밀집 cold/undo·redo 10ms 미검증, 일반 Studio 한도 변경 없음. Android 실제 append parity test 추가, CI 대기.
