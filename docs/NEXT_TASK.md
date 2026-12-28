@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 51단계 이후
+
+- ADR-0086 decoder raw/Inflater reuse, native72 PASS, AndroidTest direct compile PASS. 100,000 actual raster tx/256 active tiles exact on two reopen pairs, 52.94GB→0.479GB cumulative allocation (-99.1%), 29.47~29.80→25.12~25.51s (still linear).
+- 다음: 안전한 선택적 재열기 index cache/검증된 압축 prefix SHA-256, bounded ref/metadata/history/receipt snapshot, 정확한 tail replay와 corrupt fallback. 이후 global link 내장/실행취소, cold 병렬화, physical S Pen 및 normal Studio parity. 기존 상한 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 50단계 이후
 
 - ADR-0085 ≤4 tile brush input/after/transfer reusable arrays (~3MiB), 70+1 targeted PASS, 480 actual paired raster bytes exact, caller alloc -47.8%, p95 9.19~9.31ms (brush+fsync), coordinated raster p95 10.44~10.97ms (display 제외).

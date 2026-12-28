@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 래스터 decoder/reopen (ADR-0086)
+
+100K 실제 raster transaction (256 active tile; 전부 distinct stroke/full render 아님) 2 reopen pairs exact, host 25.12~25.51초로 여전히 느림. 누적 allocation -99.1%는 RSS가 아님. Bounded index checkpoint 필요, normal Studio/실기기/Android 신규 CI 미완.
+
 ## 2026-12-29 래스터 brush work arrays (ADR-0085)
 
 Targeted native71, 실제 480 pairs byte exact, caller allocation ~272MB/240 감소. Host brush p95 9.19~9.31ms; AMB3 추가 내구성 포함 p95 raster10.44~10.97ms/벡터6.78~7.44ms. 물리 S Pen 표시 지연 미확인, Android CI 대기; normal Studio 미변경.

@@ -303,4 +303,35 @@ class SparseTileJournalTest {
             }
         }
     }
+
+    @Test fun reusedDecoderValidatesEveryRecordAndKeepsCacheDetached() {
+        val a=File(folder.root,"decode-reuse.atj")
+        val id=java.util.UUID.randomUUID()
+        fun open(create:Boolean=false,fast:Boolean=true)=SparseTileJournal.open(a,40_000,40_000,cacheBytes=3*bytes,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,reuseDecoder=fast)
+        val random=java.util.Random(872)
+        val first=IntArray(SparseTileJournal.PIXELS) { random.nextInt() or 0xff000000.toInt() }
+        val second=IntArray(first.size) { i->if(i%34==0) 0x80402010.toInt() else 0x00123456 }
+        val canonical=second.map { if(it ushr 24==0) 0 else it }.toIntArray()
+        var boundary=0L
+        open(true).use { r ->
+            r.commit(listOf(Edit(Key(1,0,0),first)))
+            boundary=r.bytesOnDisk
+            r.commit(listOf(Edit(Key(2,0,0),second),Edit(Key(3,1,0),tile(-1))))
+        }
+        val complete=a.readBytes()
+        for(fast in listOf(false,true)) open(fast=fast).use { r ->
+            val out=IntArray(first.size)
+            r.readRegion(1,0,0,256,256,out);assertArrayEquals(first,out)
+            r.readRegion(2,0,0,256,256,out);assertArrayEquals(canonical,out)
+            r.readRegion(3,256,0,256,256,out);assertArrayEquals(tile(-1),out)
+            r.readRegion(1,0,0,256,256,out);assertArrayEquals(first,out) // earlier cached pixels unaffected
+        }
+        val corrupt=complete.copyOf().apply { this[(boundary+44+24+9).toInt()]=(this[(boundary+44+24+9).toInt()].toInt() xor 1).toByte() }
+        a.writeBytes(corrupt)
+        assertTrue(runCatching { open().close() }.isFailure)
+        assertArrayEquals(corrupt,a.readBytes())
+        a.writeBytes(complete)
+        open().use { r -> assertEquals(3,r.tileCount);assertEquals(2L,r.commitReceipt()!!.sequence) }
+    }
 }

@@ -45,6 +45,7 @@ internal class SparseTileJournal private constructor(
     private val receiptEnabled:Boolean,
     private val memoryStage:Boolean,
     private val reuseEncoder:Boolean,
+    private val reuseDecoder:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -202,6 +203,7 @@ internal class SparseTileJournal private constructor(
             receiptEnabled:Boolean=false,
             memoryStage:Boolean=true,
             reuseEncoder:Boolean=true,
+            reuseDecoder:Boolean=true,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -242,7 +244,12 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder).also { it.recover() }
+                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder)
+                try { journal.recover() } catch(t:Throwable) {
+                    try { journal.releaseCodecWorkspaces() } catch(cleanup:Throwable) { t.addSuppressed(cleanup) }
+                    throw t
+                }
+                return journal
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -933,9 +940,23 @@ internal class SparseTileJournal private constructor(
         }
     }
 
+    /** Recovery validates every compressed historical tile. Reuse one
+     * 256KiB raw array and inflater under the same store monitor; decoded
+     * cache entries remain detached IntArrays. No checksum is skipped. */
+    private class TileDecoder:Closeable {
+        val raw=ByteArray(BYTES)
+        val inflater=Inflater()
+        override fun close()=inflater.end()
+    }
+    private var decoder:TileDecoder?=null
+    private fun releaseCodecWorkspaces() {
+        try { encoder?.close() } finally { encoder=null;try { decoder?.close() } finally { decoder=null } }
+    }
+
     private fun decodeRaw(encoded: ByteArray, expected: Int): ByteArray {
-        val inflater = Inflater()
-        val raw = ByteArray(BYTES)
+        val scratch=if(reuseDecoder) decoder ?: TileDecoder().also { decoder=it } else TileDecoder()
+        val inflater=scratch.inflater
+        val raw=scratch.raw
         try {
             inflater.setInput(encoded)
             var n = 0
@@ -951,8 +972,10 @@ internal class SparseTileJournal private constructor(
                 require((raw[at + 1].toInt() and 255) <= alpha && (raw[at + 2].toInt() and 255) <= alpha &&
                     (raw[at + 3].toInt() and 255) <= alpha) { "Invalid premultiplied pixel" }
             }
-        } finally { inflater.end() }
-        return raw
+            return raw
+        } finally {
+            if(reuseDecoder) inflater.reset() else scratch.close()
+        }
     }
 
     private fun decode(encoded: ByteArray, expected: Int): IntArray {
@@ -977,6 +1000,6 @@ internal class SparseTileJournal private constructor(
         if (closed) return
         closed = true
         cache.clear()
-        try { encoder?.close();encoder=null } finally { try { lock.release() } finally { file.close() } }
+        try { releaseCodecWorkspaces() } finally { try { lock.release() } finally { file.close() } }
     }
 }

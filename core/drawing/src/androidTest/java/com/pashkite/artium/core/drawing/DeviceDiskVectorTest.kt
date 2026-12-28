@@ -785,4 +785,26 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","raster brush bounded work array reuse byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceRasterDecoderReuseReopensExactDetachedTileCache() {
+        val dir=File(context.cacheDir,"raster-decode-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val path=File(dir,"history.atj");val id=UUID.randomUUID()
+            fun open(create:Boolean=false,fast:Boolean=true)=SparseTileJournal.open(path,40_000,40_000,
+                cacheBytes=3L*SparseTileJournal.BYTES,premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,reuseDecoder=fast)
+            val random=java.util.Random(324)
+            val pixels=List(3) { n->IntArray(SparseTileJournal.PIXELS) { i->
+                if(n==0) random.nextInt() or 0xff000000.toInt()
+                else if(i%23==n) 0x80402010.toInt() else 0
+            } }
+            open(true).use { r -> r.commit(pixels.mapIndexed { n,p -> SparseTileJournal.Edit(SparseTileJournal.Key(n.toLong(),0,0),p) }) }
+            for(fast in listOf(false,true)) open(fast=fast).use { r ->
+                val out=IntArray(SparseTileJournal.PIXELS)
+                for(n in listOf(0,1,2,0,2,1)) {
+                    r.readRegion(n.toLong(),0,0,256,256,out);assertArrayEquals(pixels[n],out)
+                }
+            }
+            Log.i("ArtiumDeviceTest","raster decoder reusable raw scratch detached cache pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

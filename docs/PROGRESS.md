@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 51단계 (ADR-0086)
+
+래스터 recovery/cold read 256KiB raw+Inflater 재사용, 모든 과거 record CRC/alpha 검증 유지, cache IntArray detached. Native72, AndroidTest direct compile PASS. Actual 1,800/10,000/100,000 fsync raster tx, 256 active tiles, exact reopen. 100K 두 쌍 caller alloc 52.94→0.479GB(-99.1%), reopen 29.47~29.80→25.12~25.51s; linear replay 여전히 병목. Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 50단계 (ADR-0085)
 
 작은 래스터 brush Java previous/after/transfer arrays 재사용 (4 tiles, 3MiB 유지, 더 큰 작업 transient). Targeted native71 PASS, 480 actual brush pairs journal bytes 및 reopen exact; caller allocation 570→297MB/240 (-47.8%), p95 9.75→9.31 /11.20→9.19ms. AMB3 repeat p95 raster 10.44~10.97ms, vector 6.78~7.44ms, 별도 실험. Direct AndroidTest compile PASS; Android CI 대기.
