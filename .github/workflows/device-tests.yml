@@ -52,7 +52,7 @@ jobs:
           disk-size: 6000M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/device-tests.sh && python3 .github/scripts/large-canvas-lab-smoke.py app/build/outputs/apk/debug/app-debug.apk
+          script: bash .github/scripts/device-tests.sh && python3 .github/scripts/large-canvas-lab-smoke.py app/build/outputs/apk/debug/app-debug.apk && python3 .github/scripts/vector-canvas-lab-smoke.py app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload test reports
         if: always()

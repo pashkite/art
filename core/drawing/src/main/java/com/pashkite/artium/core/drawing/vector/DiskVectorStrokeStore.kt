@@ -303,7 +303,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val cells=box?.let(::requested)
         val args=mutableListOf<String>()
         val prefix=if(cells!=null) {
-            val placeholders=cells.joinToString(",") { "(?,?,?)" }
+            // Android rawQuery binds selectionArgs as TEXT. CTE VALUES have no
+            // column affinity: make integer grid keys explicit before joining.
+            val placeholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
             cells.forEach { (level,x,y)->args+=listOf(level.toString(),x.toString(),y.toString()) }
             args+=layer; args+=after.toString()
             "WITH requested(level,x,y) AS (VALUES $placeholders),candidate AS (SELECT DISTINCT c.seq FROM requested q CROSS JOIN cells c WHERE c.layer=? AND c.level=q.level AND c.x=q.x AND c.y=q.y AND c.seq>?) SELECT s.seq,s.raw,s.payload FROM candidate c CROSS JOIN strokes s WHERE s.seq=c.seq"
