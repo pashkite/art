@@ -25,7 +25,8 @@ internal class BoundMixedDocument private constructor(
 ):Closeable {
     private val owner=Thread.currentThread()
     private var closed=false
-    private val viewport=MixedLargeViewport(raster,vector,verifiedStoreIds=binding.rasterId to binding.vectorId)
+    private val viewport=CachedMixedViewport(raster,vector,verifiedStoreIds=binding.rasterId to binding.vectorId)
+    private val brush=SparseTileBrushEngine(raster)
     private fun checkOwner() { check(!closed && Thread.currentThread()===owner) }
 
     fun snapshot():MixedLayerLayout { checkOwner();return layout.snapshot() }
@@ -33,7 +34,7 @@ internal class BoundMixedDocument private constructor(
         checkOwner();return layout.replace(expectedRevision,entries)
     }
     fun render(left:Int,top:Int,width:Int,height:Int,background:Int=0,isCurrent:()->Boolean={true}):Bitmap {
-        checkOwner();return viewport.render(layout.snapshot(),left,top,width,height,background,isCurrent)
+        checkOwner();return viewport.render(layout.snapshot().forViewport(),left,top,width,height,background,isCurrent)
     }
     /** Individual durable store edits, NOT an atomic mixed edit or global undo. */
     fun commitRaster(edits:List<SparseTileJournal.Edit>) {
@@ -41,6 +42,12 @@ internal class BoundMixedDocument private constructor(
         val ids=layout.snapshot().entries.flatMap { listOfNotNull(it.rasterId,it.maskRasterId) }.toSet()
         require(edits.all { it.key.layer in ids }) { "Raster source is not in bound layout" }
         raster.commit(edits)
+    }
+    fun paintRaster(layerId:Long,stroke:StrokeRecord):Int {
+        checkOwner()
+        require(layout.snapshot().entries.any { it.rasterId==layerId }) { "Raster source is not in bound layout" }
+        require(!stroke.isVector)
+        return brush.paint(layerId,stroke.copy(layerId=layerId.toString()))
     }
     fun appendVector(records:List<StrokeRecord>) {
         checkOwner()

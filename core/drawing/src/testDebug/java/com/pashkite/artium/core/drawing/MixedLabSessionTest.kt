@@ -1,0 +1,67 @@
+package com.pashkite.artium.core.drawing
+
+import android.graphics.Bitmap
+import com.pashkite.artium.core.drawing.layer.*
+import com.pashkite.artium.core.model.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+@Config(sdk=[35])
+class MixedLabSessionTest {
+    @get:Rule val folder=TemporaryFolder()
+    private fun pixels(b:Bitmap)=IntArray(b.width*b.height).also { NativeRasterPixels.read(b,it,b.width) }
+    @Test fun mixedDebugSessionPaintAndVectorTouchCoordinatesReopenExactly() {
+        val path=File(folder.root,"debug.mixlab")
+        fun sample(id:String,x:Float,y:Float,color:Long):StrokeRecord {
+            val points=listOf(Vec2(x,y),Vec2(x+80,y+30))
+            return StrokeRecord(id,"ignored",points.mapIndexed { i,p ->
+                RawStylusPoint(p.x,p.y,i*8L,1f,0f,0f,StylusToolType.STYLUS)
+            },points,StrokeStyle("round",BrushType.ROUND_BRUSH,brushVersion=2,colorArgb=color,sizePx=8f),
+                createdAtMs=0)
+        }
+        fun frame(s:MixedLabSession,x:Int):IntArray {
+            val bitmap=s.render(x,0)
+            return try { pixels(bitmap) } finally { bitmap.recycle() }
+        }
+        val blank=IntArray(512*512)
+        var mixed=IntArray(0);var far=IntArray(0)
+        MixedLabSession.open(path).use { session ->
+            assertArrayEquals(blank,frame(session,0))
+            session.append(MixedLabSession.Mode.RASTER,sample("paint",40f,50f,0xff1976d2))
+            val paint=frame(session,0)
+            assertTrue(paint.any { it!=0 }); assertTrue(paint.any { it==0xff1976d2.toInt() })
+            session.append(MixedLabSession.Mode.VECTOR,sample("ink",220f,270f,0xff202124))
+            mixed=frame(session,0)
+            assertTrue(mixed.count { it!=0 }>paint.count { it!=0 })
+            assertEquals(paint.count { it==0xff1976d2.toInt() },mixed.count { it==0xff1976d2.toInt() })
+            assertTrue(mixed.any { it==0xff202124.toInt() })
+            assertArrayEquals(blank,frame(session,512))
+            session.append(MixedLabSession.Mode.VECTOR,sample("far",590f,90f,0xff202124))
+            far=frame(session,512)
+            assertTrue(far.any { it!=0 })
+            assertArrayEquals(mixed,frame(session,0))
+            assertTrue(runCatching { session.append(MixedLabSession.Mode.RASTER,sample("invalid",-1f,50f,0xff1976d2)) }.isFailure)
+            assertArrayEquals(mixed,frame(session,0))
+        }
+        MixedLabSession.open(path).use { session ->
+            assertArrayEquals(mixed,frame(session,0));assertArrayEquals(far,frame(session,512))
+        }
+        val incomplete=File(folder.root,"damaged.mixlab").apply { mkdir() }
+        val sentinel=File(incomplete,"existing").apply { writeText("preserve") }
+        assertTrue(runCatching { MixedLabSession.open(incomplete).close() }.isFailure)
+        assertEquals("preserve",sentinel.readText())
+        assertEquals(1,incomplete.listFiles()!!.size)
+    }
+
+}

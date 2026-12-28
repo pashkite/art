@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 혼합 Lab 통합 제한 (ADR-0073)
+
+40K debug-only 혼합 Lab은 두 층의 개별 durable edit만 지원. 통합 실행 취소/원자적 혼합 액션·checkpoint, 사용자 프로젝트 이관, production Studio 연결, 배포 및 실제 S Pen p95 10ms는 미완. 임시 preview는 단순 선이고 저장 중 입력을 받지 않는다. Native54 PASS, actual emulator UI CI pending.
+
 ## 2026-12-28 출시 안정화 후보 (ADR-0038)
 
 구조·콘텐츠 품질 재측정에서 20/20 트랙, Q1~Q4 모두 통과(CI의 경고 예외 제거). 아래 과거 G01·CI-Q01 수치는 이 시점의 상태가 아니다. 참조 그림 384개 해시와 398개 강좌 메타데이터 구조 확인, Wellcome 이미지의 누락 라이선스 URL 6개 보완. Android 신규 회귀 테스트 CI 및 실기기 검증은 대기 중이며, 정식 서명은 아직 미설정이다.

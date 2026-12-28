@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 38단계 이후
+
+- ADR-0073: bound cached mixed renderer와 실제 debug-only Lab 연결; native54 PASS, Activity 컴파일. CI에서 실제 raster/vector 터치·pan·reopen 및 release manifest 확인 대기.
+- 다음: 실제 에뮬레이터 검증 완료 후 bound 혼합 작업의 단일 durable global action history/paired recovery 설계 및 실패 주입; 편집 지연 병목 계측, physical S Pen 입력→표시 p95 10ms 미확인. 일반 Studio와 사용자 문서 변경 금지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 37단계 이후
 
 - ADR-0072: private bound .mixlab pair manifest와 양쪽 read-only preflight/owner lock, native53 PASS. 잘못된 pair raster torn recovery 이전 거부, exact reopen, no auto reset.

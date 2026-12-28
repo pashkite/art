@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Fresh CI emulator only: real raster/vector touch -> pixels -> pan -> restart."""
+import re
+import sys
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "com.pashkite.artium"
+COMPONENT = PACKAGE + "/.MixedCanvasLabActivity"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, stderr=subprocess.STDOUT, timeout=45)
+
+
+def state():
+    adb("shell", "uiautomator", "dump", "/sdcard/artium-mixed-lab.xml")
+    root = ET.fromstring(adb("exec-out", "cat", "/sdcard/artium-mixed-lab.xml"))
+    return {n.attrib.get("content-desc"): n.attrib for n in root.iter("node")}
+
+
+def wait(label, coordinate=None):
+    deadline = time.monotonic() + 60
+    last = ""
+    while time.monotonic() < deadline:
+        try:
+            nodes = state()
+            last = nodes.get("mixed_lab_status", {}).get("text", "")
+            if "실패:" in last:
+                raise RuntimeError(last)
+            if label in last and (coordinate is None or coordinate in last):
+                match = re.search(r"pixels (\d+) · SHA ([a-f0-9]{64}) · blue (\d+) · ink (\d+)", last)
+                if match:
+                    print(last, flush=True)
+                    return nodes, (int(match[1]), match[2], int(match[3]), int(match[4]))
+        except (subprocess.CalledProcessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise RuntimeError(f"Waiting for {label!r}: {last!r}")
+
+
+def center(node):
+    x0, y0, x1, y1 = map(int, re.findall(r"\d+", node["bounds"]))
+    assert x1 > x0 and y1 > y0
+    return (x0+x1)//2, (y0+y1)//2
+
+
+def tap(nodes, key):
+    x, y = center(nodes[key])
+    adb("shell", "input", "tap", str(x), str(y))
+
+
+def launch():
+    print(adb("shell", "am", "start", "-W", "-n", COMPONENT))
+    return wait("준비 완료")
+
+
+def main(apk):
+    print(adb("install", "-r", apk))
+    adb("shell", "am", "force-stop", PACKAGE)
+    nodes, baseline = launch()
+    assert baseline[0] == 0, baseline  # fresh CI environment, never clear user data
+    cx, cy = center(nodes["mixed_lab_surface"])
+    adb("shell", "input", "swipe", str(cx-80), str(cy-40), str(cx-15), str(cy-40), "300")
+    nodes, painted = wait("획 저장 완료")
+    assert painted[0] > 0 and painted[2] > 0 and painted[3] == 0, painted
+    tap(nodes, "mixed_lab_vector")
+    adb("shell", "input", "swipe", str(cx+10), str(cy+20), str(cx+80), str(cy+50), "300")
+    nodes, mixed = wait("획 저장 완료")
+    assert mixed[0] > painted[0] and mixed[2] == painted[2] and mixed[3] > 0, mixed
+    tap(nodes, "mixed_lab_pan")
+    nodes, blank = wait("이동 완료", "X 512 / Y 0")
+    assert blank == baseline
+    adb("shell", "input", "swipe", str(cx-30), str(cy-40), str(cx+30), str(cy+40), "300")
+    nodes, far = wait("획 저장 완료", "X 512 / Y 0")
+    assert far[0] > 0 and far[2] == 0 and far[3] > 0, far
+    tap(nodes, "mixed_lab_origin")
+    nodes, returned = wait("이동 완료", "X 0 / Y 0")
+    assert returned == mixed
+    adb("shell", "am", "force-stop", PACKAGE)
+    nodes, reopened = launch()
+    assert reopened == mixed
+    tap(nodes, "mixed_lab_pan")
+    nodes, restored = wait("이동 완료", "X 512 / Y 0")
+    assert restored == far
+    print(f"40K mixed lab raster/vector actual touch, pan and reopen pixelIdentical=true: {mixed}")
+    adb("shell", "am", "force-stop", PACKAGE)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
