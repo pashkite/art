@@ -13,6 +13,7 @@ import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.CachedMixedViewport
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
 import com.pashkite.artium.core.drawing.layer.MixedActionIntentLog
+import com.pashkite.artium.core.drawing.layer.MixedOrdering
 import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayout
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayoutFile
@@ -862,6 +863,39 @@ class DeviceDiskVectorTest {
                 assertTrue(r.redo());r.readRegion(0,0,0,1,1,out);assertEquals(0xff223344.toInt(),out[0])
             }
             Log.i("ArtiumDeviceTest","ATP3 verified recovery index exact prefix tail history pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun deviceAvh4OrderedLinkCommitsWithExactHistoryTargetAndReceipt() {
+        val dir=File(context.cacheDir,"ordered-vector-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val path=File(dir,"ink.avdb");val id=UUID.randomUUID()
+            val other=MixedOrdering.Receipt(1,UUID.randomUUID())
+            val row=record().copy(layerId="lineart")
+            var expected:DiskVectorStrokeStore.OrderedState?=null
+            DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).use { v ->
+                assertTrue(runCatching { v.append(listOf(row)) }.isFailure)
+                v.append(listOf(row),counterpart=other)
+                val first=v.orderedState();val action=first.event!!.historyAction
+                assertEquals(1L,first.event.link.ordinal)
+                assertTrue(runCatching { v.append(listOf(row),counterpart=other) }.isFailure)
+                assertEquals(first,v.orderedState())
+                assertTrue(runCatching { v.undo(counterpart=other,expectedHistoryAction=action+1) }.isFailure)
+                assertEquals(first,v.orderedState())
+                assertTrue(v.undo(counterpart=other,expectedHistoryAction=action))
+                assertTrue(v.read("lineart").records.isEmpty())
+                assertTrue(v.redo(counterpart=other,expectedHistoryAction=action))
+                assertEquals(listOf(row),v.read("lineart").records)
+                expected=v.orderedState();assertEquals(3L,expected!!.event!!.link.ordinal)
+            }
+            val bytes=path.readBytes()
+            assertTrue(runCatching { DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+            assertArrayEquals(bytes,path.readBytes())
+            DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).use { v ->
+                assertEquals(expected,v.orderedState())
+                assertEquals(listOf(row),v.read("lineart").records)
+            }
+            Log.i("ArtiumDeviceTest","AVH4 atomic ordered link exact target history and receipt reopen")
         } finally { dir.deleteRecursively() }
     }
 }

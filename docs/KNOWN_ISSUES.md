@@ -225,3 +225,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0071: bound store UUID primitive만 구현. 두 저장소의 pair ownership/binding manifest, cross-file durable transaction/undo/checkpoint와 debug UI 미완. Bound mixed compositor는 fail closed. 기존 파일·제품 한도 유지.
 
 - ADR-0072: bound pair identity/manifest와 worker owner 구현. 동일 UUID의 이전 snapshot 혼입은 global transaction revision protocol 없이는 검증 불가; 파일간 atomic edit/undo 및 paired checkpoint, normal Studio/UI/실제 S Pen 미완. 일반 제품 한도 유지.
+
+- AVH4 is an isolated ordered receipt primitive only; mixed ATP4/AMB4, global history, layout ordering and physical pen latency are not verified. The extra SQLite metadata has measurable standalone cost.

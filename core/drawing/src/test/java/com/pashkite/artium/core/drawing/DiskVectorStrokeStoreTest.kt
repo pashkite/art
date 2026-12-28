@@ -2,6 +2,7 @@ package com.pashkite.artium.core.drawing
 
 import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
 import com.pashkite.artium.core.drawing.vector.VectorRecordCodec
+import com.pashkite.artium.core.drawing.layer.MixedOrdering as M
 import com.pashkite.artium.core.model.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -391,4 +392,69 @@ class DiskVectorStrokeStoreTest {
         assertArrayEquals(raw,corrupt.readBytes())
     }
 
+
+    @Test fun avh4OrderedLinkIsAtomicRequiresProofAndChecksExactHistoryTarget() {
+        val path=File(folder.root,"ordered.avdb");val id=java.util.UUID.randomUUID()
+        fun open(create:Boolean=false)=if(create) DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,
+            boundIdentity=id,orderedReceipts=true) else DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,
+            boundIdentity=id,orderedReceipts=true)
+        val other=M.Receipt(1,java.util.UUID.randomUUID())
+        val row=record(1,100f,120f)
+        lateinit var final:DiskVectorStrokeStore.OrderedState
+        open(true).use { store ->
+            val initial=store.orderedState()
+            assertNull(initial.event);assertEquals(0L,initial.stamp.local.sequence)
+            assertTrue(runCatching { store.append(listOf(row)) }.isFailure)
+            assertEquals(initial,store.orderedState())
+            store.append(listOf(row),counterpart=other)
+            val first=store.orderedState()
+            assertEquals(1L,first.event!!.link.ordinal);assertEquals(other,first.event.link.other)
+            assertEquals(0,first.event.kind)
+            assertTrue(runCatching { store.append(listOf(row),counterpart=other) }.isFailure)
+            assertEquals(first,store.orderedState());assertEquals(listOf(row),collect(store,"v"))
+            assertTrue(runCatching { store.undo(counterpart=other,expectedHistoryAction=first.event.historyAction+1) }.isFailure)
+            assertEquals(first,store.orderedState())
+            assertTrue(runCatching { store.undo(counterpart=other) }.isFailure)
+            assertEquals(first,store.orderedState())
+            val newer=M.Receipt(5,java.util.UUID.randomUUID())
+            assertEquals(first.event.historyAction,store.orderedHistoryTarget(false))
+            assertTrue(store.undo(counterpart=newer,expectedHistoryAction=first.event.historyAction))
+            val undone=store.orderedState()
+            assertEquals(6L,undone.event!!.link.ordinal);assertEquals(1,undone.event.kind)
+            assertTrue(collect(store,"v").isEmpty())
+            assertTrue(runCatching { store.redo(counterpart=other,expectedHistoryAction=first.event.historyAction) }.isFailure)
+            assertEquals(undone,store.orderedState())
+            assertTrue(store.redo(counterpart=newer,expectedHistoryAction=first.event.historyAction))
+            assertEquals(listOf(row),collect(store,"v"))
+            val changed=row.copy(style=row.style.copy(colorArgb=0xff778899))
+            store.replace(changed,counterpart=newer)
+            assertEquals(listOf(changed),collect(store,"v"))
+            store.remove(row.strokeId,counterpart=newer)
+            final=store.orderedState()
+            assertEquals(9L,final.event!!.link.ordinal)
+            assertEquals(5L,final.stamp.local.sequence)
+            assertTrue(collect(store,"v").isEmpty())
+        }
+        val bytes=path.readBytes()
+        assertTrue(runCatching { DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+        assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(path) }.isFailure)
+        assertArrayEquals(bytes,path.readBytes())
+        assertEquals(id,DiskVectorStrokeStore.inspectBoundIdentity(path,requireReceipt=true,orderedReceipts=true))
+        open().use { store -> assertEquals(final,store.orderedState());assertTrue(collect(store,"v").isEmpty()) }
+        // Missing ordered link is not an AVH3 migration; read-only failure.
+        android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM mixed_ordered_link")
+        }
+        val corrupt=path.readBytes()
+        assertTrue(runCatching { open().close() }.isFailure)
+        assertArrayEquals(corrupt,path.readBytes())
+        val legacy=File(folder.root,"avh3.avdb")
+        DiskVectorStrokeStore.create(legacy,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            assertTrue(runCatching { store.append(listOf(row),counterpart=other) }.isFailure)
+            assertEquals(0L,store.commitReceipt()!!.sequence)
+            store.append(listOf(row))
+            assertEquals(1L,store.commitReceipt()!!.sequence)
+        }
+        assertTrue(runCatching { DiskVectorStrokeStore.open(legacy,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).close() }.isFailure)
+    }
 }
