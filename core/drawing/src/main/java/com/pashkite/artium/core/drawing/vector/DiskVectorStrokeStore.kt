@@ -486,6 +486,74 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return result
     }
 
+    internal data class ColdLayer(val margin:Int,val records:List<StrokeRecord>)
+
+    /** One complete spatial metadata scan across cold layers, then bounded
+     * payload batches in sequence order. No partial result on overflow. */
+    @Synchronized internal fun readMixedColdUnion(layers:Set<String>,box:Box,budget:Int,
+                                                    isCurrent:()->Boolean):Map<String,ColdLayer>? {
+        require(lineartOnly && layers.size<=4096 && budget in 1..8*1024*1024)
+        if(!viewportIndexed || layers.isEmpty()) return null
+        val cells=requested(box) ?: return null
+        val placeholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
+        val args=cells.flatMap { (level,x,y)->listOf(level.toString(),x.toString(),y.toString()) }
+        val sql="""
+            WITH requested(level,x,y) AS (VALUES $placeholders)
+            SELECT s.seq,s.layer,s.raw,lr.margin,s.l,s.t,s.r,s.b
+            FROM requested q CROSS JOIN cells c INDEXED BY cells_viewport CROSS JOIN strokes s
+            LEFT JOIN lineart_reach lr ON lr.layer=s.layer
+            WHERE c.level=q.level AND c.x=q.x AND c.y=q.y AND s.seq=c.seq
+            LIMIT ${VIEWPORT_ROW_CAP+1}
+        """.trimIndent()
+        data class Meta(val layer:String,val raw:Int,val margin:Int)
+        val found=HashMap<Long,Meta>()
+        var bytes=0L;var rows=0
+        fun current() { if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded mixed cold union") }
+        current()
+        db.rawQuery(sql,args.toTypedArray()).use { cursor ->
+            while(cursor.moveToNext()) {
+                current()
+                if(++rows>VIEWPORT_ROW_CAP) return null
+                val layer=cursor.getString(1)
+                if(layer !in layers) continue
+                if(!cursor.isNull(4) && (cursor.getInt(4)>box.right || cursor.getInt(5)>box.bottom ||
+                    cursor.getInt(6)<box.left || cursor.getInt(7)<box.top)) continue
+                val seq=cursor.getLong(0)
+                if(seq in found) continue
+                val raw=cursor.getInt(2)
+                val margin=if(cursor.isNull(3)) return null else cursor.getInt(3)
+                require(raw in 1..VectorRecordCodec.MAX_RAW && margin in 1..VectorViewportAdmission.MARGIN)
+                bytes+=raw
+                if(found.size>=2048 || bytes>budget) return null
+                found[seq]=Meta(layer,raw,margin)
+            }
+        }
+        val records=LinkedHashMap<String,MutableList<StrokeRecord>>()
+        val margins=HashMap<String,Int>()
+        var count=0
+        for(batch in found.keys.sorted().chunked(64)) {
+            current()
+            val marks=batch.joinToString(",") { "?" }
+            db.rawQuery("SELECT seq,raw,payload FROM strokes WHERE seq IN ($marks) ORDER BY seq",batch.map { it.toString() }.toTypedArray()).use { cursor ->
+                while(cursor.moveToNext()) {
+                    current()
+                    val meta=checkNotNull(found[cursor.getLong(0)])
+                    check(cursor.getInt(1)==meta.raw)
+                    val stroke=VectorRecordCodec.decode(cursor.getBlob(2),meta.raw)
+                    check(stroke.layerId==meta.layer)
+                    check(margins.put(meta.layer,meta.margin).let { it==null || it==meta.margin })
+                    records.getOrPut(meta.layer) { ArrayList() }.add(stroke)
+                    count++
+                }
+            }
+        }
+        check(count==found.size)
+        current()
+        // Missing layers take the existing path; absence is never used as an
+        // optimization proof unless a layer has a verified persisted margin.
+        return records.mapValues { (layer,items)->ColdLayer(checkNotNull(margins[layer]),items) }
+    }
+
     /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
     @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null): Page {
         require(layer.isNotBlank())

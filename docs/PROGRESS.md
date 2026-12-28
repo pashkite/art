@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 39단계 (ADR-0074)
+
+최초 화면 다수의 벡터 레이어 SQL payload 묶음 처리: 실제 10만 1,352획, 4,096명세 48/48 동일 픽셀. Near cold median 503~511→325~336ms, overall p95 745~845→457~636ms. Far tail/overall median 일부 회귀, 실제 S Pen 미측정. Native55 PASS, Android CI pending.
+
 ## 2026-12-29 대형 캔버스 38단계 (ADR-0073)
 
 40K bound mixed debug-only Lab 연결: 실제 래스터 채색·벡터 선화, 캐시 재사용, 512² 이동·재열기. Native 54 테스트 PASS, debug Activity 독립 컴파일. 실제 Android 터치/픽셀/재시작 smoke 및 release manifest 차단 CI 추가(미실행). 일반 Studio/기존 한도 유지.

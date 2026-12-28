@@ -33,6 +33,7 @@ internal class MixedLargeViewport(
     private val tightClippingSources:Boolean=true,
     compactVectorCache:Boolean=true,
     verifiedStoreIds:Pair<java.util.UUID,java.util.UUID>?=null,
+    private val mixedColdBatch:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -76,6 +77,8 @@ internal class MixedLargeViewport(
     internal var lastVectorTilesRendered=0
         private set
     internal var lastMaskReadPixels=0L
+        private set
+    internal var lastMixedPrefetchedRecords=0
         private set
     internal var lastVectorScratchAllocations=0
         private set
@@ -169,7 +172,7 @@ internal class MixedLargeViewport(
             }
             checkCurrent()
             lastSourcesRendered=0; lastSourcesSkipped=0;lastVectorSourcePixels=0
-            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0;lastVectorScratchAllocations=0;lastMaskReadPixels=0
+            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0;lastVectorScratchAllocations=0;lastMaskReadPixels=0;lastMixedPrefetchedRecords=0
             val occupied=if(skipEmptySources) {
                 val relevant=HashSet<Long>()
                 ordered.forEach { layer ->
@@ -212,6 +215,8 @@ internal class MixedLargeViewport(
             var emptyBase=false
             var succeeded=false
             try {
+                if(mixedColdBatch && vectorCandidates!=null) lastMixedPrefetchedRecords=viewport.beginMixedColdBatch(
+                    vectorCandidates,admissionBox(left,top,width,height),isCurrent)
                 out.eraseColor(background)
                 val canvas=Canvas(out)
                 val needsBase=ordered.any { it.visible && it.clipping }
@@ -383,6 +388,7 @@ internal class MixedLargeViewport(
                 out
             } finally {
                 base?.recycle()
+                viewport.endMixedColdBatch()
                 sharedScratch?.close()
                 if(!succeeded) out.recycle()
             }

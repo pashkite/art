@@ -845,4 +845,47 @@ class MixedLargeViewportTest {
         assertTrue(runCatching { BoundMixedDocument.create(incomplete,40_000,40_000).close() }.isFailure)
         assertEquals(0,incomplete.listFiles()!!.size)
     }
+
+    @Test fun coldMixedBatchMatchesCanonicalOrderAndFallsBackOnBudgetOrCancellation() {
+        val rp=File(folder.root,"cold-batch.atj");val vp=File(folder.root,"cold-batch.avdb")
+        SparseTileJournal.open(rp,40_000,40_000,premultiplied=true).use { r ->
+            val raster=r.addLayer("paint")
+            installRaster(r,raster,0)
+            DiskVectorStrokeStore.create(vp,lineartOnly=true,historyEnabled=true).use { v ->
+                val rows=(0 until 256).flatMap { n ->
+                    listOf(stroke("first-$n","batch$n",0xff7744aa,0),stroke("second-$n","batch$n",0x99224466,12))
+                }
+                // Per-layer temporal ordering interleaves across the global sequence.
+                v.append(rows.filterIndexed { i,_ -> i%2==0 })
+                v.append(rows.filterIndexed { i,_ -> i%2==1 })
+                val ids=(0 until 256).map { "batch$it" }.toSet()
+                val box=DiskVectorStrokeStore.Box(originX-384,originY-384,originX+w+384,originY+h+384)
+                assertNull(v.readMixedColdUnion(ids,box,1){true})
+                val fetched=checkNotNull(v.readMixedColdUnion(ids,box,4*1024*1024){true})
+                assertEquals(ids,fetched.keys)
+                assertTrue(fetched.values.all { it.records[0].strokeId.startsWith("first") && it.records[1].strokeId.startsWith("second") })
+                assertTrue(runCatching { v.readMixedColdUnion(ids,box,4*1024*1024){false} }.exceptionOrNull() is CancellationException)
+                val layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(raster)))+
+                    ids.mapIndexed { index,id -> MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector(id),
+                        opacity=if(index%2==0) .7f else 1f,blend=if(index%3==0) BlendModeType.MULTIPLY else BlendModeType.NORMAL,
+                        clipping=index%5==0) }
+                val old=MixedLargeViewport(r,v,mixedColdBatch=false)
+                val fast=MixedLargeViewport(r,v,mixedColdBatch=true)
+                fun render(renderer:MixedLargeViewport):IntArray {
+                    val b=renderer.render(layers,originX,originY,w,h)
+                    return try { pixels(b) } finally { b.recycle() }
+                }
+                assertArrayEquals(render(old),render(fast))
+                assertEquals(512,fast.lastMixedPrefetchedRecords)
+                assertArrayEquals(render(old),render(fast))
+                assertEquals(0,fast.lastMixedPrefetchedRecords)
+                // Request cancelled before any result can publish; next render is exact.
+                val cancelled=MixedLargeViewport(r,v,mixedColdBatch=true)
+                var checks=0
+                assertTrue(runCatching { cancelled.render(layers,originX,originY,w,h,isCurrent={++checks<100}) }.exceptionOrNull() is CancellationException)
+                assertArrayEquals(render(old),render(cancelled))
+            }
+        }
+    }
+
 }

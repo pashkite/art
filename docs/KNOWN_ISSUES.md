@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 다수 벡터층 cold batch (ADR-0074)
+
+48/48 실제 픽셀 동일. Hotspot cold p50 약 325~336ms, p95 약539~637ms, 전체 p95 약457~636ms. Far p95/overall p50 일부 회귀; 10ms 목표는 cold 미충족. Android CI 및 실제 S Pen 미검증.
+
 ## 2026-12-29 혼합 Lab 통합 제한 (ADR-0073)
 
 40K debug-only 혼합 Lab은 두 층의 개별 durable edit만 지원. 통합 실행 취소/원자적 혼합 액션·checkpoint, 사용자 프로젝트 이관, production Studio 연결, 배포 및 실제 S Pen p95 10ms는 미완. 임시 preview는 단순 선이고 저장 중 입력을 받지 않는다. Native54 PASS, actual emulator UI CI pending.
