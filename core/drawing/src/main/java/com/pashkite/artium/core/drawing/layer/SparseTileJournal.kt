@@ -16,9 +16,12 @@ import java.util.zip.Inflater
  * Durable, disk-backed store for the next canvas engine. Canvas dimensions do not
  * allocate pixels. A tile is a fixed 256x256 ARGB rectangle, missing tiles are clear,
  * and edits to multiple layers publish together after the commit footer reaches disk.
+ * Undo/redo replay immutable file offsets, with a small durable action marker instead
+ * of re-encoding tiles; the most recent 64 edits can survive a process restart.
  *
- * This is a private staging format, not the existing .artium format. A caller owns
- * layer metadata and order. One document writer; the cache bounds decoded pixels,
+ * This is a private staging format, not the existing .artium format. Optional managed
+ * raster layer metadata and order are part of the same durable edit history.
+ * One document writer; the cache bounds decoded pixels,
  * not the caller's viewport, index metadata or OS file cache. No automatic garbage
  * collection in-place: a checked compact checkpoint can be published to a different
  * file; a configured disk quota makes exhaustion explicit.
@@ -39,12 +42,30 @@ internal class SparseTileJournal private constructor(
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
 
     private data class Ref(val offset: Long, val length: Int, val crc: Int)
+    data class RasterLayer(val id: Long, val name: String, val opacity: Float = 1f, val visible: Boolean = true)
+    private data class Placement(val position: Int, val layer: RasterLayer)
+    private sealed interface Step { val offset: Long }
+    private data class TileStep(override val offset: Long, val before: Map<Key, Ref?>, val after: Map<Key, Ref?>) : Step
+    private data class LayerStep(override val offset: Long, val id: Long, val before: Placement?, val after: Placement?) : Step
+    private val orderedLayers = ArrayList<RasterLayer>()
+    private val layerById = HashMap<Long, RasterLayer>()
+    private var managed = false
+    private var nextLayerId = 0L
+    private val past = ArrayDeque<Step>()
+    private val future = ArrayDeque<Step>()
+    private var sawEdit = false
     private val index = HashMap<Key, Ref>()
+    // Secondary sparse occupancy index: visible-region admission need not decode or
+    // visit pixel buffers of unrelated layers. Only existing tile addresses are indexed.
+    private val occupancy = HashMap<TileKey, MutableSet<Long>>()
     private val cache = LinkedHashMap<Key, IntArray>(16, 0.75f, true)
     private var closed = false
     val tileCount @Synchronized get() = index.size
     val cachedPixelBytes @Synchronized get() = cache.size.toLong() * BYTES
     val bytesOnDisk @Synchronized get() = file.length()
+    val isManaged @Synchronized get() = managed
+    val canUndo @Synchronized get() = past.isNotEmpty()
+    val canRedo @Synchronized get() = future.isNotEmpty()
 
     companion object {
         const val SIDE = 256
@@ -54,6 +75,15 @@ internal class SparseTileJournal private constructor(
         private const val MAGIC = 0x41544A31 // ATJ1, straight ARGB
         private const val PREMUL_MAGIC = 0x41545031 // ATP1, premultiplied ARGB
         private const val TX = 0x54583131
+        private const val BASE = 0x42415345 // checkpoint baseline, not undoable
+        private const val UNDO = 0x554E444F
+        private const val REDO = 0x5245444F
+        private const val HISTORY_LIMIT = 64
+        private const val META = 0x4D455441
+        private const val META_BASE = 0x4D424153
+        private const val META_FIXED = 32L
+        private const val MAX_NAME_BYTES = 512
+        private const val MAX_LAYERS = 100_000
         private const val DONE = 0x444F4E45
         private const val HEADER_BYTES = 12L
         private const val TX_HEADER = 20L // marker, count, payload length, header CRC
@@ -61,6 +91,14 @@ internal class SparseTileJournal private constructor(
         private const val ENTRY_HEADER = 24L // layer, col, row, encoded length, pixel CRC32
         private const val MAX_ENCODED = BYTES + 1024 // conservative zlib overhead bound
         private const val MAX_PAYLOAD = MAX_TRANSACTION_TILES * (ENTRY_HEADER + MAX_ENCODED)
+
+        internal fun dimensions(path: File, premultiplied: Boolean = false): Pair<Int, Int> = RandomAccessFile(path, "r").use { input ->
+            require(input.readInt() == if (premultiplied) PREMUL_MAGIC else MAGIC) { "Wrong tile document version" }
+            val w = input.readInt()
+            val h = input.readInt()
+            require(w in 1..65_536 && h in 1..65_536)
+            w to h
+        }
 
         /** Opens a private, single-owner file; never modifies a complete, corrupt transaction. */
         fun open(
@@ -109,6 +147,7 @@ internal class SparseTileJournal private constructor(
 
     private fun requireKey(key: Key) {
         require(key.layer >= 0 && key.col in 0..(width - 1) / SIDE && key.row in 0..(height - 1) / SIDE) { "Invalid tile key" }
+        require(!managed || key.layer in layerById) { "Layer is not active" }
     }
 
     /** Scan committed records with one bounded buffer, retain only latest tile locations. */
@@ -120,13 +159,66 @@ internal class SparseTileJournal private constructor(
             if (size - start < TX_HEADER) break
             file.seek(start)
             val headerCrc = CRC32()
-            require(readInt(headerCrc) == TX) { "Invalid tile transaction header" }
+            val kind = readInt(headerCrc)
+            require(kind in setOf(TX, BASE, UNDO, REDO, META, META_BASE)) { "Invalid tile transaction header" }
             val count = readInt(headerCrc)
             val payload = readLong(headerCrc)
             require(file.readInt() == headerCrc.value.toInt()) { "Invalid tile transaction header checksum" }
-            require(count in 1..MAX_TRANSACTION_TILES && payload in count * ENTRY_HEADER..MAX_PAYLOAD)
+            val historyMarker = kind == UNDO || kind == REDO
+            val metadata = kind == META || kind == META_BASE
+            if (historyMarker) require(count == 1 && payload == 8L)
+            else if (metadata) require(count == 1 && payload in META_FIXED..META_FIXED + MAX_NAME_BYTES)
+            else require(count in 1..MAX_TRANSACTION_TILES && payload in count * ENTRY_HEADER..MAX_PAYLOAD)
             val end = start + TX_HEADER + payload + TX_FOOTER
             if (end > size) break
+            if (historyMarker) {
+                val crc = CRC32()
+                val target = readLong(crc)
+                require(file.readInt() == crc.value.toInt() && file.readInt() == DONE) { "Corrupt history marker" }
+                val step = historyStep(kind, target)
+                applyHistory(kind, step)
+                start = end
+                continue
+            }
+            if (metadata) {
+                val crc = CRC32()
+                val id = readLong(crc)
+                val position = readInt(crc)
+                val highWater = readLong(crc)
+                val opacity = Float.fromBits(readInt(crc))
+                val visibility = readInt(crc)
+                val nameBytes = readInt(crc)
+                require(visibility in 0..1 && nameBytes in 0..MAX_NAME_BYTES && payload == META_FIXED + nameBytes)
+                val nameRaw = ByteArray(nameBytes).also(file::readFully)
+                crc.update(nameRaw)
+                require(file.readInt() == crc.value.toInt() && file.readInt() == DONE) { "Corrupt layer metadata" }
+                val name = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(nameRaw)).toString()
+                val placement = if (position == -1) {
+                    require(name.isEmpty() && opacity == 0f && visibility == 0)
+                    null
+                } else Placement(position, RasterLayer(id, name, opacity, visibility == 1).also(::requireLayer))
+                if (kind == META_BASE) {
+                    require(!sawEdit && index.isEmpty()) { "Layer checkpoint after edits or tile records" }
+                    if (!managed) {
+                        managed = true
+                        require(highWater >= 0)
+                        nextLayerId = highWater
+                    }
+                    require(highWater == nextLayerId)
+                    if (id == -1L) require(placement == null && orderedLayers.isEmpty())
+                    else {
+                        require(id in 0 until nextLayerId && id !in layerById && placement != null && placement.position == orderedLayers.size)
+                        require(orderedLayers.size < MAX_LAYERS)
+                        place(id, placement)
+                    }
+                } else {
+                    validateMetadata(id, placement, highWater)
+                    recordMetadata(start, id, placement, highWater)
+                }
+                start = end
+                continue
+            }
+            require(kind != BASE || !sawEdit) { "Checkpoint baseline after editing began" }
             val staged = LinkedHashMap<Key, Ref?>()
             val transactionCrc = CRC32()
             val payloadEnd = end - TX_FOOTER
@@ -154,7 +246,7 @@ internal class SparseTileJournal private constructor(
                 "Corrupt committed tile transaction"
             }
             admit(staged)
-            publish(staged)
+            if (kind == TX) recordEdit(start, staged) else publish(staged)
             start = end
         }
         if (start != size) {
@@ -174,8 +266,235 @@ internal class SparseTileJournal private constructor(
 
     private fun publish(staged: Map<Key, Ref?>) {
         for ((key, ref) in staged) {
-            if (ref == null) index.remove(key) else index[key] = ref
+            val address = TileKey(key.col, key.row)
+            if (ref == null) {
+                if (index.remove(key) != null) {
+                    occupancy[address]?.let { layers ->
+                        layers.remove(key.layer)
+                        if (layers.isEmpty()) occupancy.remove(address)
+                    }
+                }
+            } else {
+                if (index.put(key, ref) == null) occupancy.getOrPut(address) { hashSetOf() }.add(key.layer)
+            }
             cache.remove(key)
+        }
+    }
+
+    private fun recordEdit(offset: Long, staged: Map<Key, Ref?>) {
+        val prior = staged.keys.associateWith { index[it] }
+        val step = TileStep(offset, prior, staged)
+        publish(staged)
+        pushHistory(step)
+    }
+
+    private fun pushHistory(step: Step) {
+        sawEdit = true
+        future.clear()
+        past.addLast(step)
+        if (past.size > HISTORY_LIMIT) past.removeFirst()
+    }
+
+    private fun historyStep(kind: Int, target: Long): Step {
+        val step = (if (kind == UNDO) past.lastOrNull() else future.lastOrNull())
+            ?: error("History marker has no matching edit")
+        require(step.offset == target) { "History marker points to the wrong edit" }
+        when (step) {
+            is TileStep -> {
+                val expected = if (kind == UNDO) step.after else step.before
+                require(expected.all { (key, ref) -> index[key] == ref }) { "History state diverged" }
+                admit(if (kind == UNDO) step.before else step.after)
+            }
+            is LayerStep -> {
+                require(placement(step.id) == if (kind == UNDO) step.after else step.before) { "Layer history diverged" }
+                validatePlacement(step.id, if (kind == UNDO) step.before else step.after)
+            }
+        }
+        return step
+    }
+
+    private fun applyHistory(kind: Int, step: Step) {
+        when (step) {
+            is TileStep -> publish(if (kind == UNDO) step.before else step.after)
+            is LayerStep -> place(step.id, if (kind == UNDO) step.before else step.after)
+        }
+        if (kind == UNDO) {
+            past.removeLast()
+            future.addLast(step)
+        } else {
+            future.removeLast()
+            past.addLast(step)
+        }
+    }
+
+    /** Managed layer ordering is bottom to top; callers cannot mutate the stored list. */
+    @Synchronized
+    fun layers(): List<RasterLayer> { ensureOpen(); return orderedLayers.toList() }
+
+    @Synchronized
+    fun hasLayer(id: Long): Boolean { ensureOpen(); return id in layerById }
+
+    @Synchronized
+    fun visibleLayersInRegion(left: Int, top: Int, w: Int, h: Int): List<RasterLayer> {
+        ensureOpen()
+        require(w in 1..width && h in 1..height && left in 0..width - w && top in 0..height - h)
+        val occupied = hashSetOf<Long>()
+        for (row in top / SIDE..(top + h - 1) / SIDE) for (col in left / SIDE..(left + w - 1) / SIDE)
+            occupancy[TileKey(col, row)]?.let(occupied::addAll)
+        if (occupied.isEmpty()) return emptyList()
+        return orderedLayers.filter { it.id in occupied && it.visible && it.opacity > 0f }
+    }
+
+    private fun requireLayer(layer: RasterLayer) {
+        require(layer.id >= 0 && layer.name.isNotBlank() &&
+            layer.name.toByteArray(Charsets.UTF_8).size in 1..MAX_NAME_BYTES &&
+            layer.name.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8) == layer.name &&
+            layer.opacity in 0f..1f) { "Invalid raster layer metadata" }
+    }
+
+    private fun placement(id: Long): Placement? =
+        layerById[id]?.let { Placement(orderedLayers.indexOfFirst { layer -> layer.id == id }, it) }
+
+    private fun validatePlacement(id: Long, new: Placement?) {
+        if (new == null) return
+        require(new.layer.id == id)
+        requireLayer(new.layer)
+        val remaining = orderedLayers.size - if (id in layerById) 1 else 0
+        require(remaining < MAX_LAYERS && new.position in 0..remaining)
+    }
+
+    private fun place(id: Long, new: Placement?) {
+        if (id in layerById) {
+            orderedLayers.removeAt(orderedLayers.indexOfFirst { it.id == id })
+            layerById.remove(id)
+        }
+        if (new != null) {
+            orderedLayers.add(new.position, new.layer)
+            layerById[id] = new.layer
+        } else cache.keys.removeAll { it.layer == id }
+    }
+
+    private fun validateMetadata(id: Long, new: Placement?, highWater: Long) {
+        require(id >= 0)
+        // A raw tile-only staging file is not silently converted into a managed document.
+        require(managed || (index.isEmpty() && !sawEdit && orderedLayers.isEmpty()))
+        validatePlacement(id, new)
+        if (id in layerById) require(highWater == nextLayerId)
+        else require(new != null && id == nextLayerId && nextLayerId < Long.MAX_VALUE && highWater == nextLayerId + 1)
+    }
+
+    private fun recordMetadata(offset: Long, id: Long, new: Placement?, highWater: Long) {
+        val step = LayerStep(offset, id, placement(id), new)
+        managed = true
+        nextLayerId = highWater
+        place(id, new)
+        pushHistory(step)
+    }
+
+    /** IDs monotonically increase, including after undo and layer removal. */
+    @Synchronized
+    fun addLayer(name: String, position: Int = orderedLayers.size): Long {
+        ensureOpen()
+        require(nextLayerId < Long.MAX_VALUE)
+        val id = nextLayerId
+        editLayer(id, Placement(position, RasterLayer(id, name)), id + 1)
+        return id
+    }
+
+    @Synchronized
+    fun updateLayer(layer: RasterLayer) {
+        ensureOpen()
+        val old = checkNotNull(placement(layer.id)) { "Layer is not active" }
+        if (old.layer != layer) editLayer(layer.id, old.copy(layer = layer), nextLayerId)
+    }
+
+    @Synchronized
+    fun moveLayer(id: Long, position: Int) {
+        ensureOpen()
+        val old = checkNotNull(placement(id)) { "Layer is not active" }
+        if (old.position != position) editLayer(id, old.copy(position = position), nextLayerId)
+    }
+
+    /** Removed tile locations stay available for undo; compact checkpoints omit them. */
+    @Synchronized
+    fun removeLayer(id: Long) {
+        ensureOpen()
+        checkNotNull(placement(id)) { "Layer is not active" }
+        editLayer(id, null, nextLayerId)
+    }
+
+    private fun writeMetadata(out: DataOutput, kind: Int, id: Long, new: Placement?, highWater: Long) {
+        val name = new?.layer?.name?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+        val headerCrc = CRC32()
+        writeInt(out, headerCrc, kind)
+        writeInt(out, headerCrc, 1)
+        writeLong(out, headerCrc, META_FIXED + name.size)
+        out.writeInt(headerCrc.value.toInt())
+        val crc = CRC32()
+        writeLong(out, crc, id)
+        writeInt(out, crc, new?.position ?: -1)
+        writeLong(out, crc, highWater)
+        writeInt(out, crc, new?.layer?.opacity?.toBits() ?: 0)
+        writeInt(out, crc, if (new?.layer?.visible == true) 1 else 0)
+        writeInt(out, crc, name.size)
+        out.write(name)
+        crc.update(name)
+        out.writeInt(crc.value.toInt())
+        out.writeInt(DONE)
+    }
+
+    private fun editLayer(id: Long, new: Placement?, highWater: Long) {
+        validateMetadata(id, new, highWater)
+        val start = file.length()
+        val nameBytes = new?.layer?.name?.toByteArray(Charsets.UTF_8)?.size ?: 0
+        require(start <= diskBudget - TX_HEADER - META_FIXED - nameBytes - TX_FOOTER) { "Tile document disk budget exceeded" }
+        try {
+            file.seek(start)
+            writeMetadata(file, META, id, new, highWater)
+            file.fd.sync()
+        } catch (t: Throwable) {
+            rollback(start, t)
+            throw t
+        }
+        recordMetadata(start, id, new, highWater)
+    }
+
+    @Synchronized
+    fun undo(): Boolean = moveHistory(UNDO)
+
+    @Synchronized
+    fun redo(): Boolean = moveHistory(REDO)
+
+    private fun moveHistory(kind: Int): Boolean {
+        ensureOpen()
+        val step = (if (kind == UNDO) past.lastOrNull() else future.lastOrNull()) ?: return false
+        historyStep(kind, step.offset)
+        val start = file.length()
+        require(start <= diskBudget - TX_HEADER - 8L - TX_FOOTER) { "Tile document disk budget exceeded" }
+        try {
+            val headerCrc = CRC32()
+            file.seek(start)
+            writeInt(file, headerCrc, kind)
+            writeInt(file, headerCrc, 1)
+            writeLong(file, headerCrc, 8)
+            file.writeInt(headerCrc.value.toInt())
+            val crc = CRC32()
+            writeLong(file, crc, step.offset)
+            file.writeInt(crc.value.toInt())
+            file.writeInt(DONE)
+            file.fd.sync()
+        } catch (t: Throwable) {
+            rollback(start, t)
+            throw t
+        }
+        applyHistory(kind, step)
+        return true
+    }
+
+    private fun rollback(start: Long, cause: Throwable) {
+        try { file.setLength(start); file.fd.sync() } catch (rollback: Throwable) {
+            cause.addSuppressed(rollback)
+            close()
         }
     }
 
@@ -244,13 +563,10 @@ internal class SparseTileJournal private constructor(
             file.fd.sync()
         } catch (t: Throwable) {
             // No in-memory publication; remove the uncommitted suffix on ordinary write failures.
-            if (appendStarted) try { file.setLength(start); file.fd.sync() } catch (rollback: Throwable) {
-                t.addSuppressed(rollback)
-                close()
-            }
+            if (appendStarted) rollback(start, t)
             throw t
         } finally { temporary.delete() }
-        publish(staged)
+        recordEdit(start, staged)
     }
 
     private fun readTile(key: Key): IntArray? {
@@ -270,6 +586,7 @@ internal class SparseTileJournal private constructor(
     @Synchronized
     fun readRegion(layer: Long, left: Int, top: Int, w: Int, h: Int, out: IntArray) {
         ensureOpen()
+        require(!managed || layer in layerById) { "Layer is not active" }
         require(layer >= 0 && w in 1..width && h in 1..height && left in 0..width - w && top in 0..height - h)
         require(w.toLong() * h == out.size.toLong())
         out.fill(0)
@@ -304,12 +621,17 @@ internal class SparseTileJournal private constructor(
             out.writeInt(if (premultiplied) PREMUL_MAGIC else MAGIC)
             out.writeInt(width)
             out.writeInt(height)
-            val entries = index.entries.iterator()
+            if (managed) {
+                if (orderedLayers.isEmpty()) writeMetadata(out, META_BASE, -1, null, nextLayerId)
+                else for ((i, layer) in orderedLayers.withIndex())
+                    writeMetadata(out, META_BASE, layer.id, Placement(i, layer), nextLayerId)
+            }
+            val entries = index.entries.asSequence().filter { !managed || it.key.layer in layerById }.iterator()
             while (entries.hasNext()) {
                 val batch = ArrayList<Map.Entry<Key, Ref>>(MAX_TRANSACTION_TILES)
                 repeat(MAX_TRANSACTION_TILES) { if (entries.hasNext()) batch += entries.next() }
                 val headerCrc = CRC32()
-                writeInt(out, headerCrc, TX)
+                writeInt(out, headerCrc, BASE)
                 writeInt(out, headerCrc, batch.size)
                 writeLong(out, headerCrc, batch.sumOf { ENTRY_HEADER + it.value.length })
                 out.writeInt(headerCrc.value.toInt())

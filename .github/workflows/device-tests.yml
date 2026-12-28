@@ -39,7 +39,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Build the test APKs
-        run: ./gradlew :core:drawing:assembleDebugAndroidTest --no-daemon
+        run: ./gradlew :core:drawing:assembleDebugAndroidTest :app:assembleDebug --no-daemon
 
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -52,7 +52,7 @@ jobs:
           disk-size: 6000M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/device-tests.sh
+          script: bash .github/scripts/device-tests.sh && python3 .github/scripts/large-canvas-lab-smoke.py app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload test reports
         if: always()
