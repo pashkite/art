@@ -720,6 +720,8 @@ object StrokeRasterizer {
         segmentFrom: Int = 0,
         segmentTo: Int = Int.MAX_VALUE,
         damage: StrokeDamage? = null,
+        /** Document-space stamp bounds, for non-sampling brushes without custom tips. */
+        onStampBounds: ((Float, Float, Float) -> Unit)? = null,
     ) {
         val points = if (stroke.renderedPoints.isNotEmpty()) {
             stroke.renderedPoints
@@ -839,7 +841,9 @@ object StrokeRasterizer {
             // All stamp writes must fit this envelope. Rotated grain centres are within the
             // larger radius, with up to 26% extra for dots, plus AA and minimum stroke widths.
             // Include actual samples (pressure, tilt, vector widths and symmetry already applied).
-            damage?.include(target, transform != null, x, y, 2f * max(fp.majorRadiusPx, fp.minorRadiusPx) + 4f)
+            val reach = 2f * max(fp.majorRadiusPx, fp.minorRadiusPx) + 4f
+            damage?.include(target, transform != null, x, y, reach)
+            onStampBounds?.invoke(x, y, reach)
             val effectiveAlpha = (alpha * fp.opacityMultiplier).coerceIn(0.01f, 1f)
             val clampedAlpha = (effectiveAlpha * 255f).roundToInt().coerceIn(1, 255)
             when (stroke.style.brushType) {

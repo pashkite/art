@@ -49,8 +49,9 @@ object LineEditing {
     fun pick(strokes: List<StrokeRecord>, at: Vec2, reach: Float): Int {
         var best = -1; var bestD = Float.MAX_VALUE
         val box = StrokeBounds.of(listOf(at), reach + 200f)
-        for (i in strokes.indices.reversed()) {
-            if (box != null && (strokes as? VectorStrokeList)?.mayOverlap(i, box) == false) continue
+        val candidates = if (box != null && strokes is VectorStrokeList) strokes.candidates(box, reverse = true)
+            else strokes.indices.reversed().asSequence()
+        for (i in candidates) {
             val p = points(strokes[i])
             var d = if (p.size == 1) hypot(p[0].x - at.x, p[0].y - at.y) else Float.MAX_VALUE
             for (k in 0 until p.size - 1) d = minOf(d, off(at, p[k], p[k + 1]))
