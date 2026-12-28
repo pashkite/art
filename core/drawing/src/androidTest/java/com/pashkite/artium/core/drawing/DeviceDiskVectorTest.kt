@@ -197,6 +197,14 @@ class DeviceDiskVectorTest {
                             cachedPan.render(ordered,2,2,512,512).consume())
                         assertEquals(254*254,cachedPan.lastRenderedPixels)
                         Log.i("ArtiumDeviceTest","mixed device: raster mask erase and undo local patch pixelIdentical=true")
+                        val tiny=maskPixels.copyOf()
+                        for(y in 20 until 24) for(x in 20 until 23) tiny[y*side+x]=0
+                        raster.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(maskId,0,0),tiny)))
+                        assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),
+                            cachedPan.render(ordered,2,2,512,512).consume())
+                        assertEquals(12,cachedPan.lastRenderedPixels)
+                        Log.i("ArtiumDeviceTest","mixed device: exact raster mask damage pixelIdentical=true")
+
 
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }

@@ -125,3 +125,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0053: cloud 동일 viewport의 append replay p95 8.00ms는 물리 S펜 지연이 아니다. 삭제/교체/history/저널 만료에는 기존 전체 canonical tile 재생. 최초 밀집 화면, 수백만 실제 획, 전역 혼합 undo/redo, 래스터 dirty composite, 실제 기기 통합은 미검증/미구현.
 
 - ADR-0054: 실제 120 raster 갱신에서 cloud p95 14.27ms로 10ms 미달; tile 전체를 보수적으로 다시 혼합한다. metadata/unknown history full fallback, 실제 기기 및 혼합 전역 atomic undo 미검증.
+
+- ADR-0055: old tile cache가 있거나 투명일 때만 정확 rect 보장. Cache miss/undo·redo는 whole tile; 작은 12×12 변경 cloud p95 3.09ms와 전체 tile p95 14.27ms는 별도 workload이며 실제 S펜 속도가 아님.

@@ -62,24 +62,26 @@ internal class SparseTileJournal private constructor(
     private var closed = false
     // Runtime-only committed tile address journal, bounded to 32 x 128 keys.
     // A metadata change (including its undo/redo) breaks continuity.
-    private data class DirtyTiles(val before:Long,val after:Long,val keys:List<Key>)
+    internal data class TileDamage(val key:Key,val left:Int=0,val top:Int=0,
+                                   val right:Int=SIDE,val bottom:Int=SIDE)
+    private data class DirtyTiles(val before:Long,val after:Long,val damage:List<TileDamage>)
     private val recentTiles=ArrayDeque<DirtyTiles>()
-    private fun recordDirtyTiles(before:Long,keys:Collection<Key>?) {
-        if(keys==null) recentTiles.clear()
+    private fun recordDirtyTiles(before:Long,damage:Collection<TileDamage>?) {
+        if(damage==null) recentTiles.clear()
         else {
-            recentTiles.addLast(DirtyTiles(before,file.length(),keys.toList()))
+            recentTiles.addLast(DirtyTiles(before,file.length(),damage.toList()))
             while(recentTiles.size>32) recentTiles.removeFirst()
         }
     }
 
-    @Synchronized internal fun dirtyTilesSince(length:Long):List<Key>? {
+    @Synchronized internal fun dirtyTilesSince(length:Long):List<TileDamage>? {
         ensureOpen()
         val current=file.length()
         if(length==current) return emptyList()
         val tail=recentTiles.dropWhile { it.before<length }
         if(tail.isEmpty() || tail.first().before!=length || tail.last().after!=current ||
             tail.zipWithNext().any { (a,b)->a.after!=b.before }) return null
-        return tail.flatMap { it.keys }
+        return tail.flatMap { it.damage }
     }
     val tileCount @Synchronized get() = index.size
     val cachedPixelBytes @Synchronized get() = cache.size.toLong() * BYTES
@@ -523,7 +525,7 @@ internal class SparseTileJournal private constructor(
             throw t
         }
         applyHistory(kind, step)
-        recordDirtyTiles(start,(step as? TileStep)?.before?.keys)
+        recordDirtyTiles(start,(step as? TileStep)?.before?.keys?.map { TileDamage(it) })
         return true
     }
 
@@ -532,6 +534,24 @@ internal class SparseTileJournal private constructor(
             cause.addSuppressed(rollback)
             close()
         }
+    }
+
+    /** Compare only against known canonical pixels, never guess from caller bounds.
+     * Unknown old compressed tiles conservatively damage the whole tile.
+     * Alpha-zero colors are normalized exactly as in encode().
+     */
+    private fun damageOf(key:Key,pixels:IntArray?):TileDamage? {
+        val previous=cache[key]
+        if(previous==null && index.containsKey(key)) return TileDamage(key)
+        var l=SIDE;var t=SIDE;var r=0;var b=0
+        for(i in 0 until PIXELS) {
+            val raw=pixels?.get(i) ?: 0
+            val value=if(raw ushr 24==0) 0 else raw
+            if(value==(previous?.get(i) ?: 0)) continue
+            val x=i%SIDE;val y=i/SIDE
+            l=minOf(l,x);t=minOf(t,y);r=maxOf(r,x+1);b=maxOf(b,y+1)
+        }
+        return if(r>l && b>t) TileDamage(key,l,t,r,b) else null
     }
 
     /**
@@ -544,6 +564,7 @@ internal class SparseTileJournal private constructor(
         if (edits.isEmpty()) return
         require(edits.size <= MAX_TRANSACTION_TILES)
         val staged = LinkedHashMap<Key, Ref?>()
+        val damage=ArrayList<TileDamage>(edits.size)
         val start = file.length()
         val crc = CRC32()
         val temporary = File.createTempFile("artium-tile-", ".stage", sourcePath.parentFile)
@@ -556,6 +577,7 @@ internal class SparseTileJournal private constructor(
                     requireKey(key)
                     require(!staged.containsKey(key)) { "Duplicate tile edit" }
                     require(pixels == null || pixels.size == PIXELS)
+                    damageOf(key,pixels)?.let(damage::add)
                     val encoded = if (pixels == null || pixels.none { it ushr 24 != 0 }) null else encode(pixels)
                     val length = encoded?.first?.size ?: 0
                     require(lengthOnDisk <= diskBudget - start - TX_HEADER - TX_FOOTER - ENTRY_HEADER - length) { "Tile document disk budget exceeded" }
@@ -603,7 +625,7 @@ internal class SparseTileJournal private constructor(
             throw t
         } finally { temporary.delete() }
         recordEdit(start, staged)
-        recordDirtyTiles(start,staged.keys)
+        recordDirtyTiles(start,damage)
     }
 
     private fun readTile(key: Key): IntArray? {

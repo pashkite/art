@@ -384,4 +384,34 @@ class MixedLargeViewportTest {
             }
         }
     }
+    @Test fun exactRasterDamageUsesCanonicalBytesAndUnknownFallback() {
+        SparseTileJournal.open(File(folder.root,"pixel-damage.atj"),1024,1024,premultiplied=true,
+            cacheBytes=SparseTileJournal.BYTES.toLong()).use { r ->
+            val a=r.addLayer("paint");val key=SparseTileJournal.Key(a,0,0)
+            val original=IntArray(SparseTileJournal.PIXELS) { 0xff112233.toInt() }
+            r.commit(listOf(SparseTileJournal.Edit(key,original)))
+            // Cache known old tile with an actual read.
+            r.readRegion(a,0,0,256,256,IntArray(SparseTileJournal.PIXELS))
+            var boundary=r.bytesOnDisk
+            val changed=original.copyOf()
+            for(y in 11 until 15) for(x in 3 until 12) changed[y*256+x]=0xff662211.toInt()
+            r.commit(listOf(SparseTileJournal.Edit(key,changed)))
+            assertEquals(listOf(SparseTileJournal.TileDamage(key,3,11,12,15)),r.dirtyTilesSince(boundary))
+            r.readRegion(a,0,0,256,256,IntArray(SparseTileJournal.PIXELS))
+            boundary=r.bytesOnDisk
+            r.commit(listOf(SparseTileJournal.Edit(key,changed)))
+            assertEquals(emptyList<SparseTileJournal.TileDamage>(),r.dirtyTilesSince(boundary))
+            // Cache miss cannot assume unchanged compressed data.
+            boundary=r.bytesOnDisk
+            r.commit(listOf(SparseTileJournal.Edit(key,changed)))
+            assertEquals(listOf(SparseTileJournal.TileDamage(key)),r.dirtyTilesSince(boundary))
+            boundary=r.bytesOnDisk
+            assertTrue(r.undo());assertEquals(listOf(SparseTileJournal.TileDamage(key)),r.dirtyTilesSince(boundary))
+            // Canonical alpha-zero data contributes no visible difference.
+            val missing=key.copy(col=1)
+            boundary=r.bytesOnDisk
+            r.commit(listOf(SparseTileJournal.Edit(missing,IntArray(SparseTileJournal.PIXELS) { 0x00123456 })))
+            assertEquals(emptyList<SparseTileJournal.TileDamage>(),r.dirtyTilesSince(boundary))
+        }
+    }
 }
