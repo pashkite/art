@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 래스터 brush work arrays (ADR-0085)
+
+Targeted native71, 실제 480 pairs byte exact, caller allocation ~272MB/240 감소. Host brush p95 9.19~9.31ms; AMB3 추가 내구성 포함 p95 raster10.44~10.97ms/벡터6.78~7.44ms. 물리 S Pen 표시 지연 미확인, Android CI 대기; normal Studio 미변경.
+
 ## 2026-12-29 AMB3 단일 store intent (ADR-0084)
 
 글로벌 Undo/Redo·layout action·multi-store 원자성·checkpoint 미지원. AMJ1 1GiB 한도, 시작시 linear scan, power-loss/외부 동시 수정 보장 아님. Native70 +480 실제 mixed pairs exact. Extra fsync로 raster p95 12.11~14.34ms, vector p95 5.93~6.33ms (host, physical 아님). Android CI 대기, AMB1/2 기존 유지.

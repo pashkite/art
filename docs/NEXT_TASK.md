@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 50단계 이후
+
+- ADR-0085 ≤4 tile brush input/after/transfer reusable arrays (~3MiB), 70+1 targeted PASS, 480 actual paired raster bytes exact, caller alloc -47.8%, p95 9.19~9.31ms (brush+fsync), coordinated raster p95 10.44~10.97ms (display 제외).
+- 다음: 개별 store atomic global link metadata로 extra intent fsync 제거, exact history/cursor, 또는 bounded history. Dense cold 병렬화/정확성·메모리 검증, normal Studio와 물리 S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 49단계 이후
 
 - ADR-0084 AMB3/AMJ1 단일 store durable intent + before/after receipt 복구; native70 PASS, 480 actual mixed pairs exact. Extra fsync 비용 raster p95 12.11~14.34ms/vector 5.93~6.33ms, 물리 미측정.

@@ -15,9 +15,27 @@ import kotlin.math.floor
  * custom tips require cross-tile access to their inputs and are deliberately rejected for now.
  * This path is not yet selected by Studio: normal editor and .artium remain unchanged.
  */
-internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
+internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
-    private companion object { const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024 }
+    private companion object {
+        const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024
+        const val RETAINED_WORK_PIXELS=4*SparseTileJournal.PIXELS
+    }
+    // One exact-size workspace, confined to the store monitor. The renderer
+    // still creates/recycles native Bitmap as before; no retained native handle.
+    private class WorkArrays(val previous:IntArray,val after:IntArray) {
+        var transfer:ByteArray?=null
+        fun bytes(size:Int):ByteArray? {
+            if(size>RETAINED_WORK_PIXELS*4) return null
+            return transfer?.takeIf { it.size>=size } ?: ByteArray(size).also { transfer=it }
+        }
+    }
+    private var workArrays:WorkArrays?=null
+    private fun arrays(count:Int):WorkArrays {
+        if(!reuseWorkArrays || count>RETAINED_WORK_PIXELS) return WorkArrays(IntArray(count),IntArray(count))
+        return workArrays?.takeIf { it.previous.size==count }
+            ?: WorkArrays(IntArray(count),IntArray(count)).also { workArrays=it }
+    }
     init { require(store.premultiplied) { "Brush rendering requires a premultiplied tile journal" } }
 
     /**
@@ -67,17 +85,19 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
         val workW = workRight - workLeft
         val workH = workBottom - workTop
         require(workW.toLong() * workH <= MAX_STROKE_WORK_PIXELS) { "Stroke work region exceeds temporary pixel budget" }
-        val previous = IntArray(workW * workH)
+        val workspace=arrays(workW*workH)
+        val previous=workspace.previous
         store.readRegion(layer, workLeft, workTop, workW, workH, previous)
         val bitmap = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
-        val after = IntArray(workW * workH)
+        val after=workspace.after
         try {
-            NativeRasterPixels.write(bitmap, previous)
+            val transfer=if(reuseWorkArrays && workspace===workArrays) workspace.bytes(bitmap.byteCount) else null
+            NativeRasterPixels.write(bitmap, previous,scratchBytes=transfer)
             StrokeRasterizer.renderStroke(bitmap, stroke, prngSeed = seed, alphaLock = alphaLock,
                 transform = if (workLeft == 0 && workTop == 0) null else Matrix().apply {
                     setTranslate(-workLeft.toFloat(), -workTop.toFloat())
                 })
-            NativeRasterPixels.read(bitmap, after, workW)
+            NativeRasterPixels.read(bitmap, after, workW,scratchBytes=transfer)
         } finally { bitmap.recycle() }
         val edits = keys.mapNotNull { key ->
             val left = key.col * side

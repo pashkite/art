@@ -98,4 +98,39 @@ class SparseTileBrushTest {
         }
         expected.recycle()
     }
+
+    @org.robolectric.annotation.Config(sdk=[35])
+    @Test fun brushWorkspaceReuseDoesNotLeakAcrossLayersShapesOrLargeFallback() {
+        val a=File(folder.root,"fresh.atj");val b=File(folder.root,"reuse.atj");val id=java.util.UUID.randomUUID()
+        fun open(f:File,create:Boolean)=SparseTileJournal.open(f,40_000,40_000,premultiplied=true,boundIdentity=id,
+            createBound=create,receiptEnabled=true)
+        val records=listOf(
+            0L to stroke(BrushType.ROUND_BRUSH,20f,30f),
+            1L to stroke(BrushType.INK_PEN,35f,50f),
+            0L to stroke(BrushType.ERASER_PARTIAL,26f,34f),
+            1L to stroke(BrushType.ROUND_BRUSH,247f,247f),
+            1L to stroke(BrushType.ROUND_BRUSH,1024f,1024f).let { it.copy(style=it.style.copy(sizePx=600f)) },
+            0L to stroke(BrushType.PENCIL,39_918f,39_918f),
+            0L to stroke(BrushType.ERASER_PARTIAL,300f,300f),
+            1L to stroke(BrushType.MARKER,50f,60f))
+        open(a,true).use { old -> open(b,true).use { next ->
+            val baseline=SparseTileBrushEngine(old,reuseWorkArrays=false)
+            val optimized=SparseTileBrushEngine(next,reuseWorkArrays=true)
+            for((layer,record) in records) {
+                val op=java.util.UUID.randomUUID()
+                assertEquals(baseline.paint(layer,record,operationId=op),optimized.paint(layer,record,operationId=op))
+                assertEquals(old.commitReceipt(),next.commitReceipt())
+                assertArrayEquals(a.readBytes(),b.readBytes())
+            }
+            val undo=java.util.UUID.randomUUID();val redo=java.util.UUID.randomUUID()
+            assertTrue(old.undo(undo));assertTrue(next.undo(undo));assertTrue(old.redo(redo));assertTrue(next.redo(redo))
+            assertArrayEquals(a.readBytes(),b.readBytes())
+        } }
+        open(a,false).use { old -> open(b,false).use { next ->
+            for(layer in 0L..1L) for((x,y) in listOf(0 to 0,768 to 768,39_680 to 39_680)) {
+                val pa=IntArray(320*320);val pb=IntArray(pa.size)
+                old.readRegion(layer,x,y,320,320,pa);next.readRegion(layer,x,y,320,320,pb);assertArrayEquals(pa,pb)
+            }
+        } }
+    }
 }
