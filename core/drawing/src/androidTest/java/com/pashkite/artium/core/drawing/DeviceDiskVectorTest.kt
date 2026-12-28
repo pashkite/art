@@ -12,6 +12,7 @@ import com.pashkite.artium.core.drawing.layer.BoundMixedDocument
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.CachedMixedViewport
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
+import com.pashkite.artium.core.drawing.layer.MixedActionIntentLog
 import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayout
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayoutFile
