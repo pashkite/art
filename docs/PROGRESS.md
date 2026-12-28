@@ -543,3 +543,8 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - debug APK에만 별도 Artium 벡터 선화 Lab 런처: 40K 고정 개인 .avdb, 독립 파일 잠금, 단일 선화층, 512² 뷰포트, 원시 터치+렌더링 좌표, 백그라운드 저장/렌더링/Undo·Redo. 기존 .artium·일반 Studio는 접근/변환하지 않는다. 실제 터치가 View.x/y에 매핑되던 오류를 명시적인 문서 원점으로 수정했다.
 - Android API36 Pixel7 에뮬레이터 실제 터치 smoke (PR #55 head e3e3c16, Device 52310070186): X0에서 537 nontransparent 픽셀, X512에서 510 픽셀, pan/undo 뒤 X0 원래 화면과 SHA256 동일, 강제 종료 후 실행 취소 상태 복원, redo 및 재종료 후 원본 SHA256 복원. Core instrumented 9개 통과, 공간 조회=1, 실제 direct/cache ink=1052/1052, undo/reopen/redo 픽셀 동일. Android CI와 Release smoke도 통과. 소스 병합용 최종 CI는 별도 확인.
 - 입력 중 단순 프리뷰·작업 중 입력 대기 방식이다. 일반 작업실의 실제 continuous pen latency, 대규모 혼합 레이어, 확대/회전, 샘플링 브러시와 선택·변형 및 기존 문서 자동 이관은 완료 조건에 미달. 40K/수백만 획의 실기기 보장은 하지 않는다.
+
+## 2026-12-28 디스크 벡터 10단계: 밀집 선화 스탬프 생략 (ADR-0045)
+- 현대형 비샘플링 선화의 canonical 타일에 영향을 줄 수 없는 스탬프만 도포 생략. 타일 원점·거리 phase·스탬프 seed와 기존 brush/일반 Studio 호출 유지. 구형·지우개·샘플링/커스텀 팁은 불변이다.
+- 동일 40K 문서의 서로 다른 1만 개 48점 획(48만 원시 좌표), 밀집 1천 획 및 그중 100개 약 2048px 길이로 측정. Native API35 -Xmx512m 16 sample/region: 밀집 cold p95 750.39→346.03ms, warm 10.49→5.26ms, 분산 cold 96.28→97.87ms(개선 없음). 32/32 canonical 픽셀 SHA256 동일. 실제 펜 지연이 아니며 density cold는 10ms를 넘는다.
+- PR #56 head f420642의 Android/Device/Release CI 모두 SUCCESS. API36 에뮬레이터 core 9개 및 실제 40K 벡터 UI 검사 재통과 (Device 52310770300: X0 523 픽셀, pan X512 487 픽셀, undo/force-stop/redo/reopen 해시 일치). 병합용 최종 코드·문서 통합 검증 별도 확인.

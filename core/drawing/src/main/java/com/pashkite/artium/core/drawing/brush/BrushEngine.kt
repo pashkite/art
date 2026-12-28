@@ -722,7 +722,19 @@ object StrokeRasterizer {
         damage: StrokeDamage? = null,
         /** Document-space stamp bounds, for non-sampling brushes without custom tips. */
         onStampBounds: ((Float, Float, Float) -> Unit)? = null,
+        /** Optional conservative document-space stamp CENTRE bounds for private
+         * canonical tile crops only. Caller must prove a maximum footprint.
+         * Unbounded/default rendering and all legacy/sampling brushes are unchanged. */
+        stampCenterBounds: android.graphics.RectF? = null,
     ) {
+        if (stampCenterBounds != null) {
+            require(stroke.style.brushVersion >= 2 && stroke.style.tip == null &&
+                !stroke.style.isEraser && !alphaLock && damage == null && onStampBounds == null &&
+                stroke.style.brushType in setOf(BrushType.ROUND_BRUSH, BrushType.INK_PEN, BrushType.PENCIL, BrushType.MARKER))
+        }
+        fun visibleCenter(x:Float,y:Float):Boolean = stampCenterBounds?.let {
+            x >= it.left && x <= it.right && y >= it.top && y <= it.bottom
+        } ?: true
         val points = if (stroke.renderedPoints.isNotEmpty()) {
             stroke.renderedPoints
         } else {
@@ -929,7 +941,7 @@ object StrokeRasterizer {
         }
 
         if (points.size == 1) {
-            if (segmentFrom > 0) return
+            if (segmentFrom > 0 || !visibleCenter(points[0].x,points[0].y)) return
             val p = samplePressureAt(0)
             val width = if (stroke.vectorWidths.isNotEmpty()) stroke.vectorWidths[0] else {
                 pressureWidth(preset, stroke.style.sizePx, p)
@@ -1001,17 +1013,22 @@ object StrokeRasterizer {
                 val orientB = sampleOrientationAt(i + 1)
                 while (d <= dist) {
                     val t = if (dist > 0f) d / dist else 0f
-                    val p = pA + (pB - pA) * t
-                    rng = Random(stampSeed(seedBase, stampIndex))
-                    stamp(
-                        x = a.x + (b.x - a.x) * t,
-                        y = a.y + (b.y - a.y) * t,
-                        radius = max(0.5f, (wA + (wB - wA) * t) * 0.5f),
-                        alpha = pressureAlpha(preset, stroke.style.opacity, p),
-                        tilt = tiltA + (tiltB - tiltA) * t,
-                        orientation = orientA + (orientB - orientA) * t,
-                        pressure = p,
-                    )
+                    val x = a.x + (b.x - a.x) * t
+                    val y = a.y + (b.y - a.y) * t
+                    // Preserve phase and per-stamp seed even for rejected off-crop stamps.
+                    // Modern lineart stamps neither sample neighbors nor share PRNG state.
+                    if (visibleCenter(x,y)) {
+                        val p = pA + (pB - pA) * t
+                        rng = Random(stampSeed(seedBase, stampIndex))
+                        stamp(
+                            x = x, y = y,
+                            radius = max(0.5f, (wA + (wB - wA) * t) * 0.5f),
+                            alpha = pressureAlpha(preset, stroke.style.opacity, p),
+                            tilt = tiltA + (tiltB - tiltA) * t,
+                            orientation = orientA + (orientB - orientA) * t,
+                            pressure = p,
+                        )
+                    }
                     stampIndex++
                     d += stepPx
                 }
