@@ -162,4 +162,47 @@ class DiskVectorViewportTest {
         }
         assertTrue(runCatching { DiskVectorStrokeStore.open(lineart) }.isFailure)
     }
+    @Test fun cancelledRenderNeverCachesPartialTileAndAsyncLatestMatchesReference() {
+        val file=File(dir.root,"async.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true).use { store ->
+            val records=List(150) { i ->
+                val x=50f+(i%10)*10; val y=50f+(i/10)*10
+                stroke("async-$i",listOf(Vec2(x,y),Vec2(x+20,y+5)),0xff445577,width=5f)
+            }
+            store.append(records)
+            val viewport=DiskVectorViewport(store)
+            var checks=0
+            assertThrows(java.util.concurrent.CancellationException::class.java) {
+                viewport.render("v",0,0,512,512,40_000,40_000) { ++checks<20 }
+            }
+            fun pixels(b:Bitmap):IntArray = try {
+                IntArray(b.width*b.height).also { NativeRasterPixels.read(b,it,b.width) }
+            } finally { b.recycle() }
+            val reference=DiskVectorViewport(store,cacheTiles=0)
+            assertArrayEquals(pixels(reference.render("v",0,0,512,512,40_000,40_000)),
+                pixels(viewport.render("v",0,0,512,512,40_000,40_000)))
+            val async=com.pashkite.artium.core.drawing.vector.AsyncDiskVectorViewport(store)
+            try {
+                val old=async.submit(com.pashkite.artium.core.drawing.vector.AsyncDiskVectorViewport.Query(
+                    "v",512,512,512,512,40_000,40_000))
+                val latest=async.submit(com.pashkite.artium.core.drawing.vector.AsyncDiskVectorViewport.Query(
+                    "v",0,0,512,512,40_000,40_000))
+                assertNull(async.poll(old))
+                val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+                var result=async.poll(latest)
+                while(result==null && System.nanoTime()<deadline) {
+                    Thread.sleep(2);result=async.poll(latest)
+                }
+                if(result is com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Failure)
+                    throw result.error
+                assertTrue(result is com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Success)
+                val bitmap=(result as com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Success<Bitmap>).value
+                assertArrayEquals(pixels(reference.render("v",0,0,512,512,40_000,40_000)),pixels(bitmap))
+            } finally {
+                async.close()
+                assertTrue(async.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+    }
+
 }
