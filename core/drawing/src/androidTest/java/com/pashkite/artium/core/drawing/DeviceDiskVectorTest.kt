@@ -352,7 +352,9 @@ class DeviceDiskVectorTest {
                             frames.render(ordered,8192,8192,512,512).consume())
                         assertEquals(0,frames.lastRenderedPixels)
                         assertEquals(4,frames.retainedFrameCount)
+                        assertEquals(1,frames.lastProofComputations)
                         Log.i("ArtiumDeviceTest","mixed device: unaffected revision frame pixelIdentical=true")
+                        Log.i("ArtiumDeviceTest","mixed device: memoized dirty proof pixelIdentical=true")
                         assertArrayEquals(mixed.render(ordered.reversed(),0,0,512,512).consume(),
                             frames.render(ordered.reversed(),0,0,512,512).consume())
                         assertFalse(frames.lastExactFrameHit)

@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 35단계 이후
+
+- ADR-0070: proof144→62, native51 + 실제 80 paired exact. Unaffected p95 11.66→4.37 /7.09→3.54ms. Edited tail 변수, cold 전체 개선 없음.
+- 다음: private bound mixed store identity와 안전한 preflight/open(새 bound format만, 기존 파일/제품 한도 유지); 그 뒤 mixed atomic history 및 안전 debug UI 통합. 실제 S Pen p95 10ms 미충족, dense cold 지속 개선.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 34단계 이후
 
 - ADR-0069: 영향 없는 frame revision proof rebind, 작은 dirty frame 이전 state 보존. Native51 + 실제 80 paired exact, 36 edits/27 unrelated hits 각; p95 remote 6.89~7.13ms, edited 35.18~49.13ms, 전체 cold 포함 개선 없음.
