@@ -1,0 +1,204 @@
+package com.pashkite.artium.core.drawing.vector
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import com.pashkite.artium.core.model.StrokeRecord
+import java.io.Closeable
+import java.io.File
+import java.util.UUID
+import kotlin.math.floor
+import kotlin.math.ceil
+
+/**
+ * Experimental disk-resident vector mutation/query engine. Not yet used by the
+ * normal Studio, nor a substitute for its undo journal. Bounds are CENTERLINE
+ * bounds, NOT brush footprints; rendering callers must expand their query using
+ * a proven brush margin (or read the full layer). Unknown geometry always passes.
+ * Use one worker and one store instance per private .avdb file.
+ */
+internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase) : Closeable {
+    data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        init { require(left <= right && top <= bottom) }
+    }
+    class PageToken internal constructor(val session: String, val revision: Long, val layer: String,
+                                               val box: Box?, val after: Long)
+    data class Page(val records: List<StrokeRecord>, val next: PageToken?)
+    private val session = UUID.randomUUID().toString()
+    private var revision = 0L
+
+    companion object {
+        private const val VERSION = 1
+        private const val MIN_LEVEL = 8
+        private const val MAX_LEVEL = 18
+        private const val UNKNOWN = -1
+        private const val MAX_BATCH = 512
+        private const val PAGE_LIMIT = 128
+        private const val PAGE_BYTES = 8 * 1024 * 1024
+        private const val MAX_QUERY_CELLS = 128
+        private const val MAX_COORD = 131_072
+        // Bounds remain integer and outward-rounded.
+        fun create(path: File, diskBudget: Long = 8L shl 30): DiskVectorStrokeStore {
+            require(path.extension == "avdb" && diskBudget >= 1024*1024)
+            require(path.createNewFile()) { "Cannot replace an existing vector document" }
+            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            try {
+                configure(db,diskBudget)
+                db.beginTransaction()
+                try {
+                    db.execSQL("CREATE TABLE strokes(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,layer TEXT NOT NULL,l INTEGER,t INTEGER,r INTEGER,b INTEGER,raw INTEGER NOT NULL,payload BLOB NOT NULL)")
+                    db.execSQL("CREATE INDEX stroke_layer_seq ON strokes(layer,seq)")
+                    db.execSQL("CREATE TABLE cells(layer TEXT NOT NULL,level INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,seq INTEGER NOT NULL REFERENCES strokes(seq) ON DELETE CASCADE,PRIMARY KEY(layer,level,x,y,seq)) WITHOUT ROWID")
+                    db.execSQL("CREATE INDEX cells_seq ON cells(seq)")
+                    db.version=VERSION
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+                return DiskVectorStrokeStore(db)
+            } catch (t: Throwable) { db.close(); throw t }
+        }
+
+        fun open(path: File, diskBudget: Long = 8L shl 30): DiskVectorStrokeStore {
+            require(path.extension == "avdb" && path.isFile && path.length() <= diskBudget)
+            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            try {
+                require(db.version == VERSION) { "Unknown vector database version" }
+                configure(db,diskBudget)
+                return DiskVectorStrokeStore(db)
+            } catch (t: Throwable) { db.close(); throw t }
+        }
+
+        private fun configure(db: SQLiteDatabase,budget: Long) {
+            db.setForeignKeyConstraintsEnabled(true)
+            // SQLite rounds the cap to pages; WAL sidecars are outside this main-file quota.
+            db.setMaximumSize(budget)
+            db.enableWriteAheadLogging()
+            db.execSQL("PRAGMA synchronous=FULL")
+            db.rawQuery("PRAGMA journal_size_limit=8388608", null).use { it.moveToFirst() }
+        }
+
+        private fun bounds(record: StrokeRecord): Box? {
+            val b = StrokeBounds.of(record.renderedPoints) ?: return null
+            return Box(floor(b.left).toInt(),floor(b.top).toInt(),ceil(b.right).toInt(),ceil(b.bottom).toInt())
+        }
+
+        private fun grid(b: Box): Int {
+            for (level in MIN_LEVEL..MAX_LEVEL) {
+                val size = 1 shl level
+                if (Math.floorDiv(b.right,size)-Math.floorDiv(b.left,size)<=1 &&
+                    Math.floorDiv(b.bottom,size)-Math.floorDiv(b.top,size)<=1) return level
+            }
+            return UNKNOWN
+        }
+    }
+
+    private fun values(record: StrokeRecord, payload: VectorRecordCodec.Packed, box: Box?): ContentValues =
+        ContentValues().apply {
+            put("id",record.strokeId); put("layer",record.layerId); put("raw",payload.rawBytes); put("payload",payload.bytes)
+            if (box == null) { putNull("l"); putNull("t"); putNull("r"); putNull("b") }
+            else { put("l",box.left); put("t",box.top); put("r",box.right); put("b",box.bottom) }
+        }
+
+    private fun index(seq: Long,layer: String, box: Box?) {
+        val level = box?.let(::grid) ?: UNKNOWN
+        fun cell(x: Int,y: Int) {
+            db.insertOrThrow("cells",null,ContentValues().apply {
+                put("layer",layer);put("level",level);put("x",x);put("y",y);put("seq",seq)
+            })
+        }
+        if (level == UNKNOWN) cell(0,0)
+        else {
+            val b=checkNotNull(box); val size=1 shl level
+            for (x in Math.floorDiv(b.left,size)..Math.floorDiv(b.right,size))
+                for (y in Math.floorDiv(b.top,size)..Math.floorDiv(b.bottom,size)) cell(x,y)
+        }
+    }
+
+    private inline fun change(block: () -> Unit) {
+        db.beginTransaction()
+        try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        revision++
+    }
+
+    @Synchronized fun append(records: List<StrokeRecord>) {
+        require(records.size in 1..MAX_BATCH)
+        var bytes=0
+        change {
+            for (record in records) {
+                require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
+                val p=VectorRecordCodec.encode(record); bytes+=p.rawBytes
+                require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
+                val box=bounds(record)
+                val seq=db.insertOrThrow("strokes",null,values(record,p,box))
+                index(seq,record.layerId,box)
+            }
+        }
+    }
+
+    @Synchronized fun replace(record: StrokeRecord) {
+        require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
+        val p=VectorRecordCodec.encode(record); val box=bounds(record)
+        change {
+            val seq=db.rawQuery("SELECT seq FROM strokes WHERE id=?",arrayOf(record.strokeId)).use {
+                require(it.moveToFirst()) { "Unknown stroke" }; it.getLong(0)
+            }
+            db.delete("cells","seq=?",arrayOf(seq.toString()))
+            check(db.update("strokes",values(record,p,box),"seq=?",arrayOf(seq.toString()))==1)
+            index(seq,record.layerId,box)
+        }
+    }
+
+    @Synchronized fun remove(id: String) {
+        change { require(db.delete("strokes","id=?",arrayOf(id))==1) { "Unknown stroke" } }
+    }
+
+    private fun requested(box: Box): List<Triple<Int,Int,Int>>? {
+        if (box.left < -MAX_COORD || box.right > MAX_COORD || box.top < -MAX_COORD || box.bottom > MAX_COORD) return null
+        val result=mutableListOf(Triple(UNKNOWN,0,0))
+        for (level in MIN_LEVEL..MAX_LEVEL) {
+            val size=1 shl level
+            val left=Math.floorDiv(box.left,size); val right=Math.floorDiv(box.right,size)
+            val top=Math.floorDiv(box.top,size); val bottom=Math.floorDiv(box.bottom,size)
+            if ((right-left+1L)*(bottom-top+1L)>MAX_QUERY_CELLS-result.size) return null
+            for (x in left..right) for(y in top..bottom) result+=Triple(level,x,y)
+        }
+        return result
+    }
+
+    /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
+    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null): Page {
+        require(layer.isNotBlank())
+        if(token!=null) require(token.session==session && token.revision==revision && token.layer==layer && token.box==box) {
+            "Vector page token is stale"
+        }
+        val after=token?.after ?: 0
+        val cells=box?.let(::requested)
+        val args=mutableListOf<String>()
+        val prefix=if(cells!=null) {
+            val placeholders=cells.joinToString(",") { "(?,?,?)" }
+            cells.forEach { (level,x,y)->args+=listOf(level.toString(),x.toString(),y.toString()) }
+            args+=layer; args+=after.toString()
+            "WITH requested(level,x,y) AS (VALUES $placeholders),candidate AS (SELECT DISTINCT c.seq FROM requested q CROSS JOIN cells c WHERE c.layer=? AND c.level=q.level AND c.x=q.x AND c.y=q.y AND c.seq>?) SELECT s.seq,s.raw,s.payload FROM candidate c CROSS JOIN strokes s WHERE s.seq=c.seq"
+        } else {
+            args+=layer; args+=after.toString()
+            "SELECT s.seq,s.raw,s.payload FROM strokes s WHERE s.layer=? AND s.seq>?"
+        }
+        val filtered=if(box!=null) {
+            args+=listOf(box.right.toString(), box.bottom.toString(),box.left.toString(),box.top.toString())
+            " AND (s.l IS NULL OR (s.l<=? AND s.t<=? AND s.r>=? AND s.b>=?))"
+        } else ""
+        val records=ArrayList<StrokeRecord>(PAGE_LIMIT)
+        var last=after
+        var bytes=0
+        var more=false
+        db.rawQuery(prefix+filtered+" ORDER BY s.seq LIMIT "+(PAGE_LIMIT+1),args.toTypedArray()).use { cursor ->
+            while(cursor.moveToNext()) {
+                val raw=cursor.getInt(1)
+                require(raw in 1..VectorRecordCodec.MAX_RAW)
+                if(records.size==PAGE_LIMIT || bytes+raw>PAGE_BYTES) { more=true; break }
+                records+=VectorRecordCodec.decode(cursor.getBlob(2),raw)
+                last=cursor.getLong(0); bytes+=raw
+            }
+        }
+        return Page(records,if(more) PageToken(session,revision,layer,box,last) else null)
+    }
+    @Synchronized override fun close() = db.close()
+}
