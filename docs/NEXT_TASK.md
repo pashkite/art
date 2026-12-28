@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 53단계 이후
+
+- ADR-0088 optional verified ARI1 recovery index, native78 distinct PASS, direct AndroidTest compile. 10K reopen p50 1689→20ms, 100K 16611→187ms (exact 256 active tiles); actual appended-tail 256 tx 17.88s→254ms. First/invalid cache full validation unchanged. Buffered SHA actual brush pairs exact.
+- 다음: 개별 store atomic global action link (AVH4/ATP4/AMB4)로 AMB3 extra fsync 제거, legacy modes/index 보존. Per-store history identity 검증 후 bounded global undo. Dense cold 렌더 병렬화, normal Studio/물리 S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 52단계 이후
 
 - ADR-0087 packed big-endian alpha validation (zero/opaque only provably valid skip), native73/최종 journal12 PASS, 6 actual 10K reopen pairs exact p50 2.78→1.96/2.46→2.01s.

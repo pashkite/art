@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 래스터 검증된 재열기 색인 (ADR-0088)
+
+100K 실제 raster tx (256 active tile) cache-hit 187~190ms; cache missing/invalid full replay 16~17초, 250K cache entries/64MiB upper cap; source prefix SHA 비용은 compressed bytes에 비례. Process crash 전 cache 미작성시 full replay, hostile tamper/power loss 보장 아님. Brush+fsync host p95 10.2~10.9ms, 물리 S Pen/display 미검증. Android CI/normal Studio/global undo 미완.
+
 ## 2026-12-29 packed raster 검증 (ADR-0087)
 
 10K actual history 6 pairs exact, 재열기 p50 1.96~2.01초; 100K 후속 미측정, 순차 전체 이력 replay 여전히 병목. Android CI/physical S Pen 미검증. Optional index 다음 단계.

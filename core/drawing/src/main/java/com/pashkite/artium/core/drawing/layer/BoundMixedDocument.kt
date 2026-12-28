@@ -84,6 +84,7 @@ internal class BoundMixedDocument private constructor(
     }
     override fun close() {
         check(!closed && Thread.currentThread()===owner);closed=true
+        if(poisoned) raster.abandonRecoveryIndexWrite()
         try { actionLog?.close() } finally { try { vector.close() } finally { try { raster.close() } finally { layout.close() } } }
     }
 
@@ -145,7 +146,7 @@ internal class BoundMixedDocument private constructor(
             var actions:MixedActionIntentLog?=null
             try {
                 val r=SparseTileJournal.open(fixed(path,"paint.atj"),width,height,premultiplied=true,
-                    boundIdentity=binding.rasterId,createBound=true,receiptEnabled=true)
+                    boundIdentity=binding.rasterId,createBound=true,receiptEnabled=true,recoveryIndex=binding.coordinated)
                 raster=r
                 val paint=r.addLayer("채색")
                 val v=DiskVectorStrokeStore.create(fixed(path,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId)
@@ -159,6 +160,7 @@ internal class BoundMixedDocument private constructor(
                 publishBinding(fixed(path,"binding.amb"),binding)
                 return result
             } catch(t:Throwable) {
+                raster?.abandonRecoveryIndexWrite()
                 try { actions?.close() } finally { try { vector?.close() } finally { try { raster?.close() } finally { layout?.close() } } }
                 throw t
             }
@@ -184,7 +186,7 @@ internal class BoundMixedDocument private constructor(
                 val actionPath=fixed(path,"actions.amj")
                 if(binding.coordinated) MixedActionIntentLog.preflight(actionPath,binding.actionIdentity())
                 else require(!actionPath.exists()) { "Unexpected mixed action log" }
-                val r=SparseTileJournal.open(paint,binding.width,binding.height,premultiplied=true,boundIdentity=binding.rasterId,receiptEnabled=binding.receiptEnabled)
+                val r=SparseTileJournal.open(paint,binding.width,binding.height,premultiplied=true,boundIdentity=binding.rasterId,receiptEnabled=binding.receiptEnabled,recoveryIndex=binding.coordinated)
                 raster=r
                 val v=DiskVectorStrokeStore.open(ink,lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId)
                 vector=v
@@ -192,6 +194,7 @@ internal class BoundMixedDocument private constructor(
                 if(binding.coordinated) actions=MixedActionIntentLog.open(actionPath,binding.actionIdentity(),receiptState(r,v))
                 return BoundMixedDocument(r,v,layout,binding,actions)
             } catch(t:Throwable) {
+                raster?.abandonRecoveryIndexWrite()
                 try { actions?.close() } finally { try { vector?.close() } finally { try { raster?.close() } finally { layout.close() } } }
                 throw t
             }

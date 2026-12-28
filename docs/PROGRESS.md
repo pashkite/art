@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 53단계 (ADR-0088)
+
+ATP3/AMB3 검증된 prefix SHA+ARI1 sidecar, live/inactive ref/metadata/history/receipt 복원, 실제 tail 검증. Native78 distinct + direct AndroidTest compile, actual 10K/100K durable tx (256 active tile) exact reopen pairs. 100K 16.61→0.187초, 10K 1.69→0.020초; tail256 17.88→0.254초. Cache corrupt/mismatch full fallback, source 검증 유지. Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 52단계 (ADR-0087)
 
 Packed ARGB alpha 검증, zero/opaque만 skip, partial 검증/CRC 보존. Native73, final journal12/direct AndroidTest compile PASS. 10K actual history 6 reopen pairs exact: p50 2.78→1.96/2.46→2.01s, max3.01→2.00/3.50→2.02s. Android CI 대기.

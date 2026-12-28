@@ -4,6 +4,7 @@ import com.pashkite.artium.core.drawing.codec.writeDocumentAtomically
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.io.Closeable
+import java.io.DataInputStream
 import java.io.DataOutput
 import java.io.DataOutputStream
 import java.io.File
@@ -11,6 +12,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
 import java.util.UUID
+import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -47,6 +49,8 @@ internal class SparseTileJournal private constructor(
     private val reuseEncoder:Boolean,
     private val reuseDecoder:Boolean,
     private val packedValidation:Boolean,
+    private val recoveryIndex:Boolean,
+    private val recoveryIndexMinBytes:Long,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -70,6 +74,14 @@ internal class SparseTileJournal private constructor(
     private val occupancy = HashMap<TileKey, MutableSet<Long>>()
     private val cache = LinkedHashMap<Key, IntArray>(16, 0.75f, true)
     private var closed = false
+    // Derived ARI1 cache only for an explicitly opened ATP3 private source.
+    private var rollingPrefix:MessageDigest?=null
+    private var recoveryIndexDirty=false
+    private var recoveryPublicationPending=false
+    internal var recoveredPrefixBytes=0L
+        private set
+    private fun indexPath()=File(sourcePath.parentFile,sourcePath.name+".recovery-v1")
+    private fun indexBinding()=RasterRecoveryIndex.Binding(checkNotNull(boundIdentity),width,height)
     // Runtime-only committed tile address journal, bounded to 32 x 128 keys.
     // A metadata change (including its undo/redo) breaks continuity.
     internal data class TileDamage(val key:Key,val left:Int=0,val top:Int=0,
@@ -144,6 +156,7 @@ internal class SparseTileJournal private constructor(
         private const val META_FIXED = 32L
         private const val MAX_NAME_BYTES = 512
         private const val MAX_LAYERS = 100_000
+        private const val MAX_RECOVERY_TILES=250_000
         private const val DONE = 0x444F4E45
         private const val HEADER_BYTES = 12L
         private const val BOUND_HEADER_BYTES = 32L
@@ -226,12 +239,16 @@ internal class SparseTileJournal private constructor(
             reuseEncoder:Boolean=true,
             reuseDecoder:Boolean=true,
             packedValidation:Boolean=true,
+            recoveryIndex:Boolean=false,
+            recoveryIndexMinBytes:Long=4L*1024*1024,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
             require(!createBound || boundIdentity!=null)
             require(boundIdentity==null || premultiplied)
             require(!receiptEnabled || boundIdentity!=null)
+            require(!recoveryIndex || receiptEnabled && boundIdentity!=null)
+            require(recoveryIndexMinBytes>=0)
             require(diskBudget >= (if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES) + TX_HEADER + (if(receiptEnabled) RECEIPT_BYTES else 0L) + TX_FOOTER)
             require(maxTiles in 1..1_000_000)
             if(boundIdentity==null) path.absoluteFile.parentFile?.mkdirs() else {
@@ -266,7 +283,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation)
+                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes)
                 try { journal.recover() } catch(t:Throwable) {
                     try { journal.releaseCodecWorkspaces() } catch(cleanup:Throwable) { t.addSuppressed(cleanup) }
                     throw t
@@ -292,9 +309,289 @@ internal class SparseTileJournal private constructor(
         require(!managed || key.layer in layerById) { "Layer is not active" }
     }
 
-    /** Scan committed records with one bounded buffer, retain only latest tile locations. */
+    private data class RecoveryState(
+        val receipt:CommitReceipt,
+        val managed:Boolean,
+        val nextLayerId:Long,
+        val sawEdit:Boolean,
+        val layers:List<RasterLayer>,
+        val index:Map<Key,Ref?>,
+        val past:List<Step>,
+        val future:List<Step>,
+    )
+
+    private fun shaRange(from:Long,to:Long,vararg sinks:MessageDigest) {
+        require(from in 0..to && to<=file.length())
+        file.seek(from)
+        val buffer=ByteArray(128*1024)
+        var remaining=to-from
+        while(remaining>0) {
+            val n=minOf(buffer.size.toLong(),remaining).toInt()
+            file.readFully(buffer,0,n)
+            sinks.forEach { it.update(buffer,0,n) }
+            remaining-=n
+        }
+    }
+
+    /** The source is authoritative. A cache is associated only with bytes that
+     * were validated under the owner lock. Appends update SHA with the actual
+     * intended serialized bytes after writes; a failed append abandons that SHA.
+     * A disk change makes the next prefix comparison fail, even if the state
+     * cache was written after the change. */
     private fun recover() {
-        var start = if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES
+        val headerSize=if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES
+        if(!recoveryIndex) { recoverFrom(headerSize);return }
+        val original=file.length()
+        val snapshot=try {
+            RasterRecoveryIndex.load(indexPath(),indexBinding(),::readRecoveryState)
+        } catch(_:Exception) { null }
+        if(snapshot!=null && snapshot.header.prefixBytes<=original) {
+            val prefix=snapshot.header.prefixBytes
+            val check=RasterRecoveryIndex.digest();val rolling=RasterRecoveryIndex.digest()
+            val verified=try {
+                shaRange(0,prefix,check,rolling)
+                check.digest().contentEquals(snapshot.header.prefixHash)
+            } catch(_:Exception) { false }
+            if(verified) {
+                try {
+                    restoreRecoveryState(snapshot.state)
+                    // The top of each history branch must match the installed
+                    // live state before any tail replay.
+                    past.lastOrNull()?.let { historyStep(UNDO,it.offset) }
+                    future.lastOrNull()?.let { historyStep(REDO,it.offset) }
+                    recoveredPrefixBytes=prefix
+                } catch(_:Exception) {
+                    resetRecoveryState()
+                }
+                if(recoveredPrefixBytes!=0L) {
+                    if(prefix==original) { rollingPrefix=rolling;return }
+                    val before=try {
+                        RasterRecoveryIndex.digest().also { shaRange(prefix,original,it) }.digest()
+                    } catch(_:Exception) { null }
+                    recoverFrom(prefix)
+                    if(before!=null && file.length()==original) try {
+                        val after=RasterRecoveryIndex.digest()
+                        shaRange(prefix,original,rolling,after)
+                        if(before.contentEquals(after.digest())) rollingPrefix=rolling
+                    } catch(_:Exception) { rollingPrefix=null }
+                    recoveryIndexDirty=true
+                    return
+                }
+            }
+        }
+        // No cache, changed prefix, malformed state, or incompatible budgets:
+        // exactly the old full-validation path. The two independent source
+        // hashes bind the state to stable bytes without trusting file mtime.
+        val before=try {
+            RasterRecoveryIndex.digest().also { shaRange(0,original,it) }.digest()
+        } catch(_:Exception) { null }
+        recoverFrom(headerSize)
+        if(before!=null && file.length()==original) try {
+            val after=RasterRecoveryIndex.digest();val rolling=RasterRecoveryIndex.digest()
+            shaRange(0,original,after,rolling)
+            if(before.contentEquals(after.digest())) rollingPrefix=rolling
+        } catch(_:Exception) { rollingPrefix=null }
+        recoveryIndexDirty=true
+    }
+
+    private fun resetRecoveryState() {
+        index.clear();occupancy.clear();cache.clear()
+        orderedLayers.clear();layerById.clear();past.clear();future.clear();recentTiles.clear()
+        managed=false;nextLayerId=0;sawEdit=false
+        receipt=CommitReceipt(0,checkNotNull(boundIdentity))
+        recoveredPrefixBytes=0
+    }
+
+    private fun restoreRecoveryState(state:RecoveryState) {
+        managed=state.managed;nextLayerId=state.nextLayerId;sawEdit=state.sawEdit
+        receipt=state.receipt
+        for(layer in state.layers) { orderedLayers.add(layer);layerById[layer.id]=layer }
+        publish(state.index)
+        past.addAll(state.past);future.addAll(state.future)
+    }
+
+    private fun readRecoveryState(input:DataInputStream,header:RasterRecoveryIndex.Header):RecoveryState {
+        val prefix=header.prefixBytes
+        require(prefix<=file.length() && prefix>=BOUND_HEADER_BYTES)
+        // Historic admission may have used a different cap. Never skip a
+        // previously verified history if this caller's budget is tighter.
+        val historicCap=input.readInt()
+        require(historicCap in 1..maxTiles)
+        val r=CommitReceipt(input.readLong(),UUID(input.readLong(),input.readLong()))
+        val managedFlag=readFlag(input);val high=input.readLong();val saw=readFlag(input)
+        require(r.sequence>=0 && r.sequence<=(prefix-BOUND_HEADER_BYTES)/transactionHeaderBytes)
+        require(saw==(r.sequence>0))
+        require(high>=0 && (if(managedFlag) high>0 else high==0L))
+        fun readLayer():RasterLayer {
+            val id=input.readLong();val opacity=Float.fromBits(input.readInt());val visible=readFlag(input)
+            val n=input.readInt();require(n in 1..MAX_NAME_BYTES)
+            val bytes=ByteArray(n).also(input::readFully)
+            val name=Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            val layer=RasterLayer(id,name,opacity,visible)
+            requireLayer(layer);require(managedFlag && id<high)
+            return layer
+        }
+        fun readKey():Key {
+            val key=Key(input.readLong(),input.readInt(),input.readInt())
+            require(key.layer>=0 && (!managedFlag || key.layer<high) &&
+                key.col in 0..(width-1)/SIDE && key.row in 0..(height-1)/SIDE)
+            return key
+        }
+        fun readRef():Ref {
+            val ref=Ref(input.readLong(),input.readInt(),input.readInt())
+            require(ref.length in 1..MAX_ENCODED && ref.offset>=BOUND_HEADER_BYTES+transactionHeaderBytes+ENTRY_HEADER &&
+                ref.offset<=prefix-ref.length-TX_FOOTER)
+            return ref
+        }
+        val layerCount=input.readInt();require(layerCount in 0..MAX_LAYERS && (managedFlag || layerCount==0))
+        val layers=ArrayList<RasterLayer>();val layerIds=HashSet<Long>()
+        repeat(layerCount) { val layer=readLayer();require(layerIds.add(layer.id));layers.add(layer) }
+        val count=input.readInt();require(count in 0..minOf(MAX_RECOVERY_TILES,historicCap))
+        val entries=HashMap<Key,Ref?>()
+        repeat(count) { val key=readKey();require(!entries.containsKey(key));entries[key]=readRef() }
+        fun readPlacement(id:Long):Placement? {
+            if(!readFlag(input)) return null
+            val pos=input.readInt();require(pos in 0 until MAX_LAYERS)
+            val layer=readLayer();require(layer.id==id)
+            return Placement(pos,layer)
+        }
+        fun readHistory(max:Int):List<Step> {
+            val n=input.readInt();require(n in 0..max)
+            return List(n) {
+                val kind=input.readUnsignedByte()
+                val offset=input.readLong();require(offset in BOUND_HEADER_BYTES until prefix)
+                when(kind) {
+                    1 -> {
+                        val k=input.readInt();require(k in 1..MAX_TRANSACTION_TILES)
+                        val before=LinkedHashMap<Key,Ref?>();val after=LinkedHashMap<Key,Ref?>()
+                        repeat(k) {
+                            val key=readKey();require(!before.containsKey(key))
+                            val old=if(readFlag(input)) readRef() else null
+                            val new=if(readFlag(input)) readRef() else null
+                            require(old==null || old.offset<offset)
+                            require(new==null || new.offset>=offset+transactionHeaderBytes+ENTRY_HEADER)
+                            before[key]=old;after[key]=new
+                        }
+                        TileStep(offset,before,after)
+                    }
+                    2 -> {
+                        val id=input.readLong();require(managedFlag && id in 0 until high)
+                        val before=readPlacement(id);val after=readPlacement(id)
+                        require(before!=null || after!=null)
+                        LayerStep(offset,id,before,after)
+                    }
+                    else -> error("Unknown recovery history step")
+                }
+            }
+        }
+        val past=readHistory(HISTORY_LIMIT);val future=readHistory(HISTORY_LIMIT-past.size)
+        require(past.size+future.size<=r.sequence)
+        require(past.zipWithNext().all { (a,b)->a.offset<b.offset })
+        require(future.zipWithNext().all { (a,b)->a.offset>b.offset })
+        require(past.isEmpty() || future.isEmpty() || past.last().offset<future.last().offset)
+        require(r.sequence>0 || prefix==BOUND_HEADER_BYTES && !managedFlag && entries.isEmpty() && layers.isEmpty())
+        return RecoveryState(r,managedFlag,high,saw,layers,entries,past,future)
+    }
+
+    private fun readFlag(input:DataInputStream):Boolean {
+        val value=input.readUnsignedByte();require(value in 0..1);return value==1
+    }
+
+    private fun writeRecoveryState(out:DataOutputStream) {
+        val receipt=checkNotNull(receipt)
+        out.writeInt(maxTiles)
+        out.writeLong(receipt.sequence);out.writeLong(receipt.nonce.mostSignificantBits);out.writeLong(receipt.nonce.leastSignificantBits)
+        out.writeBoolean(managed);out.writeLong(nextLayerId);out.writeBoolean(sawEdit)
+        fun writeLayer(layer:RasterLayer) {
+            out.writeLong(layer.id);out.writeInt(layer.opacity.toBits());out.writeBoolean(layer.visible)
+            val bytes=layer.name.toByteArray(Charsets.UTF_8);out.writeInt(bytes.size);out.write(bytes)
+        }
+        fun writeKey(key:Key) { out.writeLong(key.layer);out.writeInt(key.col);out.writeInt(key.row) }
+        fun writeRef(ref:Ref) { out.writeLong(ref.offset);out.writeInt(ref.length);out.writeInt(ref.crc) }
+        out.writeInt(orderedLayers.size);orderedLayers.forEach(::writeLayer)
+        out.writeInt(index.size);for((key,ref) in index) { writeKey(key);writeRef(ref) }
+        fun writePlacement(p:Placement?) {
+            out.writeBoolean(p!=null)
+            if(p!=null) { out.writeInt(p.position);writeLayer(p.layer) }
+        }
+        fun writeOptional(ref:Ref?) { out.writeBoolean(ref!=null);if(ref!=null) writeRef(ref) }
+        fun writeHistory(history:List<Step>) {
+            out.writeInt(history.size)
+            for(step in history) when(step) {
+                is TileStep -> {
+                    out.writeByte(1);out.writeLong(step.offset);out.writeInt(step.before.size)
+                    for((key,old) in step.before) { writeKey(key);writeOptional(old);writeOptional(step.after[key]) }
+                }
+                is LayerStep -> {
+                    out.writeByte(2);out.writeLong(step.offset);out.writeLong(step.id)
+                    writePlacement(step.before);writePlacement(step.after)
+                }
+            }
+        }
+        writeHistory(past);writeHistory(future)
+    }
+
+    /** Batch the small header/entry/footer writes and SHA updates for the
+     * optional index rather than hashing each primitive separately. This
+     * buffer is reset or discarded on failures, and flushed before fsync. */
+    private class HashedAppend(private val file:RandomAccessFile):OutputStream() {
+        private val buffer=ByteArray(8192)
+        private var count=0
+        private var hash:MessageDigest?=null
+        val data=DataOutputStream(this)
+        fun begin(digest:MessageDigest) { check(count==0 && hash==null);hash=digest }
+        override fun write(b:Int) {
+            if(count==buffer.size) flush()
+            buffer[count++]=b.toByte()
+        }
+        override fun write(b:ByteArray,off:Int,len:Int) {
+            require(off>=0 && len>=0 && off<=b.size-len)
+            if(len>=buffer.size) {
+                flush()
+                file.write(b,off,len)
+                checkNotNull(hash).update(b,off,len)
+            } else {
+                if(len>buffer.size-count) flush()
+                b.copyInto(buffer,count,off,off+len);count+=len
+            }
+        }
+        override fun flush() {
+            if(count==0) return
+            file.write(buffer,0,count)
+            checkNotNull(hash).update(buffer,0,count)
+            count=0
+        }
+        fun discard() { count=0;hash=null }
+    }
+    private var appendBuffer:HashedAppend?=null
+    private var activeAppend:HashedAppend?=null
+    private fun appendDataOutput():DataOutput {
+        if(recoveryPublicationPending) rollingPrefix=null
+        recoveryPublicationPending=true
+        val hash=rollingPrefix ?: return file
+        val out=appendBuffer ?: HashedAppend(file).also { appendBuffer=it }
+        out.begin(hash);activeAppend=out
+        return out.data
+    }
+    private fun flushAppend() {
+        activeAppend?.let { out -> out.flush();out.discard() }
+        activeAppend=null
+    }
+
+    private fun saveRecoveryIndex() {
+        val hash=rollingPrefix ?: return
+        if(recoveryPublicationPending || !recoveryIndexDirty || index.size>MAX_RECOVERY_TILES || file.length()<recoveryIndexMinBytes) return
+        val prefix=file.length()
+        // The digest is over the known validated starting bytes + successfully
+        // serialized append bytes, not a newly trusted copy of a damaged file.
+        RasterRecoveryIndex.save(indexPath(),indexBinding(),RasterRecoveryIndex.Header(prefix,hash.digest()),::writeRecoveryState)
+    }
+
+    @Synchronized internal fun abandonRecoveryIndexWrite() { rollingPrefix=null }
+
+    /** Scan committed records with one bounded buffer, retain only latest tile locations. */
+    private fun recoverFrom(begin:Long) {
+        var start=begin
         val size = file.length()
         while (start < size) {
             // A crash may leave a short header or a transaction without its commit footer.
@@ -612,15 +909,17 @@ internal class SparseTileJournal private constructor(
         require(start <= diskBudget - transactionHeaderBytes - META_FIXED - nameBytes - TX_FOOTER) { "Tile document disk budget exceeded" }
         try {
             file.seek(start)
-            writeMetadata(file, META, id, new, highWater,next)
-            file.fd.sync()
+            writeMetadata(appendDataOutput(), META, id, new, highWater,next)
+            flushAppend();file.fd.sync()
         } catch (t: Throwable) {
             rollback(start, t)
             throw t
         }
         recordMetadata(start, id, new, highWater)
         receipt=next
+        recoveryIndexDirty=true
         recordDirtyTiles(start,null)
+        recoveryPublicationPending=false
     }
 
     @Synchronized
@@ -639,27 +938,32 @@ internal class SparseTileJournal private constructor(
         try {
             val headerCrc = CRC32()
             file.seek(start)
-            writeInt(file, headerCrc, kind)
-            writeInt(file, headerCrc, 1)
-            writeLong(file, headerCrc, 8)
-            writeReceipt(file,headerCrc,next)
-            file.writeInt(headerCrc.value.toInt())
+            val out=appendDataOutput()
+            writeInt(out, headerCrc, kind)
+            writeInt(out, headerCrc, 1)
+            writeLong(out, headerCrc, 8)
+            writeReceipt(out,headerCrc,next)
+            out.writeInt(headerCrc.value.toInt())
             val crc = CRC32()
-            writeLong(file, crc, step.offset)
-            file.writeInt(crc.value.toInt())
-            file.writeInt(DONE)
-            file.fd.sync()
+            writeLong(out, crc, step.offset)
+            out.writeInt(crc.value.toInt())
+            out.writeInt(DONE)
+            flushAppend();file.fd.sync()
         } catch (t: Throwable) {
             rollback(start, t)
             throw t
         }
         applyHistory(kind, step)
         receipt=next
+        recoveryIndexDirty=true
         recordDirtyTiles(start,(step as? TileStep)?.before?.keys?.map { TileDamage(it) })
+        recoveryPublicationPending=false
         return true
     }
 
     private fun rollback(start: Long, cause: Throwable) {
+        activeAppend?.discard();activeAppend=null
+        rollingPrefix=null // appended SHA may include bytes that are now rolled back
         try { file.setLength(start); file.fd.sync() } catch (rollback: Throwable) {
             cause.addSuppressed(rollback)
             close()
@@ -726,11 +1030,11 @@ internal class SparseTileJournal private constructor(
             check(finished)
             return memory?.size()?.toLong() ?: checkNotNull(temporary).length()
         }
-        fun copyTo(destination:RandomAccessFile):Long {
+        fun copyTo(destination:RandomAccessFile,buffered:OutputStream?=null):Long {
             check(finished)
             val local=memory
             if(local!=null) {
-                local.writeTo(object:OutputStream() {
+                local.writeTo(buffered ?: object:OutputStream() {
                     override fun write(b:Int)=destination.write(b)
                     override fun write(b:ByteArray,off:Int,len:Int)=destination.write(b,off,len)
                 })
@@ -742,7 +1046,8 @@ internal class SparseTileJournal private constructor(
                 while(true) {
                     val n=input.read(buffer)
                     if(n<0) break
-                    destination.write(buffer,0,n);copied+=n
+                    if(buffered!=null) buffered.write(buffer,0,n) else destination.write(buffer,0,n)
+                    copied+=n
                 }
                 copied
             }
@@ -806,15 +1111,16 @@ internal class SparseTileJournal private constructor(
             val headerCrc = CRC32()
             appendStarted = true
             file.seek(start)
-            writeInt(file, headerCrc, TX)
-            writeInt(file, headerCrc, edits.size)
-            writeLong(file, headerCrc, lengthOnDisk)
-            writeReceipt(file,headerCrc,next)
-            file.writeInt(headerCrc.value.toInt())
-            check(temporary.copyTo(file)==lengthOnDisk)
-            file.writeInt(crc.value.toInt())
-            file.writeInt(DONE)
-            file.fd.sync()
+            val out=appendDataOutput()
+            writeInt(out, headerCrc, TX)
+            writeInt(out, headerCrc, edits.size)
+            writeLong(out, headerCrc, lengthOnDisk)
+            writeReceipt(out,headerCrc,next)
+            out.writeInt(headerCrc.value.toInt())
+            check(temporary.copyTo(file,activeAppend)==lengthOnDisk)
+            out.writeInt(crc.value.toInt())
+            out.writeInt(DONE)
+            flushAppend();file.fd.sync()
         } catch (t: Throwable) {
             // No in-memory publication; remove the uncommitted suffix on ordinary write failures.
             if (appendStarted) rollback(start, t)
@@ -822,11 +1128,13 @@ internal class SparseTileJournal private constructor(
         } finally { temporary.discard() }
         recordEdit(start, staged)
         receipt=next
+        recoveryIndexDirty=true
         recordDirtyTiles(start,damage)
         primed?.let { (key,pixels) ->
             while(cache.size>=cacheSlots) cache.remove(cache.entries.iterator().next().key)
             cache[key]=pixels
         }
+        recoveryPublicationPending=false
     }
 
     private fun readTile(key: Key): IntArray? {
@@ -1018,6 +1326,10 @@ internal class SparseTileJournal private constructor(
         if (closed) return
         closed = true
         cache.clear()
-        try { releaseCodecWorkspaces() } finally { try { lock.release() } finally { file.close() } }
+        try { try { saveRecoveryIndex() } catch(_:Exception) { /* derived cache is never required */ } }
+        finally {
+            rollingPrefix=null;activeAppend?.discard();activeAppend=null;appendBuffer=null
+            try { releaseCodecWorkspaces() } finally { try { lock.release() } finally { file.close() } }
+        }
     }
 }
