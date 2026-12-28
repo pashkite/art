@@ -17,6 +17,7 @@ import kotlin.math.floor
  */
 internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
+    private companion object { const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024 }
     init { require(store.premultiplied) { "Brush rendering requires a premultiplied tile journal" } }
 
     /**
@@ -54,33 +55,49 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
                 }
             })
         } finally { scratch.recycle() }
+        if (keys.isEmpty()) return@synchronized 0
+        // Render all affected tiles in one bounded, tile-aligned native surface. Rendering
+        // each tile in isolation changes Skia's AA coverage near its clip boundary even
+        // with an apron; a single stroke raster has no internal tile edges. The next
+        // engine stage can stream longer strokes in stamp-coherent bands.
+        val workLeft = keys.minOf { it.col } * side
+        val workTop = keys.minOf { it.row } * side
+        val workRight = minOf((keys.maxOf { it.col } + 1) * side, store.width)
+        val workBottom = minOf((keys.maxOf { it.row } + 1) * side, store.height)
+        val workW = workRight - workLeft
+        val workH = workBottom - workTop
+        require(workW.toLong() * workH <= MAX_STROKE_WORK_PIXELS) { "Stroke work region exceeds temporary pixel budget" }
+        val previous = IntArray(workW * workH)
+        store.readRegion(layer, workLeft, workTop, workW, workH, previous)
+        val bitmap = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
+        val after = IntArray(workW * workH)
+        try {
+            NativeRasterPixels.write(bitmap, previous)
+            StrokeRasterizer.renderStroke(bitmap, stroke, prngSeed = seed, alphaLock = alphaLock,
+                transform = if (workLeft == 0 && workTop == 0) null else Matrix().apply {
+                    setTranslate(-workLeft.toFloat(), -workTop.toFloat())
+                })
+            NativeRasterPixels.read(bitmap, after, workW)
+        } finally { bitmap.recycle() }
         val edits = keys.mapNotNull { key ->
             val left = key.col * side
             val top = key.row * side
             val w = minOf(side, store.width - left)
             val h = minOf(side, store.height - top)
-            // A two-pixel apron keeps native antialiasing/clipping away from the tile
-            // seam; exact native premultiplication preserves subsequent stroke blending.
-            val apronLeft = (left - 2).coerceAtLeast(0)
-            val apronTop = (top - 2).coerceAtLeast(0)
-            val apronW = (left + w + 2).coerceAtMost(store.width) - apronLeft
-            val apronH = (top + h + 2).coerceAtMost(store.height) - apronTop
-            val dx = left - apronLeft
-            val dy = top - apronTop
-            val previous = IntArray(apronW * apronH)
-            store.readRegion(layer, apronLeft, apronTop, apronW, apronH, previous)
-            val bitmap = Bitmap.createBitmap(apronW, apronH, Bitmap.Config.ARGB_8888)
-            try {
-                NativeRasterPixels.write(bitmap, previous)
-                StrokeRasterizer.renderStroke(bitmap, stroke, prngSeed = seed, alphaLock = alphaLock,
-                    transform = Matrix().apply { setTranslate(-apronLeft.toFloat(), -apronTop.toFloat()) })
+            val dx = left - workLeft
+            val dy = top - workTop
+            val changed = (0 until h).any { y -> (0 until w).any { x ->
+                val i = (y + dy) * workW + x + dx
+                previous[i] != after[i]
+            } }
+            if (!changed) null else {
                 val pixels = IntArray(SparseTileJournal.PIXELS)
-                NativeRasterPixels.read(bitmap, pixels, side, dx, dy, w, h)
-                val changed = (0 until h).any { y -> (0 until w).any { x ->
-                    previous[(y + dy) * apronW + x + dx] != pixels[y * side + x]
-                } }
-                if (changed) SparseTileJournal.Edit(key, pixels) else null
-            } finally { bitmap.recycle() }
+                for (y in 0 until h) {
+                    val i = (y + dy) * workW + dx
+                    after.copyInto(pixels, y * side, i, i + w)
+                }
+                SparseTileJournal.Edit(key, pixels)
+            }
         }
         store.commit(edits)
         edits.size

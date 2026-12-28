@@ -80,4 +80,22 @@ class SparseTileBrushTest {
         assertTrue(original.sameAs(restored))
         original.recycle(); restored.recycle()
     }
+    @Test fun farEdgeTilesEqualSingleNativePatchAndReopenAfterSeamCrossing() {
+        val path = File(folder.root, "far-parity.atj")
+        val source = stroke(BrushType.ROUND_BRUSH,39_918f,39_925f)
+        val expected = Bitmap.createBitmap(320,320,Bitmap.Config.ARGB_8888)
+        val matrix = android.graphics.Matrix().apply { setTranslate(-39_680f,-39_680f) }
+        StrokeRasterizer.renderStroke(expected, source, prngSeed=7, transform=matrix)
+        SparseTileJournal.open(path,40_000,40_000,premultiplied=true).use { store ->
+            val engine=SparseTileBrushEngine(store)
+            assertTrue(engine.paint(0,source,seed=7)>=2)
+            val actual=engine.viewport(39_680,39_680,320,320,listOf(SparseTileBrushEngine.LayerView(0)))
+            assertTrue("Far-edge seam changes the single patch",expected.sameAs(actual)); actual.recycle()
+        }
+        SparseTileJournal.open(path,40_000,40_000,premultiplied=true).use { store ->
+            val actual=SparseTileBrushEngine(store).viewport(39_680,39_680,320,320,listOf(SparseTileBrushEngine.LayerView(0)))
+            assertTrue(expected.sameAs(actual)); actual.recycle()
+        }
+        expected.recycle()
+    }
 }
