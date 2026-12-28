@@ -1,0 +1,134 @@
+package com.pashkite.artium.core.drawing.layer
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
+import com.pashkite.artium.core.drawing.vector.DiskVectorViewport
+import com.pashkite.artium.core.model.BlendModeType
+import java.util.concurrent.CancellationException
+import kotlin.math.roundToInt
+
+/**
+ * Private experimental mixed viewport (not a document format or normal Studio).
+ * Caller owns the two stores, an immutable bottom-to-top layer list and a
+ * single background worker. Raster masks are independent raster layer IDs;
+ * metadata is supplied by the caller, not committed across the two files.
+ * Read locks are always raster then vector; the two experimental stores
+ * must not be edited by another owner. Never take these locks on the UI.
+ */
+internal class MixedLargeViewport(
+    private val raster: SparseTileJournal,
+    private val vector: DiskVectorStrokeStore,
+) {
+    sealed interface Source {
+        data class Raster(val layerId: Long): Source
+        data class Vector(val layerId: String): Source
+    }
+    data class Layer(
+        val source: Source,
+        val opacity: Float=1f,
+        val visible: Boolean=true,
+        val blend: BlendModeType=BlendModeType.NORMAL,
+        val maskRasterId: Long?=null,
+        val clipping: Boolean=false,
+    ) {
+        init {
+            require(opacity in 0f..1f)
+            require(maskRasterId==null || maskRasterId>=0)
+            require(when(source) {
+                is Source.Raster -> source.layerId>=0
+                is Source.Vector -> source.layerId.isNotBlank()
+            })
+        }
+    }
+
+    // This is a small, bounded live-work surface, not a whole-document render.
+    // 1M pixels * 4 bytes; temporary native outputs are released layer by layer.
+    companion object {
+        private const val MAX_PIXELS=1024L*1024
+        private const val MAX_LAYERS=4096
+    }
+    private val viewport=DiskVectorViewport(vector)
+    init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
+
+    fun render(layers: List<Layer>, left:Int, top:Int, width:Int, height:Int,
+               background:Int=0, isCurrent:()->Boolean={true}):Bitmap = synchronized(raster) {
+        synchronized(vector) {
+            require(width in 1..2048 && height in 1..2048 && width.toLong()*height<=MAX_PIXELS)
+            require(left in 0..raster.width-width && top in 0..raster.height-height)
+            require(layers.size<=MAX_LAYERS)
+            val ordered=layers.toList()
+            ordered.forEach { layer ->
+                val source=layer.source
+                if(source is Source.Raster) require(raster.hasLayer(source.layerId)) { "Missing raster layer" }
+                layer.maskRasterId?.let { require(raster.hasLayer(it)) { "Missing layer mask" } }
+            }
+            fun checkCurrent() {
+                if(!isCurrent()) throw CancellationException("Superseded mixed viewport")
+            }
+            checkCurrent()
+            var rasterPixels:IntArray?=null
+            fun rasterBitmap(id:Long):Bitmap {
+                val pixels=rasterPixels ?: IntArray(width*height).also { rasterPixels=it }
+                raster.readRegion(id,left,top,width,height,pixels)
+                val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+                try { NativeRasterPixels.write(b,pixels); return b }
+                catch(t:Throwable) { b.recycle(); throw t }
+            }
+            fun picture(source:Source):Bitmap=when(source) {
+                is Source.Raster -> rasterBitmap(source.layerId)
+                is Source.Vector -> viewport.render(source.layerId,left,top,width,height,
+                    raster.width,raster.height,isCurrent)
+            }
+            val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+            var base:Bitmap?=null
+            var succeeded=false
+            try {
+                out.eraseColor(background)
+                val canvas=Canvas(out)
+                val needsBase=ordered.any { it.visible && it.clipping }
+                val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+                for(layer in ordered) {
+                    checkCurrent()
+                    if(!layer.visible) continue
+                    var own:Bitmap?=picture(layer.source)
+                    try {
+                        checkCurrent()
+                        layer.maskRasterId?.let { maskId ->
+                            val mask=rasterBitmap(maskId)
+                            try {
+                                val masked=LayerCompositor.applyMask(checkNotNull(own),mask)
+                                own?.recycle()
+                                own=masked
+                            } finally { mask.recycle() }
+                        }
+                        checkCurrent()
+                        paint.alpha=(layer.opacity*255f).roundToInt().coerceIn(0,255)
+                        paint.blendMode=LayerCompositor.toAndroidBlendMode(layer.blend)
+                        val clippingBase=base
+                        if(layer.clipping && clippingBase!=null) {
+                            val clipped=LayerCompositor.applyClipping(checkNotNull(own),clippingBase)
+                            try { canvas.drawBitmap(clipped,0f,0f,paint) } finally { clipped.recycle() }
+                        } else {
+                            canvas.drawBitmap(checkNotNull(own),0f,0f,paint)
+                            // Same Studio rule: the last visible masked base ignores its draw
+                            // opacity, and an orphan clipping layer becomes a base itself.
+                            if(needsBase) {
+                                base?.recycle()
+                                base=own
+                                own=null
+                            }
+                        }
+                    } finally { own?.recycle() }
+                }
+                checkCurrent()
+                succeeded=true
+                out
+            } finally {
+                base?.recycle()
+                if(!succeeded) out.recycle()
+            }
+        }
+    }
+}

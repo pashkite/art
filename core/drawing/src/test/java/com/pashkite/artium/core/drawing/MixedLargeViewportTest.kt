@@ -1,0 +1,142 @@
+package com.pashkite.artium.core.drawing
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.pashkite.artium.core.drawing.layer.*
+import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
+import com.pashkite.artium.core.drawing.vector.DiskVectorViewport
+import com.pashkite.artium.core.model.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+import java.io.File
+import java.util.concurrent.CancellationException
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+@Config(sdk=[35])
+class MixedLargeViewportTest {
+    @get:Rule val folder=TemporaryFolder()
+    private val originX=39_600
+    private val originY=39_700
+    private val w=300
+    private val h=240
+    private fun pixels(b:Bitmap)=IntArray(b.width*b.height).also { NativeRasterPixels.read(b,it,b.width) }
+    private fun src(x:Int,y:Int,kind:Int):Int {
+        val a=if((x/61+y/43+kind)%4==0) 0 else (80+(x*13+y*7+kind*19)%176)
+        val r=if(kind==2) 0 else a*3/4
+        val g=if(kind==0) a/2 else a/5
+        val b=if(kind==1) a*2/3 else a/9
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+    private fun fixtureBitmap(kind:Int):Bitmap =
+        Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply {
+            NativeRasterPixels.write(this,IntArray(w*h) { i -> src(originX+i%w,originY+i/w,kind) })
+        }
+    private fun installRaster(s:SparseTileJournal,id:Long,kind:Int) {
+        val side=SparseTileJournal.SIDE
+        val edits=(originY/side..(originY+h-1)/side).flatMap { row ->
+            (originX/side..(originX+w-1)/side).map { col ->
+                SparseTileJournal.Edit(SparseTileJournal.Key(id,col,row),IntArray(side*side) { i ->
+                    val x=col*side+i%side; val y=row*side+i/side
+                    if(x>=40_000 || y>=40_000) 0 else src(x,y,kind)
+                })
+            }
+        }
+        s.commit(edits)
+    }
+    private fun stroke(id:String,layer:String,color:Long,offset:Int):StrokeRecord {
+        val points=List(48) { i -> Vec2(originX+10f+i*5.4f,originY+45f+offset+i*2.1f) }
+        return StrokeRecord(id,layer,points.mapIndexed { i,p ->
+            RawStylusPoint(p.x,p.y,i*8L,.6f,0f,0f,StylusToolType.STYLUS)
+        },points,StrokeStyle("brush_ink_gpen",BrushType.INK_PEN,brushVersion=2,colorArgb=color,sizePx=14f),
+            isVector=true,createdAtMs=0)
+    }
+
+    @Test fun allBlendModesMasksOpacityClippingOrderMatchStudioCompositionOfSameLayerPixels() {
+        val rp=File(folder.root,"raster.atj"); val vp=File(folder.root,"vector.avdb")
+        SparseTileJournal.open(rp,40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint A"); val b=r.addLayer("paint B"); val m=r.addLayer("alpha mask")
+            installRaster(r,a,0); installRaster(r,b,1); installRaster(r,m,2)
+            DiskVectorStrokeStore.create(vp,lineartOnly=true,historyEnabled=true).use { v ->
+                v.append(listOf(stroke("first","v1",0xffcc3355,0),stroke("second","v2",0xff224488,24)))
+                val mixed=MixedLargeViewport(r,v)
+                val ra=fixtureBitmap(0); val rb=fixtureBitmap(1); val mask=fixtureBitmap(2)
+                val canonical=DiskVectorViewport(v,cacheTiles=0)
+                val va=canonical.render("v1",originX,originY,w,h,40_000,40_000)
+                val vb=canonical.render("v2",originX,originY,w,h,40_000,40_000)
+                val images=mapOf(MixedLargeViewport.Source.Raster(a) to ra,
+                    MixedLargeViewport.Source.Raster(b) to rb,
+                    MixedLargeViewport.Source.Vector("v1") to va,
+                    MixedLargeViewport.Source.Vector("v2") to vb)
+                try {
+                    fun verify(layers:List<MixedLargeViewport.Layer>,background:Int) {
+                        val reference=LayerCompositor.composite(w,h,layers.mapIndexed { i,l ->
+                            DrawingLayer("$i",LayerType.RASTER,
+                                LayerProps("$i",visible=l.visible,opacity=l.opacity,blendMode=l.blend,
+                                    clippingMask=l.clipping,hasLayerMask=l.maskRasterId!=null),
+                                rasterBitmap=checkNotNull(images[l.source]),maskBitmap=if(l.maskRasterId!=null) mask else null)
+                        },background)
+                        val actual=mixed.render(layers,originX,originY,w,h,background)
+                        try { assertArrayEquals("mixed composition",pixels(reference),pixels(actual)) }
+                        finally { reference.recycle();actual.recycle() }
+                    }
+                    val rasterA=MixedLargeViewport.Source.Raster(a)
+                    val rasterB=MixedLargeViewport.Source.Raster(b)
+                    val vectorA=MixedLargeViewport.Source.Vector("v1")
+                    val vectorB=MixedLargeViewport.Source.Vector("v2")
+                    for(mode in BlendModeType.entries) {
+                        val layers=listOf(
+                            MixedLargeViewport.Layer(rasterA,opacity=.55f,maskRasterId=m),
+                            MixedLargeViewport.Layer(vectorA,opacity=.77f,blend=mode,clipping=true),
+                            MixedLargeViewport.Layer(rasterB,visible=false),
+                            MixedLargeViewport.Layer(vectorB,opacity=.43f,blend=mode,maskRasterId=m,clipping=true),
+                            MixedLargeViewport.Layer(rasterB,opacity=.31f,blend=mode))
+                        verify(layers,Color.TRANSPARENT)
+                        verify(layers.reversed(),Color.WHITE)
+                    }
+                    // Zero-opacity still serves as clipping base, hidden orphans do not.
+                    verify(listOf(MixedLargeViewport.Layer(rasterA,opacity=0f,maskRasterId=m),
+                        MixedLargeViewport.Layer(vectorA,clipping=true)),Color.TRANSPARENT)
+                    verify(listOf(MixedLargeViewport.Layer(rasterA,visible=false),
+                        MixedLargeViewport.Layer(vectorA,clipping=true),
+                        MixedLargeViewport.Layer(vectorB,clipping=true)),Color.WHITE)
+                } finally { listOf(ra,rb,mask,va,vb).forEach { it.recycle() } }
+            }
+        }
+        // Reopen both files without a migration or persisted mixed metadata.
+        SparseTileJournal.open(rp,40_000,40_000,premultiplied=true).use { r ->
+            DiskVectorStrokeStore.open(vp,lineartOnly=true,historyEnabled=true).use { v ->
+                val layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(r.layers().first().id)),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1")))
+                val mixed=MixedLargeViewport(r,v)
+                val before=mixed.render(layers,originX,originY,w,h)
+                val px=pixels(before); before.recycle()
+                assertTrue(px.any { it ushr 24!=0 })
+                assertTrue(v.undo())
+                val again=mixed.render(layers,originX,originY,w,h)
+                // Undo last vector batch removes both vectors, not raster.
+                try { assertFalse(px.contentEquals(pixels(again))); assertTrue(pixels(again).any { it ushr 24!=0 }) }
+                finally { again.recycle() }
+                assertTrue(v.redo())
+                val restored=mixed.render(layers,originX,originY,w,h)
+                try { assertArrayEquals(px,pixels(restored)) } finally { restored.recycle() }
+                assertTrue(runCatching { mixed.render(layers,0,0,2048,2048) }.isFailure)
+                assertTrue(runCatching { mixed.render(layers+MixedLargeViewport.Layer(
+                    MixedLargeViewport.Source.Raster(999999)),originX,originY,w,h) }.isFailure)
+                var checks=0
+                assertTrue(runCatching { mixed.render(layers,originX,originY,w,h,isCurrent={ ++checks<4 }) }
+                    .exceptionOrNull() is CancellationException)
+                val complete=mixed.render(layers,originX,originY,w,h)
+                try { assertArrayEquals(px,pixels(complete)) } finally { complete.recycle() }
+            }
+        }
+    }
+}

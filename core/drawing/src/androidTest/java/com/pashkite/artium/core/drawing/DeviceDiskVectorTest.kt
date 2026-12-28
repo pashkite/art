@@ -8,6 +8,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
 import com.pashkite.artium.core.drawing.layer.NativeRasterPixels
+import com.pashkite.artium.core.drawing.layer.DrawingLayer
+import com.pashkite.artium.core.drawing.layer.LayerCompositor
+import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
+import com.pashkite.artium.core.drawing.layer.SparseTileJournal
 import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
 import com.pashkite.artium.core.drawing.vector.DiskVectorViewport
 import com.pashkite.artium.core.drawing.vector.VectorLabSession
@@ -84,4 +88,50 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","vector device: lab undo/reopen/redo/reopen pixelIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+    @Test fun deviceMixedRasterAndVectorLayersMatchMaskedClippedStudioComposition() {
+        val dir=File(context.cacheDir,"mixed-device-"+UUID.randomUUID()).apply { check(mkdir()) }
+        try {
+            SparseTileJournal.open(File(dir,"raster.atj"),40_000,40_000,premultiplied=true).use { raster ->
+                val paintId=raster.addLayer("paint")
+                val maskId=raster.addLayer("mask")
+                val side=SparseTileJournal.SIDE
+                // Only the top-left 256-square tile is painted, the other three are sparse.
+                val paintPixels=IntArray(side*side) { 0xff997744.toInt() }
+                val maskPixels=IntArray(side*side) { i -> if(i%side<150) 0x80000000.toInt() else 0xff000000.toInt() }
+                raster.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(paintId,0,0),paintPixels),
+                    SparseTileJournal.Edit(SparseTileJournal.Key(maskId,0,0),maskPixels)))
+                DiskVectorStrokeStore.create(File(dir,"vector.avdb"),lineartOnly=true).use { vector ->
+                    val stroke=record()
+                    vector.append(listOf(stroke))
+                    val line=DiskVectorViewport(vector,cacheTiles=0).render(stroke.layerId,0,0,512,512,40_000,40_000)
+                    fun fromTile(tile:IntArray):Bitmap=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888).apply {
+                        val whole=IntArray(512*512)
+                        for(y in 0 until side) tile.copyInto(whole,y*512,y*side,(y+1)*side)
+                        NativeRasterPixels.write(this,whole,512)
+                    }
+                    val color=fromTile(paintPixels)
+                    val mask=fromTile(maskPixels)
+                    try {
+                        val mixed=MixedLargeViewport(raster,vector)
+                        val rasterLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(paintId),
+                            opacity=.65f,maskRasterId=maskId)
+                        val vectorLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector(stroke.layerId),
+                            opacity=.8f,blend=BlendModeType.MULTIPLY,clipping=true)
+                        val reference=LayerCompositor.composite(512,512,
+                            listOf(DrawingLayer("paint",LayerType.RASTER,LayerProps("paint",opacity=.65f,hasLayerMask=true),
+                                rasterBitmap=color,maskBitmap=mask),
+                                DrawingLayer("line",LayerType.RASTER,LayerProps("line",opacity=.8f,blendMode=BlendModeType.MULTIPLY,
+                                    clippingMask=true),rasterBitmap=line)),0)
+                        val expected=reference.consume()
+                        val actual=mixed.render(listOf(rasterLayer,vectorLayer),0,0,512,512).consume()
+                        assertArrayEquals(expected,actual)
+                        val withoutLine=mixed.render(listOf(rasterLayer),0,0,512,512).consume()
+                        assertFalse("clipped line must affect painted pixels",withoutLine.contentEquals(actual))
+                        Log.i("ArtiumDeviceTest","mixed device: raster/vector mask/clipping/opacity/multiply pixelIdentical=true")
+                    } finally { line.recycle(); color.recycle(); mask.recycle() }
+                }
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
 }
