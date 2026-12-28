@@ -145,3 +145,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0063: painted coverage 기반 tile render 수 11783→809 및 far cold median 일관 감소; 전체 cold p95는 반복에서 193.12ms, dense p95 개선 불확실. Mask/clipping full fallback, hardware input and product limits remain unverified.
 
 - ADR-0064: shared vector scratch actual cold p95 153.61~155.64ms (far 61.40~77.83ms) 개선했으나 10ms 미달. Scratch allocation count is not peak memory, no ordinary Studio/hardware input claim.
+
+- ADR-0065: 마스크 있는 비클리핑 벡터도 exact tight crop; 실제 4096 specs/101303 strokes masked cold p95 176.66~181.37ms, dense 200.19~206.71ms로 10ms 미달. Clipping full fallback; mask read count는 RSS가 아님. 실제 S Pen/일반 Studio 미검증.

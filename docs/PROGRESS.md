@@ -624,3 +624,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 29단계: 혼합 source간 canonical scratch 공유 (ADR-0064)
 - mixed render 범위 1개 scratch bitmap/native byte buffer를 sequential vector source에 빌림. 매 tile clear, shape resize recycle, finally close; 기존 tile pixels/seed/AA/state/normal Studio 불변.
 - Native API35 46회귀+2 실제 probes PASS. 4096 specs/101303 distinct24pt 40 paired views 두 번 40/40 exact. Scratch bitmap create 543→60, 전체 cold p95 340.91→153.61/234.12→155.64ms; far p95 340.91→77.83/175.16→61.40ms. Android 실제 pixel isolation 추가 CI 대기. 물리 S펜·초기10ms 미충족.
+
+## 2026-12-29 대형 캔버스 30단계: 마스크 벡터 source의 정확한 crop (ADR-0065)
+- Clipping 없는 vector의 실제 alpha crop과 동일 원본 좌표 mask만 읽고 기존 DST_IN 및 blend/opacity 유지. Clipping full fallback. Native 47 회귀 통과.
+- 40K/4096 specs/101303 actual 24pt strokes 실제 alpha mask, 40 paired cold views 두 번 모두 exact. Mask 누적 read pixels 767295488→1486417(메모리 아님), 전체 p95 611.51→176.66 /635.69→181.37ms, far p95 611.51→66.33 /635.69→88.44. Android parity 추가. 이전 SRC crop transfer 실험 median 악화로 폐기.

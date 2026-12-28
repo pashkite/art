@@ -29,6 +29,7 @@ internal class MixedLargeViewport(
     private val tightVectorSources:Boolean=true,
     private val coverageVectorSources:Boolean=true,
     private val shareVectorScratch:Boolean=true,
+    private val tightMaskedSources:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -68,6 +69,8 @@ internal class MixedLargeViewport(
     internal var lastVectorSourceViewPixels=0L
         private set
     internal var lastVectorTilesRendered=0
+        private set
+    internal var lastMaskReadPixels=0L
         private set
     internal var lastVectorScratchAllocations=0
         private set
@@ -155,7 +158,7 @@ internal class MixedLargeViewport(
             }
             checkCurrent()
             lastSourcesRendered=0; lastSourcesSkipped=0;lastVectorSourcePixels=0
-            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0;lastVectorScratchAllocations=0
+            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0;lastVectorScratchAllocations=0;lastMaskReadPixels=0
             val occupied=if(skipEmptySources) {
                 val relevant=HashSet<Long>()
                 ordered.forEach { layer ->
@@ -175,10 +178,12 @@ internal class MixedLargeViewport(
                     else !nonemptyVector.getOrPut(source.layerId) { vector.hasAnyStroke(source.layerId) }
             }
             var rasterPixels:IntArray?=null
-            fun rasterBitmap(id:Long):Bitmap {
-                val pixels=rasterPixels ?: IntArray(width*height).also { rasterPixels=it }
-                raster.readRegion(id,left,top,width,height,pixels)
-                val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+            fun rasterBitmap(id:Long,x:Int=left,y:Int=top,w:Int=width,h:Int=height):Bitmap {
+                val pixels=if(w==width && h==height) {
+                    rasterPixels ?: IntArray(w*h).also { rasterPixels=it }
+                } else IntArray(w*h)
+                raster.readRegion(id,x,y,w,h,pixels)
+                val b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
                 try { NativeRasterPixels.write(b,pixels); return b }
                 catch(t:Throwable) { b.recycle(); throw t }
             }
@@ -218,10 +223,12 @@ internal class MixedLargeViewport(
                     }
                     lastSourcesRendered++
                     // Tight vector crops are only valid when no clipping base
-                    // is needed anywhere in the stack and this source has no mask.
-                    // The original full-source path is kept for all other cases.
+                    // is needed anywhere in the stack. DST_IN cannot create
+                    // pixels beyond the actual source alpha extent, so a mask
+                    // can be read and applied to the identical integer crop.
+                    // Keep the full-source path for clipping and A/B checks.
                     val vectorSource=layer.source as? Source.Vector
-                    if(tightVectorSources && vectorSource!=null && !needsBase && layer.maskRasterId==null) {
+                    if(tightVectorSources && vectorSource!=null && !needsBase && (layer.maskRasterId==null || tightMaskedSources)) {
                         val proof=admission?.paintedBounds?.get(vectorSource.layerId)
                         val x0=if(proof==null) left else maxOf(left,proof.left)
                         val y0=if(proof==null) top else maxOf(top,proof.top)
@@ -240,7 +247,20 @@ internal class MixedLargeViewport(
                             lastVectorSourcePixels+=tight.bitmap.width.toLong()*tight.bitmap.height
                             paint.alpha=(layer.opacity*255f).roundToInt().coerceIn(0,255)
                             paint.blendMode=LayerCompositor.toAndroidBlendMode(layer.blend)
-                            canvas.drawBitmap(tight.bitmap,(tight.left-left).toFloat(),(tight.top-top).toFloat(),paint)
+                            val maskId=layer.maskRasterId
+                            if(maskId==null) {
+                                canvas.drawBitmap(tight.bitmap,(tight.left-left).toFloat(),(tight.top-top).toFloat(),paint)
+                            } else {
+                                val mask=rasterBitmap(maskId,tight.left,tight.top,tight.bitmap.width,tight.bitmap.height)
+                                lastMaskReadPixels+=mask.width.toLong()*mask.height
+                                try {
+                                    val masked=LayerCompositor.applyMask(tight.bitmap,mask)
+                                    try {
+                                        checkCurrent()
+                                        canvas.drawBitmap(masked,(tight.left-left).toFloat(),(tight.top-top).toFloat(),paint)
+                                    } finally { masked.recycle() }
+                                } finally { mask.recycle() }
+                            }
                         } finally { tight.bitmap.recycle() }
                         continue
                     }
@@ -250,6 +270,7 @@ internal class MixedLargeViewport(
                         checkCurrent()
                         layer.maskRasterId?.let { maskId ->
                             val mask=rasterBitmap(maskId)
+                            lastMaskReadPixels+=mask.width.toLong()*mask.height
                             try {
                                 val masked=LayerCompositor.applyMask(checkNotNull(own),mask)
                                 own?.recycle()
