@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 49단계 이후
+
+- ADR-0084 AMB3/AMJ1 단일 store durable intent + before/after receipt 복구; native70 PASS, 480 actual mixed pairs exact. Extra fsync 비용 raster p95 12.11~14.34ms/vector 5.93~6.33ms, 물리 미측정.
+- 다음: 글로벌 action ordinal/metadata를 개별 store transaction 자체에 넣어 추가 fsync 제거하는 설계 검증, 또는 bounded history + per-store exact action identity/cursor 검증, global undo. Dense cold 최적화/normal Studio/실제 S Pen 별도.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 48단계 이후
 
 - ADR-0083 기존 native transfer scratch output 재사용만 채택, output IntArray 재사용은 cold 회귀로 폐기. Native65/48 actual paired exact; host allocation -15.5~15.7MB/24, p50 개선, p95 변동.

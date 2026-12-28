@@ -892,4 +892,80 @@ class MixedLargeViewportTest {
         }
     }
 
+
+    @Test fun coordinatedBoundDocumentResolvesCrashBeforeAndAfterIndependentStoreCommit() {
+        val a=File(folder.root,"coordinated.mixlab")
+        lateinit var initial:MixedActionIntentLog.State
+        BoundMixedDocument.create(a,40_000,40_000).use { d ->
+            val r=d.rasterCommitReceipt()!!;val v=d.vectorCommitReceipt()!!
+            initial=MixedActionIntentLog.State(MixedActionIntentLog.Receipt(r.sequence,r.nonce),
+                MixedActionIntentLog.Receipt(v.sequence,v.nonce))
+        }
+        val b=java.nio.ByteBuffer.wrap(File(a,"binding.amb").readBytes())
+        assertEquals(0x414d4233,b.int)
+        fun uuid()=java.util.UUID(b.long,b.long)
+        val id=MixedActionIntentLog.Identity(uuid(),uuid(),uuid())
+        val path=File(a,"actions.amj")
+        val row=stroke("crash-committed","lineart",0xff5544bb,0).copy(
+            renderedPoints=listOf(Vec2(90f,110f),Vec2(150f,170f)))
+        // Intent persisted, selected store not changed: open resolves as not committed.
+        MixedActionIntentLog.open(path,id,initial).use { it.begin(initial,MixedActionIntentLog.Target.RASTER) }
+        BoundMixedDocument.open(a).use { d ->
+            assertEquals(initial.raster.sequence,d.rasterCommitReceipt()!!.sequence)
+            assertEquals(initial.vector.sequence,d.vectorCommitReceipt()!!.sequence)
+        }
+        // Intent persisted, vector store commits, process exits before coordinator finish.
+        val op=java.util.UUID.randomUUID()
+        MixedActionIntentLog.open(path,id,initial).use { it.begin(initial,MixedActionIntentLog.Target.VECTOR,op) }
+        DiskVectorStrokeStore.open(File(a,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=id.vector).use { v ->
+            v.append(listOf(row),op)
+        }
+        var expected=IntArray(0)
+        val paintOp=java.util.UUID.randomUUID()
+        BoundMixedDocument.open(a).use { d ->
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1,op),d.vectorCommitReceipt())
+            assertTrue(runCatching { d.appendVector(listOf(row)) }.isFailure)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1,op),d.vectorCommitReceipt())
+            d.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),
+                IntArray(SparseTileJournal.PIXELS){0xffaabbcc.toInt()})),paintOp)
+            assertEquals(SparseTileJournal.CommitReceipt(2,paintOp),d.rasterCommitReceipt())
+            val frame=d.render(0,0,512,512);try { expected=pixels(frame) } finally { frame.recycle() }
+        }
+        // Corrupt a complete action frame: reject before touching the otherwise
+        // recoverable raster torn suffix, not silently reset the action log.
+        val actionBytes=path.readBytes();val raster=File(a,"paint.atj");val originalRaster=raster.readBytes()
+        raster.appendBytes(byteArrayOf(1,2,3))
+        val tornRaster=raster.readBytes()
+        val bad=actionBytes.copyOf().apply { this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte() }
+        path.writeBytes(bad)
+        assertTrue(runCatching { BoundMixedDocument.open(a).close() }.isFailure)
+        assertArrayEquals(tornRaster,raster.readBytes());assertArrayEquals(bad,path.readBytes())
+        path.writeBytes(actionBytes)
+        BoundMixedDocument.open(a).use { d ->
+            assertEquals(SparseTileJournal.CommitReceipt(2,paintOp),d.rasterCommitReceipt())
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1,op),d.vectorCommitReceipt())
+            val frame=d.render(0,0,512,512);try { assertArrayEquals(expected,pixels(frame)) } finally { frame.recycle() }
+        }
+        assertArrayEquals(originalRaster,raster.readBytes())
+        // A writer bypassing the intent log cannot silently continue a bound session.
+        DiskVectorStrokeStore.open(File(a,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=id.vector).use { v ->
+            v.append(listOf(row.copy(strokeId="uncoordinated")))
+        }
+        assertTrue(runCatching { BoundMixedDocument.open(a).close() }.isFailure)
+        assertArrayEquals(actionBytes,path.readBytes())
+    }
+
+    @Test fun legacyAmb2RemainsEditableWithoutCreatingIntentLog() {
+        val a=File(folder.root,"legacy-amb2.mixlab")
+        BoundMixedDocument.create(a,40_000,40_000,coordinated=false).use { d ->
+            d.appendVector(listOf(stroke("legacy","lineart",0xff5544bb,0)))
+            assertEquals(1L,d.vectorCommitReceipt()!!.sequence)
+        }
+        assertFalse(File(a,"actions.amj").exists())
+        BoundMixedDocument.open(a).use { d ->
+            d.appendVector(listOf(stroke("legacy2","lineart",0xff5544bb,0)))
+            assertEquals(2L,d.vectorCommitReceipt()!!.sequence)
+        }
+        assertFalse(File(a,"actions.amj").exists())
+    }
 }
