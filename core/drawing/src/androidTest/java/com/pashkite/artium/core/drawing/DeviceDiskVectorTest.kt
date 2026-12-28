@@ -127,7 +127,16 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(expected,actual)
                         val withoutLine=mixed.render(listOf(rasterLayer),0,0,512,512).consume()
                         assertFalse("clipped line must affect painted pixels",withoutLine.contentEquals(actual))
-                        Log.i("ArtiumDeviceTest","mixed device: raster/vector mask/clipping/opacity/multiply pixelIdentical=true")
+                        val emptyBase=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("empty"))
+                        val sparse=listOf(rasterLayer,emptyBase,vectorLayer)
+                        val optimized=mixed.render(sparse,0,0,512,512).consume()
+                        val unoptimized=MixedLargeViewport(raster,vector,skipEmptySources=false)
+                            .render(sparse,0,0,512,512).consume()
+                        assertArrayEquals(withoutLine,optimized)
+                        assertArrayEquals(unoptimized,optimized)
+                        assertEquals(1,mixed.lastSourcesRendered)
+                        assertEquals(2,mixed.lastSourcesSkipped)
+                        Log.i("ArtiumDeviceTest","mixed device: raster/vector mask/clipping/opacity/multiply and empty-base skip pixelIdentical=true")
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }
             }

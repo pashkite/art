@@ -556,3 +556,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 12단계: 래스터 채색·벡터 선화 혼합 viewport (ADR-0047)
 - private 실험 래스터 저널(채색/마스크)과 디스크 벡터 선화의 canonical 픽셀을 실제 합성기로 연결. 바닥→위 순서, 17 blend 모드, opacity, mask, clipping의 Studio 규칙과 native 픽셀 유지. 한 백그라운드 worker·고정 lock 순서·1Mi 픽셀/4096 레이어 명세 임시 한도, 층별 비트맵 해제. 혼합 메타데이터/원자적 cross-file undo·일반 Studio·기존 작품 이관은 아직 아님.
 - 40K 두 실제 저장소, 모서리 인근 300×240 viewport에서 모든 17 blend * 2 순서/배경 + zero-opacity·orphan clipping 36회 native premul 정확 일치. 재열기 독립 벡터 undo/redo, 취소·잘못된 좌표/레이어 ID 검사 포함 local API35 Kotlin2.1.21/Robolectric native JUnit 20개 통과. 별도 실제 Android instrumentation 추가, CI 실행/병합 검증 대기. 실기기 10ms 또는 수만 레이어 지원을 뜻하지 않는다.
+
+## 2026-12-29 대형 캔버스 13단계: 빈 혼합 레이어 합성 생략 (ADR-0048)
+- 실제 raster tile occupancy를 요청 ID로 제한, vector 전역 무기록 여부만 index로 확인해 비어 있음이 증명된 layer/mask의 bitmap 생성·합성 생략. 빈 clipping base와 base 없음의 차이, 숨김/opacity/17 blend, 편집 후 즉시 갱신 보존. 일반 Studio 미변경.
+- native API35 local JUnit 26개 통과. 실제 40K 희소 파일, 1,024개 혼합 명세(래스터 512·벡터 512) 중 실제 그려진 층 2개, 벡터 200개 24점 획: 512² 8개 화면 cold/반복 혼합 측정, 전체 층 렌더 p95 6,365.91→193.82ms, p50 5,048.10→20.23ms, 8/8 정확 픽셀 동일. 4,096 명세(2,048+2,048, 그려진 2개) p50 52.55ms/p95 538.24ms, 2개만 렌더하는 동등 reference와 8/8 일치; 4,096 전체 unoptimized 시간은 미측정. 실제 밀집 레이어·물리 S펜 p95 10ms 미충족/미확인, Android CI 대기.

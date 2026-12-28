@@ -334,13 +334,26 @@ internal class SparseTileJournal private constructor(
     @Synchronized
     fun hasLayer(id: Long): Boolean { ensureOpen(); return id in layerById }
 
+    /** Candidate raster IDs with at least one stored tile intersecting the region.
+     * Includes hidden/zero-opacity metadata and possible edge-tile false positives.
+     */
     @Synchronized
-    fun visibleLayersInRegion(left: Int, top: Int, w: Int, h: Int): List<RasterLayer> {
+    internal fun occupiedLayersInRegion(left: Int, top: Int, w: Int, h: Int, restrictTo:Set<Long>?=null): Set<Long> {
         ensureOpen()
         require(w in 1..width && h in 1..height && left in 0..width - w && top in 0..height - h)
         val occupied = hashSetOf<Long>()
-        for (row in top / SIDE..(top + h - 1) / SIDE) for (col in left / SIDE..(left + w - 1) / SIDE)
-            occupancy[TileKey(col, row)]?.let(occupied::addAll)
+        for (row in top / SIDE..(top + h - 1) / SIDE) for (col in left / SIDE..(left + w - 1) / SIDE) {
+            val ids=occupancy[TileKey(col,row)] ?: continue
+            if(restrictTo==null) occupied.addAll(ids)
+            else if(ids.size<=restrictTo.size) ids.forEach { if(it in restrictTo) occupied.add(it) }
+            else restrictTo.forEach { if(it in ids) occupied.add(it) }
+        }
+        return occupied
+    }
+
+    @Synchronized
+    fun visibleLayersInRegion(left: Int, top: Int, w: Int, h: Int): List<RasterLayer> {
+        val occupied=occupiedLayersInRegion(left,top,w,h)
         if (occupied.isEmpty()) return emptyList()
         return orderedLayers.filter { it.id in occupied && it.visible && it.opacity > 0f }
     }

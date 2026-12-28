@@ -375,6 +375,12 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
         return Page(records,if(more) PageToken(session,revision,layer,box,last) else null)
     }
+    /** Global existence only, not viewport coverage. Uses the existing layer/seq index. */
+    @Synchronized internal fun hasAnyStroke(layer:String):Boolean {
+        require(layer.isNotBlank())
+        return db.rawQuery("SELECT 1 FROM strokes WHERE layer=? LIMIT 1",arrayOf(layer)).use { it.moveToFirst() }
+    }
+
     @Synchronized internal fun currentRevision(): Long = revision
     @Synchronized override fun close() = db.close()
 }
