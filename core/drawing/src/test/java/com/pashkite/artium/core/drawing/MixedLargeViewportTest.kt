@@ -386,7 +386,7 @@ class MixedLargeViewportTest {
     }
     @Test fun exactRasterDamageUsesCanonicalBytesAndUnknownFallback() {
         SparseTileJournal.open(File(folder.root,"pixel-damage.atj"),1024,1024,premultiplied=true,
-            cacheBytes=SparseTileJournal.BYTES.toLong()).use { r ->
+            cacheBytes=SparseTileJournal.BYTES.toLong(),primeCommittedTile=false).use { r ->
             val a=r.addLayer("paint");val key=SparseTileJournal.Key(a,0,0)
             val original=IntArray(SparseTileJournal.PIXELS) { 0xff112233.toInt() }
             r.commit(listOf(SparseTileJournal.Edit(key,original)))
