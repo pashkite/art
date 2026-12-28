@@ -600,3 +600,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 23단계: native packed premul 전송 (ADR-0058)
 - 실제 channel byte offset 및 native byte order를 확인한 ARGB/ABGR row bulk IntBuffer 경로; 투명 apron/stride/offset/crop 및 premul 정확 유지. 미지원 layout/stride 기존 byte path fallback.
 - native API35 39회귀 +1 paired 100K 48점 실제 벡터 probe PASS. 동일 history cache dense p50 3.946→1.027/p95 7.092→1.714ms, 분산 p95 5.183→4.916ms (각 40/40 exact). 20회 uncached 개별 view dense p95 316.180→283.319ms, 분산 40.516→24.039ms (각 20/20 exact). 물리 입력/최초 cold/밀집 10ms 미검증 또는 미달, Android parity/CI 대기.
+
+## 2026-12-29 대형 캔버스 24단계: bounded cold tile union (ADR-0059)
+- cold 2–4 tiles만 exact grid union, metadata only 사전256 records/기존 raw budget 증명 뒤 단일 ordered decode, per-record reach/bounds 재사용. 초과 payload decode 없이 원래 per-tile pages fallback. schema/normal Studio 불변.
+- Native API35 40회귀+1 actual 100K/4.8M points cold probe PASS. 최종 분산 20/20 exact, p50 23.900→17.375/p95 34.929→28.697ms, dense 전20 fallback exact p95 325.200→319.600ms(노이즈 수준). 넓은 prototype dense p95 회귀 관찰 후 입장 상한 256으로 제한. 실제 Android parity 추가, CI 대기.

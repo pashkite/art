@@ -55,7 +55,8 @@ internal object VectorViewportAdmission {
 internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32,
                                   private val decodeMemoBytes: Int=4*1024*1024, private val replayAppends:Boolean=true,
                                   private val reuseHistoryStates:Boolean=true,
-                                  private val fastNativePixels:Boolean=true) {
+                                  private val fastNativePixels:Boolean=true,
+                                  private val prefetchColdTiles:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class Tile(val pixels:IntArray,val revision:Long,val state:Long)
@@ -64,6 +65,10 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     private val priorStates=LinkedHashMap<StateKey,Tile>(16,.75f,true)
     private val historyReuse get()=reuseHistoryStates && store.supportsHistoryState
     internal val retainedTileCount get()=cache.size+priorStates.size
+    internal var lastPrefetchedRecords=0
+        private set
+    internal var lastPrefetchFallback=false
+        private set
     internal var lastHistoryTiles=0
         private set
 
@@ -112,7 +117,36 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         override fun close() { bitmap?.recycle();bitmap=null;bytes=null }
     }
 
-    private fun tile(key:Key,scratch:Scratch,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent: () -> Boolean):IntArray {
+    private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
+    /** Only completely cold contiguous groups of 2–4 tiles. Use the existing
+     * decode memo raw budget (default 4MiB), and a stricter 256-entry admission. Overflow uses
+     * ordinary page queries. No stroke payload is retained across renders.
+     */
+    private fun prefetch(layer:String,left:Int,top:Int,width:Int,height:Int,docW:Int,docH:Int,
+                         isCurrent:()->Boolean):List<Candidate>? {
+        if(!prefetchColdTiles || decodeMemoBytes==0) return null
+        val firstCol=left/SIDE;val lastCol=(left+width-1)/SIDE
+        val firstRow=top/SIDE;val lastRow=(top+height-1)/SIDE
+        val count=(lastCol-firstCol+1)*(lastRow-firstRow+1)
+        if(count !in 2..4) return null
+        for(row in firstRow..lastRow) for(col in firstCol..lastCol)
+            if(cache.containsKey(Key(layer,col,row,docW,docH))) return null
+        // The union of canonical crop regions inflated by the exact layer query margin.
+        val margin=layerMargins.getOrPut(layer) { store.lineartMargin(layer) }
+        val box=DiskVectorStrokeStore.Box(firstCol*SIDE-margin,firstRow*SIDE-margin,
+            minOf(docW,(lastCol+1)*SIDE)+margin,minOf(docH,(lastRow+1)*SIDE)+margin)
+        val result=store.readColdUnion(layer,box,decodeMemoBytes,isCurrent)
+            ?: run { lastPrefetchFallback=true;return null }
+        return result.map {
+            ensureCurrent(isCurrent)
+            val reach=VectorViewportAdmission.requireSupported(it)
+            require(reach<=margin)
+            Candidate(it,reach,StrokeBounds.of(it.renderedPoints,reach.toFloat()))
+        }.also { lastPrefetchedRecords=it.size }
+    }
+
+    private fun tile(key:Key,scratch:Scratch,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent: () -> Boolean,
+                     prefetched:List<Candidate>?):IntArray {
         val old=cache[key]
         val revision=cacheRevision
         val state=cacheState
@@ -158,32 +192,37 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val pixels=IntArray(SIDE*SIDE)
         run {
             val transform=Matrix().apply { setTranslate(-x0.toFloat(),-y0.toFloat()) }
-            var token: DiskVectorStrokeStore.PageToken?=cursor
-            do {
+            val crop=StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat())
+            fun paint(stroke:StrokeRecord,margin:Int,box:StrokeBounds?) {
                 ensureCurrent(isCurrent)
-                val page=store.read(key.layer,candidates,token,memo)
-                page.records.forEach { stroke ->
-                    ensureCurrent(isCurrent)
-                    val margin=VectorViewportAdmission.requireSupported(stroke)
-                    require(margin<=queryMargin) { "Stored layer margin is inconsistent" }
-                    val box=StrokeBounds.of(stroke.renderedPoints,margin.toFloat())
-                    if(box==null || box.overlaps(StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat()))) {
-                        val target=work ?: scratch.acquire(x1-x0,y1-y0).also {
-                            if(seed!=null) NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
-                                scratch.transferBuffer(it.byteCount),fast=fastNativePixels)
-                            work=it
-                        }
-                        // A canonical scratch still has its original origin/apron.
-                        // Only the cropped tile is copied out; stamps fully outside of
-                        // it have no effect for admitted modern non-sampling brushes.
-                        val centers=if(stroke.style.brushVersion>=2) android.graphics.RectF(
-                            (left-margin).toFloat(),(top-margin).toFloat(),
-                            (left+w+margin).toFloat(),(top+h+margin).toFloat()) else null
-                        StrokeRasterizer.renderStroke(target,stroke,transform=transform,stampCenterBounds=centers)
+                require(margin<=queryMargin) { "Stored layer margin is inconsistent" }
+                if(box==null || box.overlaps(crop)) {
+                    val target=work ?: scratch.acquire(x1-x0,y1-y0).also {
+                        if(seed!=null) NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
+                            scratch.transferBuffer(it.byteCount),fast=fastNativePixels)
+                        work=it
                     }
+                    val centers=if(stroke.style.brushVersion>=2) android.graphics.RectF(
+                        (left-margin).toFloat(),(top-margin).toFloat(),
+                        (left+w+margin).toFloat(),(top+h+margin).toFloat()) else null
+                    StrokeRasterizer.renderStroke(target,stroke,transform=transform,stampCenterBounds=centers)
                 }
-                token=page.next
-            } while(token!=null)
+            }
+            if(prefetched!=null && seed==null) {
+                prefetched.forEach { paint(it.record,it.reach,it.bounds) }
+            } else {
+                var token: DiskVectorStrokeStore.PageToken?=cursor
+                do {
+                    ensureCurrent(isCurrent)
+                    val page=store.read(key.layer,candidates,token,memo)
+                    page.records.forEach { stroke ->
+                        ensureCurrent(isCurrent)
+                        val margin=VectorViewportAdmission.requireSupported(stroke)
+                        paint(stroke,margin,StrokeBounds.of(stroke.renderedPoints,margin.toFloat()))
+                    }
+                    token=page.next
+                } while(token!=null)
+            }
             work?.let { bitmap ->
                 NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount),fast=fastNativePixels)
             } ?: seed?.copyInto(pixels)
@@ -215,13 +254,15 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         lastRenderedTiles=0
         lastReplayedTiles=0
         lastHistoryTiles=0
+        lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0; lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
+        val prefetched=prefetch(layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
         val pixels=IntArray(width*height)
         Scratch().use { scratch ->
         for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
             ensureCurrent(isCurrent)
-            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent)
+            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent,prefetched)
             val x0=maxOf(left,col*SIDE);val y0=maxOf(top,row*SIDE)
             val x1=minOf(left+width,(col+1)*SIDE);val y1=minOf(top+height,(row+1)*SIDE)
             for(y in y0 until y1) {
@@ -231,7 +272,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         }
         }
         ensureCurrent(isCurrent)
-        lastDecodedRecords=memo.decoded; lastReusedRecords=memo.reused
+        lastDecodedRecords=memo.decoded+(prefetched?.size ?: 0); lastReusedRecords=memo.reused
         val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try { NativeRasterPixels.write(out,pixels,fast=fastNativePixels) } catch(t:Throwable) { out.recycle();throw t }
         out

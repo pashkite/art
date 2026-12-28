@@ -131,8 +131,8 @@ class DiskVectorViewportTest {
         DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
             val r=stroke("diagonal",listOf(Vec2(100f,100f),Vec2(410f,410f)),0xff112233,width=12f)
             store.append(listOf(r))
-            val fast=DiskVectorViewport(store,cacheTiles=0)
-            val slow=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=0)
+            val fast=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false)
+            val slow=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=0,prefetchColdTiles=false)
             fun read(view:DiskVectorViewport):IntArray {
                 val b=view.render("v",0,0,512,512,40_000,40_000)
                 return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } }
@@ -416,5 +416,37 @@ class DiskVectorViewportTest {
             NativeRasterPixels.seedCrop(b,seed,110,8,19,101,90,ByteArray(b.byteCount),fast=true)
             assertArrayEquals(bytes(a),bytes(b))
         } finally { a.recycle();b.recycle() }
+    }
+    @Test fun coldUnionPrefetchMatchesPagedTilesAndFallsBackOnBudget() {
+        DiskVectorStrokeStore.create(File(dir.root,"cold-union.avdb"),lineartOnly=true).use { store ->
+            val rows=List(250) { i ->
+                val p=Vec2(10f+i%20*25,10f+i/20*30)
+                stroke("cold-$i",listOf(p,Vec2(p.x+18,p.y+14)),0xff335577,width=5f)
+            } + listOf(stroke("long",listOf(Vec2(0f,255f),Vec2(800f,255f)),0xffbb3322,width=24f))
+            store.append(rows)
+            val standard=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0)
+            val tiny=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=32)
+            fun draw(view:DiskVectorViewport):IntArray {
+                val b=view.render("v",0,0,512,512,40_000,40_000)
+                return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+            }
+            val expected=draw(standard)
+            assertArrayEquals(expected,draw(fast))
+            assertEquals(rows.size,fast.lastPrefetchedRecords)
+            assertFalse(fast.lastPrefetchFallback)
+            assertArrayEquals(expected,draw(tiny))
+            assertTrue(tiny.lastPrefetchFallback)
+            assertEquals(0,tiny.lastPrefetchedRecords)
+            val cached=DiskVectorViewport(store)
+            assertArrayEquals(expected,draw(cached))
+            assertTrue(cached.lastPrefetchedRecords>0)
+            assertArrayEquals(expected,draw(cached))
+            assertEquals(0,cached.lastPrefetchedRecords)
+            store.append(rows.take(20).mapIndexed { i,r -> r.copy(strokeId="overflow-$i") })
+            assertArrayEquals(draw(standard),draw(fast))
+            assertTrue(fast.lastPrefetchFallback)
+            assertEquals(0,fast.lastPrefetchedRecords)
+        }
     }
 }

@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 24단계 이후
+
+- #58 main 병합, CI 대기. #65 동일 SHA 재검증 전체 성공(최초 navigation race 및 lab launch timeout 기록 유지). #67 actual Device 성공, #68~70 CI 순차 확인.
+- #70 uncached 2–4 tile union metadata 사전 admission·256 records/기존 raw budget 한정. 100K actual 48pt 20 views 각각 exact. 분산 cold p95 34.93→28.70ms, dense 20/20 fallback p95 325.20→319.60ms(의미 있는 개선 주장 안 함). 40회귀+probe PASS.
+- 다음 dense cold stamp drawing CPU/allocations 개선(원본 ink/round/marker의 RNG 쓰지 않는 phase 및 no-tilt 원형 경로 검증), high layer tests, raster/undo cold, mixed identity/global history, async UI, physical device. 일반 Studio 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 23단계 이후
 
 - #69 native byte order 확인 packed premul transfer, 39회귀+1 100K actual probe PASS. Same history-cache dense p95 7.09→1.71ms, distributed 5.18→4.92; cold canonical dense 316.18→283.32ms, distributed 40.52→24.04ms. 모든 40+20 각각 동일. Android parity 추가; 순차 CI/병합.
