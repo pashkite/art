@@ -347,6 +347,12 @@ class DeviceDiskVectorTest {
                         } }
                         assertEquals(4,frames.retainedFrameCount)
                         assertEquals(4L*1024*1024,frames.retainedFrameBytes)
+                        vector.append(listOf(stroke.copy(strokeId="frame-local-edit",renderedPoints=listOf(Vec2(20f,20f),Vec2(30f,30f)))))
+                        assertArrayEquals(mixed.render(ordered,8192,8192,512,512).consume(),
+                            frames.render(ordered,8192,8192,512,512).consume())
+                        assertEquals(0,frames.lastRenderedPixels)
+                        assertEquals(4,frames.retainedFrameCount)
+                        Log.i("ArtiumDeviceTest","mixed device: unaffected revision frame pixelIdentical=true")
                         assertArrayEquals(mixed.render(ordered.reversed(),0,0,512,512).consume(),
                             frames.render(ordered.reversed(),0,0,512,512).consume())
                         assertFalse(frames.lastExactFrameHit)

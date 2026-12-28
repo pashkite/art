@@ -22,6 +22,8 @@ internal class CachedMixedViewport(
     private val reuseRasterEdits:Boolean=true,
     private val preciseRasterDamage:Boolean=true,
     private val rememberDisjointFrames:Boolean=true,
+    private val reuseUnaffectedFrames:Boolean=true,
+    private val retainProvableDirtyFrames:Boolean=true,
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
@@ -95,8 +97,9 @@ internal class CachedMixedViewport(
             else DirtyPatch.Full
     }
     private var previous:Frame?=null
-    // All retained frames share one exact store/layout/background state.
-    // Prior retained bytes remain within the original 1M-pixel frame budget.
+    // Current state tracks the most recent committed frame. Retained dirty
+    // entries may have older store revisions; exact hits check their own state.
+    // Retained bytes remain within the original 1M-pixel frame budget.
     private val frames=LinkedHashMap<Region,Frame>(8,.75f,true)
     private var frameState:State?=null
     internal var retainedFrameBytes=0L
@@ -104,17 +107,33 @@ internal class CachedMixedViewport(
     internal val retainedFrameCount get()=frames.size
     internal var lastExactFrameHit=false
         private set
-    private fun remember(frame:Frame) {
+    private fun remember(frame:Frame,checkCurrent:()->Unit) {
         if(!rememberDisjointFrames || !reuseOverlap) { previous=frame;return }
         if(frameState!=frame.state) {
+            // Rebind only old frames whose complete damage proof is empty.
+            // Build detached bookkeeping first so a superseded worker cannot
+            // partially publish a new state. No pixel copies for unaffected frames.
+            val safe=ArrayList<Frame>()
+            if(reuseUnaffectedFrames) for(old in frames.values) {
+                checkCurrent()
+                if(old.region!=frame.region) when(dirtyPatch(old,frame.state,old.region)) {
+                    DirtyPatch.None -> safe+=old.copy(state=frame.state)
+                    is DirtyPatch.Rect -> if(retainProvableDirtyFrames) {
+                        // Keep the old revision, never label stale pixels current.
+                        // A later visit must prove and redraw its accumulated patch.
+                        safe+=old.copy(state=old.state.copy(layers=frame.state.layers))
+                    }
+                    DirtyPatch.Full -> Unit
+                }
+            }
+            checkCurrent()
             frames.clear();retainedFrameBytes=0;frameState=frame.state
+            for(old in safe) { frames[old.region]=old;retainedFrameBytes+=old.pixels.size }
         }
         val canonical=frame.copy(state=checkNotNull(frameState))
         previous=canonical
         frames.put(canonical.region,canonical)?.let { retainedFrameBytes-=it.pixels.size }
         retainedFrameBytes+=canonical.pixels.size
-        // Bound metadata as well as bytes; reserve a small per-entry allowance
-        // separately via the hard count. 4MiB packed bytes is the old maximum.
         while(frames.size>16 || retainedFrameBytes>4L*1024*1024) {
             val victim=frames.keys.first()
             retainedFrameBytes-=checkNotNull(frames.remove(victim)).pixels.size
@@ -168,7 +187,7 @@ internal class CachedMixedViewport(
             val state=State(raster.bytesOnDisk,vector.currentRevision(),ordered,background)
             lastExactFrameHit=false
             if(reuseOverlap && rememberDisjointFrames && frameState==state) {
-                val hit=frames[region]
+                val hit=frames[region]?.takeIf { it.state==state }
                 if(hit!=null) {
                     lastReusedPixels=width*height;lastRenderedPixels=0
                     val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
@@ -179,7 +198,10 @@ internal class CachedMixedViewport(
                     } catch(t:Throwable) { out.recycle();throw t }
                 }
             }
-            val prior=previous?.takeIf { reuseOverlap }
+            // Prefer a stale exact viewport over the immediately preceding
+            // disjoint one, but only the existing dirty proof may salvage it.
+            val alternate=if(reuseOverlap && rememberDisjointFrames && reuseUnaffectedFrames) frames[region] else null
+            val prior=alternate ?: previous?.takeIf { reuseOverlap }
             val old=prior?.takeIf { it.state==state }
             val editPatch=prior?.let { dirtyPatch(it,state,region) } ?: DirtyPatch.Full
             val intersection=old?.region?.intersect(region)
@@ -204,7 +226,7 @@ internal class CachedMixedViewport(
                 try {
                     writePacked(out,bytes)
                     checkCurrent()
-                    remember(Frame(region,state,bytes))
+                    remember(Frame(region,state,bytes),::checkCurrent)
                     out
                 } catch(t:Throwable) { out.recycle();throw t }
             } else if(old!=null && intersection==region && old.region==region) {
@@ -219,7 +241,7 @@ internal class CachedMixedViewport(
                     if(reuseOverlap) {
                         val pixels=readPacked(full)
                         checkCurrent()
-                        remember(Frame(region,state,pixels))
+                        remember(Frame(region,state,pixels),::checkCurrent)
                     }
                     full
                 } catch(t:Throwable) { full.recycle();throw t }
@@ -255,7 +277,7 @@ internal class CachedMixedViewport(
                 try {
                     writePacked(out,pixels)
                     checkCurrent()
-                    remember(Frame(region,state,pixels))
+                    remember(Frame(region,state,pixels),::checkCurrent)
                     out
                 } catch(t:Throwable) { out.recycle();throw t }
             }
