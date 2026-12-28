@@ -55,6 +55,43 @@ class DiskVectorViewportProbe {
             cold.sort();warm.sort()
             println("actual distinct=$count single-layer nonempty=$nonempty/100 cold p50=${cold[49]/1e6} p95=${cold[94]/1e6} ms, warm p50=${warm[49]/1e6} p95=${warm[94]/1e6} ms")
             assertTrue(nonempty>0)
+            // Compare post-edit localized redraw with the same canonical renderer without a cache.
+            // Use a different aligned 512-square viewport each iteration. The edit stays inside one tile.
+            val incremental=LongArray(100)
+            val full=LongArray(100)
+            val commit=LongArray(100)
+            val uncached=DiskVectorViewport(s,cacheTiles=0)
+            repeat(incremental.size) { i ->
+                val left=rng.nextInt(155)*256
+                val top=rng.nextInt(155)*256
+                renderer.render("v",left,top,512,512,40_000,40_000).recycle()
+                val x=left+80f; val y=top+80f
+                val edit=StrokeRecord("edit-$i","v",
+                    listOf(RawStylusPoint(x,y,i.toLong(),.8f,0f,0f,StylusToolType.STYLUS),
+                        RawStylusPoint(x+16,y+8,i+1L,.8f,0f,0f,StylusToolType.STYLUS)),
+                    listOf(Vec2(x,y),Vec2(x+16,y+8)),style.copy(colorArgb=0xff993322),
+                    isVector=true,vectorWidths=listOf(4f,4f),createdAtMs=i.toLong())
+                var t=System.nanoTime()
+                s.append(listOf(edit))
+                commit[i]=System.nanoTime()-t
+                t=System.nanoTime()
+                val updated=renderer.render("v",left,top,512,512,40_000,40_000)
+                incremental[i]=System.nanoTime()-t
+                assertEquals(1,renderer.lastRenderedTiles)
+                t=System.nanoTime()
+                val reference=uncached.render("v",left,top,512,512,40_000,40_000)
+                full[i]=System.nanoTime()-t
+                assertEquals(4,uncached.lastRenderedTiles)
+                try {
+                    val actual=IntArray(512*512)
+                    val expected=IntArray(512*512)
+                    com.pashkite.artium.core.drawing.layer.NativeRasterPixels.read(updated,actual,512)
+                    com.pashkite.artium.core.drawing.layer.NativeRasterPixels.read(reference,expected,512)
+                    assertArrayEquals(expected,actual)
+                } finally { updated.recycle();reference.recycle() }
+            }
+            incremental.sort();full.sort();commit.sort()
+            println("edited distinct=$count +100 localized, 1/4 tiles, 100 exact comparisons: commit p50=${commit[49]/1e6} p95=${commit[94]/1e6} ms; incremental p50=${incremental[49]/1e6} p95=${incremental[94]/1e6} ms; full p50=${full[49]/1e6} p95=${full[94]/1e6} ms")
         }
     }
 }
