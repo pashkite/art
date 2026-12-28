@@ -238,4 +238,68 @@ class MixedLargeViewportTest {
         }
     }
 
+    @Test fun smallPanReuseMatchesFullCompositionAndInvalidatesOnBothStoreEdits() {
+        val rp=File(folder.root,"pan.atj")
+        val vp=File(folder.root,"pan.avdb")
+        SparseTileJournal.open(rp,40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint");val m=r.addLayer("mask")
+            installRaster(r,a,0);installRaster(r,m,2)
+            DiskVectorStrokeStore.create(vp,lineartOnly=true,historyEnabled=true).use { v ->
+                val record=stroke("line","line",0xffcc3355,0)
+                v.append(listOf(record))
+                var layers=listOf(
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a),opacity=.61f,maskRasterId=m),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("line"),blend=BlendModeType.MULTIPLY,clipping=true))
+                val fast=CachedMixedViewport(r,v)
+                val slow=CachedMixedViewport(r,v,reuseOverlap=false)
+                fun equal(x:Int,y:Int,background:Int=0,ww:Int=w,hh:Int=h):IntArray {
+                    val actual=fast.render(layers,x,y,ww,hh,background)
+                    val expected=slow.render(layers,x,y,ww,hh,background)
+                    try {
+                        val px=pixels(actual)
+                        assertArrayEquals(pixels(expected),px)
+                        return px
+                    } finally { actual.recycle();expected.recycle() }
+                }
+                equal(originX,originY)
+                assertEquals(w*h,fast.lastRenderedPixels)
+                equal(originX,originY)
+                assertEquals(w*h,fast.lastReusedPixels)
+                assertEquals(0,fast.lastRenderedPixels)
+                equal(originX+3,originY+5)
+                assertEquals((w-3)*(h-5),fast.lastReusedPixels)
+                assertEquals(w*h-fast.lastReusedPixels,fast.lastRenderedPixels)
+                equal(originX-4,originY-2,ww=w-8,hh=h-8)
+                assertTrue(fast.lastReusedPixels>0)
+                val x=originX;val y=originY
+                equal(x,y)
+                v.replace(record.copy(style=record.style.copy(colorArgb=0xff117799)))
+                val edited=equal(x,y)
+                assertEquals(0,fast.lastReusedPixels)
+                assertTrue(v.undo()); val undone=equal(x,y)
+                assertEquals(0,fast.lastReusedPixels)
+                assertFalse(edited.contentEquals(undone))
+                assertTrue(v.redo());assertArrayEquals(edited,equal(x,y))
+                val key=SparseTileJournal.Key(a,originX/256,originY/256)
+                r.commit(listOf(SparseTileJournal.Edit(key,IntArray(SparseTileJournal.PIXELS) { 0xffdd9933.toInt() })))
+                val painted=equal(x,y)
+                assertEquals(0,fast.lastReusedPixels)
+                assertFalse(edited.contentEquals(painted))
+                assertTrue(r.undo());assertArrayEquals(edited,equal(x,y))
+                assertEquals(0,fast.lastReusedPixels)
+                assertTrue(r.redo());assertArrayEquals(painted,equal(x,y))
+                layers=layers.reversed()
+                equal(x,y);assertEquals(0,fast.lastReusedPixels)
+                equal(x,y,Color.WHITE);assertEquals(0,fast.lastReusedPixels)
+                var count=0
+                assertTrue(runCatching { fast.render(layers,x+2,y+2,w,h,Color.WHITE) { ++count<3 } }
+                    .exceptionOrNull() is CancellationException)
+                equal(x+2,y+2,Color.WHITE)
+                // Non-overlapping viewport must use a complete fresh composition.
+                equal(0,0,Color.WHITE)
+                assertEquals(w*h,fast.lastRenderedPixels);assertEquals(0,fast.lastReusedPixels)
+            }
+        }
+    }
+
 }

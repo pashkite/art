@@ -424,6 +424,6 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return db.rawQuery("SELECT 1 FROM strokes WHERE layer=? LIMIT 1",arrayOf(layer)).use { it.moveToFirst() }
     }
 
-    @Synchronized internal fun currentRevision(): Long = revision
+    @Synchronized internal fun currentRevision(): Long { check(db.isOpen) { "Vector store closed" }; return revision }
     @Synchronized override fun close() = db.close()
 }
