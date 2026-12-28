@@ -80,11 +80,27 @@ internal class MixedLargeViewport(
             .mapNotNull { (it.source as? Source.Vector)?.layerId }.toSet()
         val revision=vector.currentRevision()
         val previous=lastAdmission?.takeIf {
-            cacheVectorAdmission && it.revision==revision && it.ids==ids &&
+            cacheVectorAdmission && it.ids==ids &&
                 (it.box==box || (it.candidates!=null && it.box.left<=box.left && it.box.top<=box.top &&
                     it.box.right>=box.right && it.box.bottom>=box.bottom))
         }
-        if(previous!=null) return previous.candidates
+        if(previous!=null) {
+            if(previous.revision==revision) return previous.candidates
+            // The store's bounded journal identifies every changed source layer.
+            // Re-evaluate only those layers against the original conservative
+            // union; an expired journal or unproven query falls back to all IDs.
+            val prior=previous.candidates
+            val edits=vector.dirtySince(previous.revision)
+            if(prior!=null && edits!=null) {
+                val touched=edits.asSequence().map { it.layer }.filter { it in ids }.toSet()
+                val refreshed=vector.layersWithCandidates(touched,previous.box,isCurrent)
+                if(refreshed!=null) {
+                    val result=(prior-touched)+refreshed
+                    lastAdmission=Admission(revision,ids,previous.box,result)
+                    return result
+                }
+            }
+        }
         val result=vector.layersWithCandidates(ids,box,isCurrent)
         if(cacheVectorAdmission) lastAdmission=Admission(revision,ids,box,result)
         return result
