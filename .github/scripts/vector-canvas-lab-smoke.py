@@ -63,7 +63,8 @@ def main(apk):
     cx, cy = center(nodes["vector_lab_surface"])
     adb("shell", "input", "swipe", str(cx-45), str(cy-30), str(cx+45), str(cy+30), "300")
     nodes, drawn = wait("획 저장 완료")
-    assert drawn[0] > 0 and drawn != baseline
+    print(f"vector initial={baseline}; after actual touch={drawn}", flush=True)
+    assert drawn[0] > 0 and drawn != baseline, (baseline, drawn)
     tap(nodes, "vector_lab_pan")
     nodes, blank = wait("이동 완료", "X 512 / Y 0")
     assert blank == baseline

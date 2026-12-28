@@ -90,10 +90,16 @@ class VectorCanvasLabActivity : Activity() {
             var bitmap:Bitmap?=null
             try {
                 val s=session ?: VectorLabSession.open(File(filesDir,"vector-canvas-lab")).also { session=it }
-                edit(s)
+                val detail=edit(s)
                 bitmap=s.render(ox,oy)
-                val pixels=IntArray(SIDE*SIDE)
-                bitmap.getPixels(pixels,0,SIDE,0,0,SIDE,SIDE)
+                val pixels=s.readPixels(bitmap)
+                // Check the actual public Bitmap API as well; neither a cached count
+                // nor stored stroke count alone proves ink made it to display pixels.
+                val displayPixels=IntArray(SIDE*SIDE)
+                bitmap.getPixels(displayPixels,0,SIDE,0,0,SIDE,SIDE)
+                check(pixels.count { it ushr 24 != 0 } == displayPixels.count { it ushr 24 != 0 }) {
+                    "Native/display alpha mismatch"
+                }
                 val nonempty=pixels.count { (it ushr 24)!=0 }
                 val digest=java.security.MessageDigest.getInstance("SHA-256")
                 val bytes=java.nio.ByteBuffer.allocate(pixels.size*4)
@@ -105,7 +111,7 @@ class VectorCanvasLabActivity : Activity() {
                     // Displayed bitmaps are GC-owned: never recycle a bitmap retained by RenderThread.
                     surface.frame=result; surface.invalidate()
                     ready=true; busy=false; buttons.forEach { it.isEnabled=true }
-                    status.text="$label 완료 · X $ox / Y $oy · pixels $nonempty · SHA $hash"
+                    status.text="$label 완료 · X $ox / Y $oy · pixels $nonempty · SHA $hash" + if(detail is Int) " · points $detail" else ""
                 }
                 bitmap=null
             } catch(e:Exception) {
@@ -200,7 +206,7 @@ class VectorCanvasLabActivity : Activity() {
                             captured.map { Vec2(it.x,it.y) },
                             StrokeStyle("round",BrushType.ROUND_BRUSH,brushVersion=2,colorArgb=0xff202124,sizePx=8f),
                             isVector=true,createdAtMs=System.currentTimeMillis())
-                        submit("획 저장") { it.append(record) }
+                        submit("획 저장") { it.append(record); captured.size }
                     } else status.text="획 길이 한도 초과: 저장하지 않음"
                     reset()
                 }

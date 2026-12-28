@@ -2,6 +2,7 @@ package com.pashkite.artium.core.drawing.vector
 
 import android.graphics.Bitmap
 import com.pashkite.artium.core.model.StrokeRecord
+import com.pashkite.artium.core.drawing.layer.NativeRasterPixels
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -60,6 +61,14 @@ class VectorLabSession private constructor(
     fun render(x:Int, y:Int): Bitmap {
         checkOwner()
         return viewport.render(LAYER,x,y,VIEW_SIDE,VIEW_SIDE,DOCUMENT_SIDE,DOCUMENT_SIDE)
+    }
+
+    /** Premultiplied pixels: same representation used by the canonical tile renderer. */
+    fun readPixels(bitmap: Bitmap): IntArray {
+        checkOwner()
+        return IntArray(bitmap.width * bitmap.height).also {
+            NativeRasterPixels.read(bitmap,it,bitmap.width)
+        }
     }
 
     override fun close() {
