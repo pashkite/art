@@ -418,6 +418,21 @@ object LayerCompositor {
         return result
     }
 
+    /** Exact pixel-addressed DST_IN; the entire source rectangle must lie within the base. */
+    internal fun applyClippingRegion(source:Bitmap,base:Bitmap,offsetX:Int,offsetY:Int):Bitmap {
+        require(offsetX>=0 && offsetY>=0 && offsetX<=base.width-source.width && offsetY<=base.height-source.height)
+        if(offsetX==0 && offsetY==0 && source.width==base.width && source.height==base.height)
+            return applyClipping(source,base)
+        val result=Bitmap.createBitmap(source.width,source.height,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=Canvas(result)
+            canvas.drawBitmap(source,0f,0f,null)
+            val clipPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+            canvas.drawBitmap(base,-offsetX.toFloat(),-offsetY.toFloat(),clipPaint)
+            return result
+        } catch(t:Throwable) { result.recycle();throw t }
+    }
+
     internal fun toAndroidBlendMode(mode: BlendModeType): BlendMode = when (mode) {
         BlendModeType.NORMAL -> BlendMode.SRC_OVER
         BlendModeType.MULTIPLY -> BlendMode.MULTIPLY

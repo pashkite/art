@@ -628,3 +628,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 30단계: 마스크 벡터 source의 정확한 crop (ADR-0065)
 - Clipping 없는 vector의 실제 alpha crop과 동일 원본 좌표 mask만 읽고 기존 DST_IN 및 blend/opacity 유지. Clipping full fallback. Native 47 회귀 통과.
 - 40K/4096 specs/101303 actual 24pt strokes 실제 alpha mask, 40 paired cold views 두 번 모두 exact. Mask 누적 read pixels 767295488→1486417(메모리 아님), 전체 p95 611.51→176.66 /635.69→181.37ms, far p95 611.51→66.33 /635.69→88.44. Android parity 추가. 이전 SRC crop transfer 실험 median 악화로 폐기.
+
+## 2026-12-29 대형 캔버스 31단계: 클리핑 base/source 정확한 오프셋 crop (ADR-0066)
+- Clipping base raw masked bitmap + integer document origin, zero-opacity/orphan/empty/absent base 기존 규칙 유지. Clipped source의 vector/raster viewport를 base와 intersect, DST_IN exact offset. Native 48 회귀 PASS.
+- 실제 40K/4096 specs/100862 distinct 24pt strokes (10 hotspot layers), mask/clipping 40 cold paired views 두 번 모두 exact. Canonical render 7890→786, mask 누적 pixel reads 467927040→11881837. 전체 cold p95 429.44→201.21 /560.34→198.53ms, far 429.44→64.14 /560.34→57.55ms. Android parity 추가. 일반 Studio/물리 입력 미검증.

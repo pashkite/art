@@ -246,6 +246,17 @@ class DeviceDiskVectorTest {
                             assertTrue(tightMask.lastMaskReadPixels<fullMask.lastMaskReadPixels)
                         }
                         Log.i("ArtiumDeviceTest","mixed device: tight masked vector source pixelIdentical=true")
+                        val narrowBase=vectorLayer.copy(maskRasterId=maskId,clipping=false,opacity=0f)
+                        val clippedRaster=rasterLayer.copy(clipping=true)
+                        val fullClip=MixedLargeViewport(raster,vector,tightClippingSources=false)
+                        val tightClip=MixedLargeViewport(raster,vector)
+                        for(mode in BlendModeType.entries) {
+                            val order=listOf(narrowBase,clippedRaster.copy(blend=mode),vectorLayer.copy(blend=mode,clipping=true))
+                            assertArrayEquals(fullClip.render(order,2,2,512,512).consume(),
+                                tightClip.render(order,2,2,512,512).consume())
+                            assertTrue(tightClip.lastMaskReadPixels<fullClip.lastMaskReadPixels)
+                        }
+                        Log.i("ArtiumDeviceTest","mixed device: tight clipping source and offset pixelIdentical=true")
 
 
 
