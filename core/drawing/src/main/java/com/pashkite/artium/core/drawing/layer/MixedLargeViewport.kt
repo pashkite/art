@@ -23,6 +23,7 @@ internal class MixedLargeViewport(
     private val vector: DiskVectorStrokeStore,
     private val skipEmptySources:Boolean=true,
     private val spatialVectorAdmission:Boolean=true,
+    private val cacheVectorAdmission:Boolean=false,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -59,6 +60,44 @@ internal class MixedLargeViewport(
         private set
     init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
 
+    private data class Admission(
+        val revision:Long,val ids:Set<String>,val box:DiskVectorStrokeStore.Box,val candidates:Set<String>?,
+    )
+    private var lastAdmission:Admission?=null
+
+    private fun admissionBox(left:Int,top:Int,width:Int,height:Int):DiskVectorStrokeStore.Box {
+        val side=DiskVectorViewport.SIDE
+        val margin=VectorViewportAdmission.MARGIN
+        return DiskVectorStrokeStore.Box(left/side*side-margin,top/side*side-margin,
+            minOf(raster.width,((left+width-1)/side+1)*side)+margin,
+            minOf(raster.height,((top+height-1)/side+1)*side)+margin)
+    }
+
+    private fun admittedLayers(ordered:List<Layer>,box:DiskVectorStrokeStore.Box,isCurrent:()->Boolean):Set<String>? {
+        if(!skipEmptySources || !spatialVectorAdmission) return null
+        if(!isCurrent()) throw CancellationException("Superseded mixed viewport")
+        val ids=ordered.asSequence().filter { it.visible }
+            .mapNotNull { (it.source as? Source.Vector)?.layerId }.toSet()
+        val revision=vector.currentRevision()
+        val previous=lastAdmission?.takeIf {
+            cacheVectorAdmission && it.revision==revision && it.ids==ids &&
+                (it.box==box || (it.candidates!=null && it.box.left<=box.left && it.box.top<=box.top &&
+                    it.box.right>=box.right && it.box.bottom>=box.bottom))
+        }
+        if(previous!=null) return previous.candidates
+        val result=vector.layersWithCandidates(ids,box,isCurrent)
+        if(cacheVectorAdmission) lastAdmission=Admission(revision,ids,box,result)
+        return result
+    }
+
+    /** Precompute a conservative union for later subrectangles on the same revision. */
+    internal fun prepareVectorAdmission(layers:List<Layer>,left:Int,top:Int,width:Int,height:Int,isCurrent:()->Boolean) {
+        if(!cacheVectorAdmission) return
+        require(layers.size<=MAX_LAYERS && width in 1..2048 && height in 1..2048 && width.toLong()*height<=MAX_PIXELS)
+        require(left in 0..raster.width-width && top in 0..raster.height-height)
+        synchronized(vector) { admittedLayers(layers,admissionBox(left,top,width,height),isCurrent) }
+    }
+
     /** The caller binds the intended stores; only layout dimensions and referenced raster IDs are known here. */
     fun render(layout:MixedLayerLayout,left:Int,top:Int,width:Int,height:Int,
                background:Int=0,isCurrent:()->Boolean={true}):Bitmap {
@@ -92,19 +131,9 @@ internal class MixedLargeViewport(
                 }
                 raster.occupiedLayersInRegion(left,top,width,height,relevant)
             } else emptySet()
-            val vectorCandidates=if(skipEmptySources && spatialVectorAdmission) {
-                val side=DiskVectorViewport.SIDE
-                val margin=VectorViewportAdmission.MARGIN
-                // Include the ENTIRE union of canonical tiles and the maximum
-                // admitted brush margin, not just visible centerline bounds.
-                val box=DiskVectorStrokeStore.Box(
-                    left/side*side-margin, top/side*side-margin,
-                    minOf(raster.width,((left+width-1)/side+1)*side)+margin,
-                    minOf(raster.height,((top+height-1)/side+1)*side)+margin)
-                val ids=ordered.asSequence().filter { it.visible }
-                    .mapNotNull { (it.source as? Source.Vector)?.layerId }.toSet()
-                vector.layersWithCandidates(ids,box,isCurrent)
-            } else null
+            // Include the entire canonical union and admitted maximum brush reach,
+            // optionally reusing one conservative superset only on the same revision.
+            val vectorCandidates=admittedLayers(ordered,admissionBox(left,top,width,height),isCurrent)
             val nonemptyVector=HashMap<String,Boolean>()
             fun emptySource(source:Source):Boolean=skipEmptySources && when(source) {
                 is Source.Raster -> source.layerId !in occupied

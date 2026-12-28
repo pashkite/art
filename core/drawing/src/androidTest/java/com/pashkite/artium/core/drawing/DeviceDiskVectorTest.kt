@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
 import com.pashkite.artium.core.drawing.layer.NativeRasterPixels
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
+import com.pashkite.artium.core.drawing.layer.CachedMixedViewport
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
 import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayout
@@ -163,7 +164,19 @@ class DeviceDiskVectorTest {
                         MixedLayerLayoutFile.open(dir).use { file ->
                             assertArrayEquals(persisted,mixed.render(file.snapshot(),0,0,512,512).consume())
                         }
-                        Log.i("ArtiumDeviceTest","mixed device: mask/clipping/opacity/multiply, empty/offscreen admission and layout reopen pixelIdentical=true")
+                        val cachedPan=CachedMixedViewport(raster,vector)
+                        val ordered=listOf(rasterLayer,vectorLayer)
+                        assertArrayEquals(actual,cachedPan.render(ordered,0,0,512,512).consume())
+                        val panned=cachedPan.render(ordered,2,2,512,512).consume()
+                        assertEquals(510*510,cachedPan.lastReusedPixels)
+                        assertArrayEquals(mixed.render(ordered,2,2,512,512).consume(),panned)
+                        assertArrayEquals(panned,cachedPan.render(ordered,2,2,512,512).consume())
+                        assertEquals(512*512,cachedPan.lastReusedPixels)
+                        vector.append(listOf(stroke.copy(strokeId="pan-edit",style=stroke.style.copy(colorArgb=0xff559911))))
+                        assertArrayEquals(mixed.render(ordered,2,2,512,512).consume(),
+                            cachedPan.render(ordered,2,2,512,512).consume())
+                        assertEquals(0,cachedPan.lastReusedPixels)
+                        Log.i("ArtiumDeviceTest","mixed device: mask/clipping/opacity/multiply, empty/offscreen admission, layout reopen and cached pan pixelIdentical=true")
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }
             }

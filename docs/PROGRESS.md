@@ -568,3 +568,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 15단계: 독립 혼합 레이어 메타데이터 파일 (ADR-0050)
 - private .mixlab의 AML1 레이아웃(버전/길이/CRC32/strict UTF-8 JSON, 최대 2MiB·4096층). 안정적 ID·순서/이름/표시/투명도/17 blend/마스크/클리핑 저장. 전용 잠금, 새 파일 exclusive 빈 이름 예약 후 동기화 sibling atomic move 교체, revision 충돌·손상·source/mask membership 변경 거부. 기존 .artium/사용자 작품에 연결하지 않는다.
 - Native API35 31 JUnit PASS: 메타데이터 편집 및 재열기와 두 실제 40K 실험 저장소의 동일 혼합 premul 픽셀, stale revision/동시 lock/중복 create/손상·잘림/소스 변경 거부 검증. Android API36 첫 검증에서 SELinux hard-link 거부 발견, exclusive 예약→atomic move 방식으로 수정·재검증 대기. 올바른 저장소 쌍의 신원 검증, cross-file transaction/전역 undo/토폴로지 변경은 미구현이며 물리 전원 손실 보장 아님.
+
+## 2026-12-29 대형 캔버스 16단계: 화면 이동 혼합 픽셀 재사용 (ADR-0051)
+- 한 이전 premultiplied viewport(최대 4MiB packed native row), 같은 revision/레이어/배경의 75% 이상 겹치는 정수 이동은 겹치는 픽셀 복사하고 노출 strip만 render. 동일 view는 native byte 복사, union 공간 후보 1개 revision/ID/포함영역 검증 재사용. raster append length·vector revision·metadata·배경 변경 시 전체 재검증, 취소/실패 partial 결과 미게시. 기존 일반 Studio/파일 한도 불변.
+- Native API35 32 JUnit PASS. 실제 40K, 1,024 혼합 명세, 512 전역 populated 벡터층·8,376개 실제 24점 획, 512² 최초 1회 이후 2px 대각선 이동 120회: p50 32.43→1.95ms, p95 53.09→7.08ms, 120/120 전체 premul 픽셀 배열 동일. 매회 260,100/262,144 픽셀 재사용, 2,044 갱신. 최초 frame(별도, read 포함)은 146.79ms; 실제 S펜 input→display 및 밀집 최초/편집 render p95 10ms는 여전히 미확인/미충족. 실제 Android test 추가 및 CI 대기.
