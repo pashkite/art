@@ -487,4 +487,27 @@ class DiskVectorViewportTest {
             verify("full");verify("v1");verify("empty");verify("full")
         }
     }
+
+    @Test fun integerSrcScratchCropMatchesNativePremulBytesIncludingEdgesAndReuse() {
+        val source=Bitmap.createBitmap(641,519,Bitmap.Config.ARGB_8888)
+        val rng=kotlin.random.Random(483)
+        val colors=IntArray(source.width*source.height) {
+            val a=rng.nextInt(256)
+            (a shl 24) or (rng.nextInt(a+1) shl 16) or (rng.nextInt(a+1) shl 8) or rng.nextInt(a+1)
+        }
+        try {
+            NativeRasterPixels.write(source,colors)
+            DiskVectorViewport.Scratch().use { scratch ->
+                for((x,y,w,h) in listOf(listOf(384,250,256,256),listOf(0,0,256,256),listOf(13,37,91,63),
+                    listOf(123,98,91,63),listOf(640,518,1,1),listOf(100,200,256,256))) {
+                    val old=IntArray(256*h)
+                    val cropped=old.copyOf()
+                    NativeRasterPixels.read(source,old,256,x,y,w,h)
+                    scratch.readCrop(source,cropped,x,y,w,h,true)
+                    assertArrayEquals(old,cropped)
+                }
+            }
+        } finally { source.recycle() }
+    }
+
 }

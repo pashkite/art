@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 canonical crop native read (ADR-0075)
+
+48/48 exact, 실제 native byte traffic 84.9% 감소. Cold 전체/far p95 일부 회귀; physical S Pen 10ms 및 Android 신규 경로 미검증. 일반 Studio 미변경.
+
 ## 2026-12-29 다수 벡터층 cold batch (ADR-0074)
 
 48/48 실제 픽셀 동일. Hotspot cold p50 약 325~336ms, p95 약539~637ms, 전체 p95 약457~636ms. Far p95/overall p50 일부 회귀; 10ms 목표는 cold 미충족. Android CI 및 실제 S Pen 미검증.

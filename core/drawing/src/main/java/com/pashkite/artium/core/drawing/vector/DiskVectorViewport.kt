@@ -57,7 +57,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val reuseHistoryStates:Boolean=true,
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
-                                  private val compactCache:Boolean=false) {
+                                  private val compactCache:Boolean=false,
+                                  private val cropNativeTransfer:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -175,6 +176,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         private set
     private var cacheRevision=-1L
     private var cacheState=-1L
+    internal var lastNativeReadBytes=0L
+        private set
     internal var lastRenderedTiles = 0
         private set
     internal var lastDecodedRecords=0
@@ -195,6 +198,31 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         private var bitmap:Bitmap?=null
         private var bytes:ByteArray?=null
         private var cropPixels:IntArray?=null
+        private var cropBitmap:Bitmap?=null
+        private var cropCanvas:android.graphics.Canvas?=null
+        private val cropSrc=android.graphics.Rect()
+        private val cropDst=android.graphics.Rect()
+        private val cropPaint=android.graphics.Paint().apply {
+            isFilterBitmap=false;isDither=false;blendMode=android.graphics.BlendMode.SRC
+        }
+        /** Integer SRC copy into an isolated ARGB_8888 crop, then transfer only
+         * the canonical tile bytes rather than the whole apron. No filtering,
+         * scaling, or unpremultiply/re-premultiply conversion. */
+        fun readCrop(source:Bitmap,pixels:IntArray,left:Int,top:Int,width:Int,height:Int,fast:Boolean):Long {
+            check(!closed)
+            val old=cropBitmap
+            val target=if(old!=null && old.width==width && old.height==height) old else {
+                old?.recycle()
+                cropBitmap=null;cropCanvas=null
+                Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { cropBitmap=it;cropCanvas=android.graphics.Canvas(it) }
+            }
+            cropSrc.set(left,top,left+width,top+height)
+            cropDst.set(0,0,width,height)
+            checkNotNull(cropCanvas).drawBitmap(source,cropSrc,cropDst,cropPaint)
+            NativeRasterPixels.read(target,pixels,SIDE,0,0,width,height,transferBuffer(target.byteCount),fast=fast)
+            return target.byteCount.toLong()
+        }
+
         fun cropBuffer(clear:Boolean):IntArray {
             check(!closed)
             val pixels=cropPixels ?: IntArray(SIDE*SIDE).also { cropPixels=it }
@@ -215,7 +243,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             check(!closed)
             return bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
         }
-        override fun close() { closed=true;bitmap?.recycle();bitmap=null;bytes=null;cropPixels=null }
+        override fun close() { closed=true;bitmap?.recycle();bitmap=null;cropBitmap?.recycle();cropBitmap=null;cropCanvas=null;bytes=null;cropPixels=null }
     }
 
     private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
@@ -367,7 +395,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 } while(token!=null)
             }
             work?.let { bitmap ->
-                NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount),fast=fastNativePixels)
+                lastNativeReadBytes+=if(cropNativeTransfer) scratch.readCrop(bitmap,pixels,left-x0,top-y0,w,h,fastNativePixels)
+                    else {
+                        NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount),fast=fastNativePixels)
+                        bitmap.byteCount.toLong()
+                    }
             }
         }
         ensureCurrent(isCurrent)
@@ -416,7 +448,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheRevision=revision
             cacheState=store.currentRenderState()
         }
-        lastRenderedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0
+        lastRenderedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
