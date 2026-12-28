@@ -616,3 +616,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 27단계: actual alpha extent vector source crop (ADR-0062)
 - immutable canonical tile alpha bounds lazy, exact state alias 공유. 비가림 base 불필요·mask 없는 vector source만 native premul union crop을 integer 위치에 합성; mask/clipping 기존 full fallback. Tile cache/파일/정규 Studio 한도 불변.
 - Native 44 회귀+1 probe PASS. Actual 40K 4096 specs/101303 distinct 24pt, 40 paired cold views 40/40 exact. 누적 vector source output bitmap pixels 767295488→1486417(99.81%, RSS 아님). p50 148.07→124.59, p95 329.63→255.48ms; near p95 249.58→183.25, far 329.63→255.48. Android parity 추가 CI 대기, 실제 입력·초기 10ms 미달.
+
+## 2026-12-29 대형 캔버스 28단계: conservative painted coverage로 vector source 조회 축소 (ADR-0063)
+- spatial-first metadata bounds + durable layer reach union, 모든 candidate raw rows 확인, unknown/overflow/legacy proof 없음→full fallback. Unmasked/no-clipping source만 view와 intersect 후 canonical render; changed ID old proof 삭제, history 및 cache revision 보존. 스키마/normal Studio 불변.
+- Native API35 45회귀+2 actual probes PASS. 4096 specs/101303 actual 24pt, 40 paired views 두 번 각각 exact. Tile renders 11783→809, attempted source region pixels 767295488→8509838. Far p50 83.83→49.74 / 84.93→57.73ms, far p95 452.56→382.88 / 190.55→119.25. 전체 p95 452.56→295.90 /190.55→193.12ms(반복에서 개선 없음). Dense 변동, physical 10ms/ordinary integration 미검증. Android parity 추가.
