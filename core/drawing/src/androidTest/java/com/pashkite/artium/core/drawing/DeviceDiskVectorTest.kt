@@ -136,7 +136,19 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(unoptimized,optimized)
                         assertEquals(1,mixed.lastSourcesRendered)
                         assertEquals(2,mixed.lastSourcesSkipped)
-                        Log.i("ArtiumDeviceTest","mixed device: raster/vector mask/clipping/opacity/multiply and empty-base skip pixelIdentical=true")
+                        vector.append(listOf(stroke.copy(strokeId="remote",layerId="far-layer",
+                            renderedPoints=listOf(Vec2(30_000f,30_000f),Vec2(30_100f,30_100f)))))
+                        val ids=setOf(stroke.layerId,"far-layer","empty")
+                        assertEquals(setOf(stroke.layerId),vector.layersWithCandidates(ids,DiskVectorStrokeStore.Box(-384,-384,896,896)))
+                        val offscreenBase=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("far-layer"))
+                        val remoteOrder=listOf(rasterLayer,offscreenBase,vectorLayer)
+                        val culled=mixed.render(remoteOrder,0,0,512,512).consume()
+                        val global=MixedLargeViewport(raster,vector,spatialVectorAdmission=false)
+                            .render(remoteOrder,0,0,512,512).consume()
+                        assertArrayEquals(global,culled)
+                        assertArrayEquals(withoutLine,culled)
+                        assertEquals(1,mixed.lastSourcesRendered)
+                        Log.i("ArtiumDeviceTest","mixed device: raster/vector mask/clipping/opacity/multiply, empty-base and offscreen admission pixelIdentical=true")
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }
             }

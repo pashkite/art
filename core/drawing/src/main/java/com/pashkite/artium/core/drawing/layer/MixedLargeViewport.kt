@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
 import com.pashkite.artium.core.drawing.vector.DiskVectorViewport
+import com.pashkite.artium.core.drawing.vector.VectorViewportAdmission
 import com.pashkite.artium.core.model.BlendModeType
 import java.util.concurrent.CancellationException
 import kotlin.math.roundToInt
@@ -21,6 +22,7 @@ internal class MixedLargeViewport(
     private val raster: SparseTileJournal,
     private val vector: DiskVectorStrokeStore,
     private val skipEmptySources:Boolean=true,
+    private val spatialVectorAdmission:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -82,10 +84,24 @@ internal class MixedLargeViewport(
                 }
                 raster.occupiedLayersInRegion(left,top,width,height,relevant)
             } else emptySet()
+            val vectorCandidates=if(skipEmptySources && spatialVectorAdmission) {
+                val side=DiskVectorViewport.SIDE
+                val margin=VectorViewportAdmission.MARGIN
+                // Include the ENTIRE union of canonical tiles and the maximum
+                // admitted brush margin, not just visible centerline bounds.
+                val box=DiskVectorStrokeStore.Box(
+                    left/side*side-margin, top/side*side-margin,
+                    minOf(raster.width,((left+width-1)/side+1)*side)+margin,
+                    minOf(raster.height,((top+height-1)/side+1)*side)+margin)
+                val ids=ordered.asSequence().filter { it.visible }
+                    .mapNotNull { (it.source as? Source.Vector)?.layerId }.toSet()
+                vector.layersWithCandidates(ids,box,isCurrent)
+            } else null
             val nonemptyVector=HashMap<String,Boolean>()
             fun emptySource(source:Source):Boolean=skipEmptySources && when(source) {
                 is Source.Raster -> source.layerId !in occupied
-                is Source.Vector -> !nonemptyVector.getOrPut(source.layerId) { vector.hasAnyStroke(source.layerId) }
+                is Source.Vector -> if(vectorCandidates!=null) source.layerId !in vectorCandidates
+                    else !nonemptyVector.getOrPut(source.layerId) { vector.hasAnyStroke(source.layerId) }
             }
             var rasterPixels:IntArray?=null
             fun rasterBitmap(id:Long):Bitmap {

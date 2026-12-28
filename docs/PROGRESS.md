@@ -560,3 +560,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 13단계: 빈 혼합 레이어 합성 생략 (ADR-0048)
 - 실제 raster tile occupancy를 요청 ID로 제한, vector 전역 무기록 여부만 index로 확인해 비어 있음이 증명된 layer/mask의 bitmap 생성·합성 생략. 빈 clipping base와 base 없음의 차이, 숨김/opacity/17 blend, 편집 후 즉시 갱신 보존. 일반 Studio 미변경.
 - native API35 local JUnit 26개 통과. 실제 40K 희소 파일, 1,024개 혼합 명세(래스터 512·벡터 512) 중 실제 그려진 층 2개, 벡터 200개 24점 획: 512² 8개 화면 cold/반복 혼합 측정, 전체 층 렌더 p95 6,365.91→193.82ms, p50 5,048.10→20.23ms, 8/8 정확 픽셀 동일. 4,096 명세(2,048+2,048, 그려진 2개) p50 52.55ms/p95 538.24ms, 2개만 렌더하는 동등 reference와 8/8 일치; 4,096 전체 unoptimized 시간은 미측정. 실제 밀집 레이어·물리 S펜 p95 10ms 미충족/미확인, Android CI 대기.
+
+## 2026-12-29 대형 캔버스 14단계: 화면 밖 벡터층 공간 후보 생략 (ADR-0049)
+- viewport canonical 타일 union+최대 brush 도포 여백을 기준으로 기존 공간 색인 EXISTS를 64층 단위 query, 전역 빈 층은 layer/seq index로 short-circuit. exact centerline bounds와 UNKNOWN 포함, grid 예산 초과 시 안전하게 기존 전역 existence로 돌아감. 기존 SQL/파일 schema 또는 일반 Studio 변경 없음.
+- Native API35 JUnit 28개 PASS(147 ID batch 및 경계·긴 획·상태 변경·취소·fallback, 두 store 혼합 실제 premul 비교). Native -Xmx512m 실제 40K 1,024 혼합 명세 중 벡터 512층 모두 전역 데이터 보유(8,376개 24점 획, 근방 1개 벡터층+래스터 1개), 8개 화면 p50 2,765.97→32.77ms, p95 3,592.88→165.93ms, source 렌더 513→2. 희소 4,096 명세(그려진 2개) p50 67.15→22.69ms/p95 908.30→150.01ms. 각각 8/8 전체 premul 픽셀 배열 동일. 실 Android instrumentation 추가, CI 대기. 실제 밀집 다층/S펜 p95 10ms 미충족·미확인.
