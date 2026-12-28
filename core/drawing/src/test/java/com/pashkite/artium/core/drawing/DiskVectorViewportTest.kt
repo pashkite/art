@@ -96,6 +96,52 @@ class DiskVectorViewportTest {
         } finally { full.recycle() }
     }
 
+    @Test fun dirtyFootprintsPreserveUnchangedTilesAndCheckOldAndNewLayers() {
+        val file=File(dir.root,"dirty.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true).use { store ->
+            val cached=DiskVectorViewport(store)
+            fun draw(view:DiskVectorViewport,layer:String="v"):IntArray {
+                val b=view.render(layer,0,0,512,512,40_000,40_000)
+                try { return IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } }
+                finally { b.recycle() }
+            }
+            fun matching(layer:String="v") {
+                val actual=draw(cached,layer)
+                assertArrayEquals(draw(DiskVectorViewport(store,cacheTiles=0),layer),actual)
+            }
+            draw(cached); assertEquals(4,cached.lastRenderedTiles)
+            draw(cached,"other"); assertEquals(4,cached.lastRenderedTiles)
+            val a=stroke("a",listOf(Vec2(75f,80f),Vec2(110f,80f)),0xff102030,width=4f)
+            store.append(listOf(a))
+            matching(); assertEquals(1,cached.lastRenderedTiles)
+            matching("other"); assertEquals(0,cached.lastRenderedTiles)
+            // Both old and new tiles must change, not just the destination.
+            val b=a.copy(renderedPoints=listOf(Vec2(400f,410f),Vec2(430f,410f)))
+            store.replace(b)
+            matching(); assertEquals(2,cached.lastRenderedTiles)
+            store.replace(b.copy(layerId="other"))
+            matching(); assertEquals(1,cached.lastRenderedTiles)
+            matching("other"); assertEquals(1,cached.lastRenderedTiles)
+            store.remove("a")
+            matching("other"); assertEquals(1,cached.lastRenderedTiles)
+            // A remote edit and even an increased layer-wide brush margin cannot change
+            // existing canonical tiles whose geometry is far away.
+            val wide=stroke("remote",listOf(Vec2(12_000f,12_000f),Vec2(12_050f,12_060f)),
+                0xff000000,BrushType.PENCIL,64f)
+            store.append(listOf(wide)); matching(); assertEquals(0,cached.lastRenderedTiles)
+            // Centerline remains in the left tile, but the tilted/wide paint reaches right.
+            val crossing=stroke("crossing",listOf(Vec2(254f,100f),Vec2(254f,130f)),
+                0xff995500,BrushType.ROUND_BRUSH,20f)
+            store.append(listOf(crossing)); matching(); assertEquals(2,cached.lastRenderedTiles)
+            val rev=store.currentRevision()
+            assertTrue(runCatching { store.append(listOf(wide.copy(strokeId="new"),wide)) }.isFailure)
+            assertEquals(rev,store.currentRevision()); matching(); assertEquals(0,cached.lastRenderedTiles)
+            // More commits than the bounded journal: full invalidation, never stale pixels.
+            repeat(33) { store.append(listOf(wide.copy(strokeId="far-$it"))) }
+            matching(); assertEquals(4,cached.lastRenderedTiles)
+        }
+    }
+
     @Test fun generalStoresAndUnsupportedStrokesAreRejectedWithoutPartialWrites() {
         val file=File(dir.root,"general.avdb")
         DiskVectorStrokeStore.create(file).use { s ->
