@@ -575,4 +575,28 @@ class DeviceDiskVectorTest {
         } finally { directory.deleteRecursively() }
     }
 
+
+    @Test fun deviceBoundVectorDurableReceiptTracksMutationAndRejectedDuplicate() {
+        val dir=File(context.cacheDir,"vector-receipt-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val path=File(dir,"ink.avdb");val id=UUID.randomUUID()
+            val a=UUID.randomUUID();val b=UUID.randomUUID();val c=UUID.randomUUID()
+            val row=record()
+            DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+                assertEquals(0L,store.commitReceipt()!!.sequence)
+                store.append(listOf(row),a)
+                assertEquals(DiskVectorStrokeStore.CommitReceipt(1L,a),store.commitReceipt())
+                assertTrue(runCatching { store.append(listOf(row),b) }.isFailure)
+                assertEquals(DiskVectorStrokeStore.CommitReceipt(1L,a),store.commitReceipt())
+                assertTrue(store.undo(b));assertEquals(DiskVectorStrokeStore.CommitReceipt(2L,b),store.commitReceipt())
+                assertTrue(store.redo(c));assertEquals(DiskVectorStrokeStore.CommitReceipt(3L,c),store.commitReceipt())
+            }
+            DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+                assertEquals(DiskVectorStrokeStore.CommitReceipt(3L,c),store.commitReceipt())
+                assertEquals(listOf(row),store.read(row.layerId).records)
+            }
+            Log.i("ArtiumDeviceTest","AVH3 bound vector durable receipt edit undo redo reopen exact")
+        } finally { dir.deleteRecursively() }
+    }
+
 }

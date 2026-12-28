@@ -17,7 +17,15 @@ import kotlin.math.ceil
  * Use one worker and one store instance per private .avdb file.
  */
 internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean, historyEnabled: Boolean,
-    internal val viewportIndexed:Boolean,internal val boundIdentity:UUID?) : Closeable {
+    internal val viewportIndexed:Boolean,internal val boundIdentity:UUID?,private val receiptEnabled:Boolean) : Closeable {
+    /** Durable bound-only change receipt; runtime revision is still used by
+     * render caches and must not be confused with a persisted operation ID. */
+    internal data class CommitReceipt(val sequence:Long,val nonce:UUID)
+    @Synchronized internal fun commitReceipt():CommitReceipt? {
+        check(db.isOpen)
+        return if(receiptEnabled) readReceiptRow(db) else null
+    }
+
     private val history = if(historyEnabled) DiskVectorHistory(db) else null
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
@@ -115,7 +123,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val VIEWPORT_ROW_CAP=16_384
         private const val LINEART_APP_ID = 0x41564c31
         private const val HISTORY_APP_ID = 0x41564831
-        private const val BOUND_HISTORY_APP_ID = 0x41564832
+        private const val BOUND_HISTORY_APP_ID = 0x41564832 // AVH2, old bound without receipt
+        private const val BOUND_RECEIPT_APP_ID = 0x41564833 // AVH3, reject downgrade writers
         private const val MIN_LEVEL = 8
         private const val MAX_LEVEL = 18
         private const val UNKNOWN = -1
@@ -145,23 +154,27 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     if(viewportIndex) db.execSQL(VIEWPORT_INDEX_SQL)
                     db.version=VERSION
                     if (lineartOnly) {
-                        db.execSQL("PRAGMA application_id=${if(boundIdentity!=null) BOUND_HISTORY_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
+                        db.execSQL("PRAGMA application_id=${if(boundIdentity!=null) BOUND_RECEIPT_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
                         db.execSQL("CREATE TABLE lineart_reach(layer TEXT PRIMARY KEY,margin INTEGER NOT NULL) WITHOUT ROWID")
                     }
                     if(historyEnabled) DiskVectorHistory.createSchema(db)
                     if(boundIdentity!=null) {
                         db.execSQL("CREATE TABLE mixed_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),uuid TEXT NOT NULL)")
                         db.execSQL("INSERT INTO mixed_identity(singleton,uuid) VALUES(1,?)",arrayOf(boundIdentity.toString()))
+                        db.execSQL("CREATE TABLE mixed_commit_receipt(singleton INTEGER PRIMARY KEY CHECK(singleton=1),sequence INTEGER NOT NULL CHECK(sequence>=0),nonce TEXT NOT NULL)")
+                        db.execSQL("INSERT INTO mixed_commit_receipt VALUES(1,0,?)",arrayOf(UUID.randomUUID().toString()))
                     }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
-                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex,boundIdentity)
+                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex,boundIdentity,boundIdentity!=null)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
         private fun readBoundIdentity(db:SQLiteDatabase):UUID {
             require(db.version==VERSION)
-            require(db.rawQuery("PRAGMA application_id",null).use { it.moveToFirst() && it.getInt(0)==BOUND_HISTORY_APP_ID }) { "Wrong bound vector mode" }
+            val mode=db.rawQuery("PRAGMA application_id",null).use { require(it.moveToFirst());it.getInt(0) }
+            require(mode==BOUND_HISTORY_APP_ID || mode==BOUND_RECEIPT_APP_ID) { "Wrong bound vector mode" }
+            require((readBoundReceipt(db)!=null)==(mode==BOUND_RECEIPT_APP_ID)) { "Bound receipt format mismatch" }
             return db.rawQuery("SELECT singleton,uuid FROM mixed_identity",null).use {
                 require(it.moveToFirst() && it.getInt(0)==1)
                 val raw=it.getString(1);val id=UUID.fromString(raw)
@@ -169,9 +182,31 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 id
             }
         }
+        /** Old AVH2 files remain readable/editable, but have no durable
+         * change receipt. Never create or migrate this table during open. */
+        private fun readBoundReceipt(db:SQLiteDatabase):CommitReceipt? {
+            val present=db.rawQuery("SELECT type,tbl_name FROM sqlite_master WHERE name='mixed_commit_receipt'",null).use {
+                if(!it.moveToFirst()) false else {
+                    require(it.getString(0)=="table" && it.getString(1)=="mixed_commit_receipt" && !it.moveToNext())
+                    true
+                }
+            }
+            if(!present) return null
+            return readReceiptRow(db)
+        }
+        private fun readReceiptRow(db:SQLiteDatabase):CommitReceipt =
+            db.rawQuery("SELECT singleton,sequence,nonce,typeof(sequence) FROM mixed_commit_receipt",null).use {
+                require(it.moveToFirst() && it.getInt(0)==1 && it.getString(3)=="integer")
+                val seq=it.getLong(1);val raw=it.getString(2);val nonce=UUID.fromString(raw)
+                require(seq>=0 && nonce.toString()==raw && !it.moveToNext())
+                CommitReceipt(seq,nonce)
+            }
+
         internal fun inspectBoundIdentity(path:File):UUID {
             require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
-            return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use(::readBoundIdentity)
+            return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use { db ->
+                readBoundIdentity(db)
+            }
         }
         fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false,
                  boundIdentity:UUID?=null): DiskVectorStrokeStore {
@@ -182,8 +217,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             fun verifyMode(candidate:SQLiteDatabase) {
                 require(candidate.version==VERSION) { "Unknown vector database version" }
                 val mode=candidate.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst());it.getInt(0) }
-                require(mode==expectedMode) { "Wrong vector store mode" }
-                if(boundIdentity!=null) require(readBoundIdentity(candidate)==boundIdentity) { "Wrong bound vector identity" }
+                require(if(boundIdentity!=null) mode==BOUND_HISTORY_APP_ID || mode==BOUND_RECEIPT_APP_ID else mode==expectedMode) { "Wrong vector store mode" }
+                if(boundIdentity!=null) {
+                    require(readBoundIdentity(candidate)==boundIdentity) { "Wrong bound vector identity" }
+                }
             }
             // Opening the wrong mode read-write can itself change SQLite WAL
             // header bytes before we inspect application_id. Preflight all
@@ -197,7 +234,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 val indexed=lineartOnly && db.rawQuery(
                     "SELECT sql FROM sqlite_master WHERE type='index' AND name='cells_viewport' AND tbl_name='cells'",null
                 ).use { it.moveToFirst() && it.getString(0)==VIEWPORT_INDEX_SQL }
-                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled,indexed,boundIdentity)
+                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled,indexed,boundIdentity,
+                    boundIdentity!=null && readBoundReceipt(db)!=null)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -248,9 +286,21 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     }
 
     private inline fun change(dirty: List<DirtyRegion>? = null, appendAfter: () -> Long? = { null },
-                              historyAction: () -> Long? = { null }, replaying:Boolean?=null, block: () -> Unit) {
+                              historyAction: () -> Long? = { null }, replaying:Boolean?=null,operationId:UUID?=null, block: () -> Unit) {
+        require(operationId==null || receiptEnabled) { "Durable operation receipts not enabled" }
         db.beginTransaction()
-        try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        try {
+            val before=if(receiptEnabled) readReceiptRow(db) else null
+            val nonce=if(before!=null) operationId ?: UUID.randomUUID() else null
+            if(before!=null) require(before.sequence<Long.MAX_VALUE && nonce!=before.nonce)
+            block()
+            if(before!=null) {
+                check(db.update("mixed_commit_receipt",ContentValues().apply {
+                    put("sequence",before.sequence+1);put("nonce",checkNotNull(nonce).toString())
+                },"singleton=1 AND sequence=? AND nonce=?",arrayOf(before.sequence.toString(),before.nonce.toString()))==1)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
         revision++
         advanceRenderState(historyAction(),replaying)
         if (dirty == null) {
@@ -296,14 +346,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return DirtyRegion(old.first, inflated(old.second, lineartMargin(old.first)))
     }
 
-    @Synchronized fun append(records: List<StrokeRecord>) {
+    @Synchronized fun append(records: List<StrokeRecord>,operationId:UUID?=null) {
         require(records.size in 1..MAX_BATCH)
         var bytes=0
         val layerMargins=HashMap<String,Int>()
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(records.size) else null
         var firstSeq:Long?=null
         var committedAction:Long?=null
-        change(dirty, appendAfter={ firstSeq?.minus(1) }, historyAction={ committedAction }) {
+        change(dirty, appendAfter={ firstSeq?.minus(1) }, historyAction={ committedAction },operationId=operationId) {
             val action=history?.begin().also { committedAction=it }
             for (record in records) {
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
@@ -336,13 +386,13 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
     }
 
-    @Synchronized fun replace(record: StrokeRecord) {
+    @Synchronized fun replace(record: StrokeRecord,operationId:UUID?=null) {
         require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
         val margin=if(lineartOnly) VectorViewportAdmission.requireSupported(record) else null
         val p=VectorRecordCodec.encode(record); val box=bounds(record)
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(2) else null
         var committedAction:Long?=null
-        change(dirty, historyAction={ committedAction }) {
+        change(dirty, historyAction={ committedAction },operationId=operationId) {
             val previous=history?.snapshot(record.strokeId)
             val action=history?.begin().also { committedAction=it }
             if (margin!=null) {
@@ -364,10 +414,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
     }
 
-    @Synchronized fun remove(id: String) {
+    @Synchronized fun remove(id: String,operationId:UUID?=null) {
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(1) else null
         var committedAction:Long?=null
-        change(dirty, historyAction={ committedAction }) {
+        change(dirty, historyAction={ committedAction },operationId=operationId) {
             val previous=history?.snapshot(id)
             val action=history?.begin().also { committedAction=it }
             if (dirty!=null) dirty.add(oldDirty(id))
@@ -380,14 +430,15 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
     }
 
-    @Synchronized fun undo(): Boolean = replay(false)
-    @Synchronized fun redo(): Boolean = replay(true)
+    @Synchronized fun undo(operationId:UUID?=null): Boolean = replay(false,operationId)
+    @Synchronized fun redo(operationId:UUID?=null): Boolean = replay(true,operationId)
 
-    private fun replay(redo: Boolean): Boolean {
+    private fun replay(redo: Boolean,operationId:UUID?): Boolean {
+        require(operationId==null || receiptEnabled)
         val log=checkNotNull(history) { "Undo history was not enabled for this document" }
         val action=log.next(redo) ?: return false
         val dirty=ArrayList<DirtyRegion>()
-        change(dirty, historyAction={ action }, replaying=redo) {
+        change(dirty, historyAction={ action }, replaying=redo,operationId=operationId) {
             log.replay(action,redo) { step ->
                 val expected=if(redo) step.before else step.after
                 val target=if(redo) step.after else step.before
