@@ -96,6 +96,36 @@ class DiskVectorViewportTest {
         } finally { full.recycle() }
     }
 
+    @Test fun stampCentreCullingKeepsLongStrokePhaseAndLegacyPixels() {
+        val left=1024; val top=1024; val side=256; val apron=VectorViewportAdmission.MARGIN
+        val records=listOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER)
+            .flatMapIndexed { index,type ->
+                val pts=List(48) { i ->
+                    val t=i/47f
+                    Vec2(20f+2000f*t,900f+500f*t+60f*kotlin.math.sin(t*12f+index))
+                }
+                listOf(stroke("long-$index",pts,0xff334455,type,width=18f),
+                    stroke("legacy-$index",pts.map { it.copy(y=it.y+4f) },0xff774433,type,width=9f)
+                        .let { it.copy(style=it.style.copy(brushVersion=1)) })
+            }
+        val dirFile=File(dir.root,"long-cull.avdb")
+        DiskVectorStrokeStore.create(dirFile,lineartOnly=true).use { s ->
+            s.append(records)
+            val reference=Bitmap.createBitmap(side+2*apron,side+2*apron,Bitmap.Config.ARGB_8888)
+            val actual=DiskVectorViewport(s).render("v",left,top,side,side,2400,2400)
+            try {
+                val transform=Matrix().apply { setTranslate((apron-left).toFloat(),(apron-top).toFloat()) }
+                records.forEach { StrokeRasterizer.renderStroke(reference,it,transform=transform) }
+                val expected=IntArray(side*side)
+                NativeRasterPixels.read(reference,expected,side,apron,apron,side,side)
+                val found=IntArray(side*side)
+                NativeRasterPixels.read(actual,found,side)
+                assertTrue(expected.any { it ushr 24 !=0 })
+                assertArrayEquals(expected,found)
+            } finally { reference.recycle();actual.recycle() }
+        }
+    }
+
     @Test fun dirtyFootprintsPreserveUnchangedTilesAndCheckOldAndNewLayers() {
         val file=File(dir.root,"dirty.avdb")
         DiskVectorStrokeStore.create(file,lineartOnly=true).use { store ->

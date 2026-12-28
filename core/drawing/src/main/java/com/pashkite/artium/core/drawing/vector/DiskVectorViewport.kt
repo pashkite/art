@@ -109,7 +109,13 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     val box=StrokeBounds.of(stroke.renderedPoints,margin.toFloat())
                     if(box==null || box.overlaps(StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat()))) {
                         val target=work ?: scratch.acquire(x1-x0,y1-y0).also {work=it}
-                        StrokeRasterizer.renderStroke(target,stroke,transform=transform)
+                        // A canonical scratch still has its original origin/apron.
+                        // Only the cropped tile is copied out; stamps fully outside of
+                        // it have no effect for admitted modern non-sampling brushes.
+                        val centers=if(stroke.style.brushVersion>=2) android.graphics.RectF(
+                            (left-margin).toFloat(),(top-margin).toFloat(),
+                            (left+w+margin).toFloat(),(top+h+margin).toFloat()) else null
+                        StrokeRasterizer.renderStroke(target,stroke,transform=transform,stampCenterBounds=centers)
                     }
                 }
                 token=page.next
