@@ -44,6 +44,30 @@ class DeviceDiskVectorTest {
     }
     private fun Bitmap.consume():IntArray = try { pixels(this) } finally { recycle() }
 
+    @Test fun devicePackedNativeTransfersMatchGeneralBytes() {
+        val rng=kotlin.random.Random(331)
+        val data=IntArray(263*31) {
+            val a=rng.nextInt(256)
+            (a shl 24) or (rng.nextInt(a+1) shl 16) or (rng.nextInt(a+1) shl 8) or rng.nextInt(a+1)
+        }
+        val a=Bitmap.createBitmap(257,31,Bitmap.Config.ARGB_8888)
+        val b=Bitmap.createBitmap(257,31,Bitmap.Config.ARGB_8888)
+        try {
+            NativeRasterPixels.write(a,data,263,fast=false)
+            NativeRasterPixels.write(b,data,263,fast=true)
+            fun raw(bitmap:Bitmap)=ByteArray(bitmap.byteCount).also { bitmap.copyPixelsToBuffer(java.nio.ByteBuffer.wrap(it)) }
+            assertArrayEquals(raw(a),raw(b))
+            val x=IntArray(100*12);val y=x.copyOf()
+            NativeRasterPixels.read(a,x,100,4,6,91,12,fast=false)
+            NativeRasterPixels.read(b,y,100,4,6,91,12,fast=true)
+            assertArrayEquals(x,y)
+            NativeRasterPixels.seedCrop(a,data,263,4,6,91,12,ByteArray(a.byteCount),fast=false)
+            NativeRasterPixels.seedCrop(b,data,263,4,6,91,12,ByteArray(b.byteCount),fast=true)
+            assertArrayEquals(raw(a),raw(b))
+            Log.i("ArtiumDeviceTest","vector device: native packed transfer pixelIdentical=true")
+        } finally { a.recycle();b.recycle() }
+    }
+
     @Test fun deviceIndexedViewportAndLabHistoryPaintActualPixels() {
         val dir=File(context.cacheDir,"vector-device-"+UUID.randomUUID()).apply { check(mkdir()) }
         val r=record()
