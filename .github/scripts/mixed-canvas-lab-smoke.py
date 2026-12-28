@@ -20,7 +20,7 @@ def state():
     return {n.attrib.get("content-desc"): n.attrib for n in root.iter("node")}
 
 
-def wait(label, coordinate=None):
+def wait(label, coordinate=None, saved=None):
     deadline = time.monotonic() + 60
     last = ""
     while time.monotonic() < deadline:
@@ -29,7 +29,7 @@ def wait(label, coordinate=None):
             last = nodes.get("mixed_lab_status", {}).get("text", "")
             if "실패:" in last:
                 raise RuntimeError(last)
-            if label in last and (coordinate is None or coordinate in last):
+            if label in last and (coordinate is None or coordinate in last) and (saved is None or f"saved {saved} ·" in last):
                 match = re.search(r"pixels (\d+) · SHA ([a-f0-9]{64}) · blue (\d+) · ink (\d+)", last)
                 if match:
                     print(last, flush=True)
@@ -85,6 +85,13 @@ def main(apk):
     adb("shell", "input", "swipe", str(cx+10), str(cy+20), str(cx+80), str(cy+50), "300")
     nodes, mixed = wait("획 저장 완료")
     assert mixed[0] > painted[0] and mixed[2] == painted[2] and mixed[3] > 0, (painted, mixed)
+    # Start two further strokes with minimal inter-command delay. Each
+    # accepted stroke must be committed even if intermediate frames coalesce.
+    cx, cy = center(nodes["mixed_lab_surface"])
+    adb("shell", f"input swipe {cx-80} {cy+65} {cx-25} {cy+65} 60; input swipe {cx+20} {cy-65} {cx+75} {cy-65} 60")
+    nodes, queued = wait("획 저장 완료", saved=4)
+    assert queued[0] > mixed[0] and queued[2] == mixed[2] and queued[3] > mixed[3], (mixed, queued)
+    mixed = queued
     tap(nodes, "mixed_lab_pan")
     nodes, blank = wait("이동 완료", "X 512 / Y 0")
     assert blank == baseline
@@ -102,7 +109,7 @@ def main(apk):
     tap(nodes, "mixed_lab_pan")
     nodes, restored = wait("이동 완료", "X 512 / Y 0")
     assert restored == far
-    print(f"40K mixed lab raster/vector actual touch, pan and reopen pixelIdentical=true: {mixed}")
+    print(f"40K mixed lab raster/vector actual touch, queued strokes, pan and reopen pixelIdentical=true: {mixed}")
     adb("shell", "am", "force-stop", PACKAGE)
 
 
