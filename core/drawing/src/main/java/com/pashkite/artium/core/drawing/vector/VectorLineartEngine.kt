@@ -65,6 +65,7 @@ object VectorLineartEngine {
         // Never use the eraser window to discard potential cutters of a touched stroke.
         val box = StrokeBounds.of(eraserPath, eraserRadiusPx + 1f)
         val indexed = layerStrokes as? VectorStrokeList
+        if (box != null && indexed != null && indexed.candidates(box).none()) return layerStrokes
         fun candidate(i: Int) = box == null || indexed == null || indexed.mayOverlap(i, box)
         return when (mode) {
             EraseMode.WHOLE -> layerStrokes.filterIndexed { i, stroke ->
@@ -128,7 +129,12 @@ object VectorLineartEngine {
             }
 
             // Collect all intersection arc-length parameters along this stroke against all OTHER strokes
-            val otherStrokes = layerStrokes.filterIndexed { idx, _ -> idx != strokeIndex }
+            // A cutter can be far from the eraser but must overlap the touched line.
+            // Query the entire line's bounds (with rounding slack), not the eraser window.
+            val target = StrokeBounds.of(pts, 1f)
+            val candidates = if (target != null && layerStrokes is VectorStrokeList) layerStrokes.candidates(target)
+                else layerStrokes.indices.asSequence()
+            val otherStrokes = candidates.filter { it != strokeIndex }.map { layerStrokes[it] }
             val intersections = collectIntersectionArcParams(pts, otherStrokes).sorted()
             val totalLength = polylineLength(pts)
 
@@ -197,24 +203,25 @@ object VectorLineartEngine {
 
     private fun collectIntersectionArcParams(
         targetPts: List<Vec2>,
-        otherStrokes: List<StrokeRecord>,
+        otherStrokes: Sequence<StrokeRecord>,
     ): List<Float> {
         val cuts = mutableListOf<Float>()
-        var accumLen = 0f
-        for (i in 0 until targetPts.lastIndex) {
-            val a1 = targetPts[i]
-            val a2 = targetPts[i + 1]
-            val segLen = hypot(a2.x - a1.x, a2.y - a1.y)
-            for (other in otherStrokes) {
-                val oPts = other.renderedPoints
+        val along = FloatArray(targetPts.size)
+        val lengths = FloatArray(targetPts.lastIndex.coerceAtLeast(0))
+        for (i in lengths.indices) {
+            lengths[i] = hypot(targetPts[i + 1].x - targetPts[i].x, targetPts[i + 1].y - targetPts[i].y)
+            along[i + 1] = along[i] + lengths[i]
+        }
+        // Visit candidate strokes once. The caller sorts arc positions, so traversal
+        // order is immaterial; cumulative distances retain the original float operations.
+        for (other in otherStrokes) {
+            val oPts = other.renderedPoints
+            for (i in lengths.indices) {
                 for (j in 0 until oPts.lastIndex) {
-                    val hit = segmentIntersection(a1, a2, oPts[j], oPts[j + 1])
-                    if (hit != null) {
-                        cuts += accumLen + hit.first * segLen
-                    }
+                    val hit = segmentIntersection(targetPts[i], targetPts[i + 1], oPts[j], oPts[j + 1])
+                    if (hit != null) cuts += along[i] + hit.first * lengths[i]
                 }
             }
-            accumLen += segLen
         }
         return cuts
     }

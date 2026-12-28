@@ -11,6 +11,10 @@ import com.pashkite.artium.core.model.LayerProps
 import com.pashkite.artium.core.model.LayerType
 import com.pashkite.artium.core.model.StrokeRecord
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.encodeToStream
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.encodeToString
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -67,6 +71,7 @@ data class ArtiumDocumentData(
  * `.artium` ZIP container codec with atomic write, Anti-Zip-Slip validation,
  * and per-entry SHA-256 checksum verification (PRODUCT_SPEC §58; S19).
  */
+@OptIn(ExperimentalSerializationApi::class)
 object ArtiumDocumentCodec {
 
     fun saveAtomic(
@@ -130,12 +135,16 @@ object ArtiumDocumentCodec {
                 }
 
                 writeEntry("manifest.json", ArtiumJson.encodeToString(manifest).toByteArray(Charsets.UTF_8))
-                writeEntry("layers.json", ArtiumJson.encodeToString(layerMetas).toByteArray(Charsets.UTF_8))
+                // Vector-heavy layers.json can be very large. Do not create a full JSON String
+                // plus its UTF-8 copy before compressing; retain the original v1 JSON schema.
+                streamEntry("layers.json") { out ->
+                    ArtiumJson.encodeToStream(ListSerializer(SerializedLayerMeta.serializer()), layerMetas, out)
+                }
 
                 streamEntry("commands.jsonl") { out ->
                     commands.forEachIndexed { i, cmd ->
                         if (i > 0) out.write('\n'.code)
-                        out.write(ArtiumJson.encodeToString(DocumentCommand.serializer(), cmd).toByteArray(Charsets.UTF_8))
+                        ArtiumJson.encodeToStream(DocumentCommand.serializer(), cmd, out)
                     }
                 }
 
@@ -238,7 +247,11 @@ object ArtiumDocumentCodec {
                     }
                     require(count == entry.size && digest.digest().toHex() == expected) { "Checksum mismatch for $name" }
                 }
-                val metas = ArtiumJson.decodeFromString<List<SerializedLayerMeta>>(bytes("layers.json").toString(Charsets.UTF_8))
+                // Admission and streaming SHA-256 verification above still cover this entry.
+                // Decode directly from the archive, without a full uncompressed byte[] and String.
+                val metas = zip.getInputStream(all["layers.json"] ?: error("Missing layers.json")).use {
+                    ArtiumJson.decodeFromStream(ListSerializer(SerializedLayerMeta.serializer()), it)
+                }
                 require(metas.size == manifest.layerCount && metas.all { safeId.matches(it.id) } && metas.map { it.id }.toSet().size == metas.size) { "레이어 목록 불일치 또는 중복 ID" }
                 // Cyclic parent references would otherwise hang the compositor.
                 val groups = metas.filter { it.type == LayerType.GROUP }.associateBy { it.id }
@@ -277,7 +290,7 @@ object ArtiumDocumentCodec {
                     }
                 } else emptyList()
                 require(commands.size == manifest.commandCount) { "편집 기록 수 불일치" }
-                val options = BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                val options by lazy { BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 } }
                 for (name in pictureNames) {
                     val entry = all.getValue(name)
                     zip.getInputStream(entry).use { validatePngHeader(it, manifest.widthPx, manifest.heightPx) }
