@@ -2,7 +2,7 @@
 
 ## 2026-12-29 최신 인계: 대형 캔버스 16단계 이후
 
-- #55 main 검증 완료, #56 통합 CI/재검토 후 병합; #57~59 원본 CI 통과, #60~62 실제 Android CI와 최종 순차 병합 확인. #61 레이아웃 독립 metadata 로컬 31 tests, #62 overlap/union cache 로컬 32 tests 및 120개 정확 비교 통과. `PROGRESS.md`, ADR-0044~0051.
+- #55 main 검증 완료, #56 통합 CI/재검토 후 병합; #57~59 원본 CI 통과, #60~62 실제 Android CI와 최종 순차 병합 확인. #61 레이아웃 독립 metadata 첫 실제 Android hard-link 거부 수정 후 재검증, #62 overlap/union cache 로컬 32 tests 및 120개 정확 비교 통과. `PROGRESS.md`, ADR-0044~0051.
 - 다음: 벡터 변경 revision의 dirty region만 혼합 composite 재생·기존 공간 후보의 변경 층만 다시 lookup, raster 편집 시 안전한 dirty journal. 수정/undo/redo/마스크/클리핑 pixel parity 전수 확인. 혼합 store 신원/전역 transaction 및 UI/zoom/변형/출력/저장 복구는 별도.
 - 1,024개 층 명세·8,376획 512² 2px 이동 120회 cloud native p95 7.08ms 달성. 최초 view 약147ms 및 dense 편집/실제 S펜 input→display 10ms 미충족·미확인. 일반 .artium 및 각 변 8192/총 4096²/64층 제한 유지, 실제 기기 검증·안전한 통합 전 일반 대형 모드와 정식 배포 비활성.
 - 아래 과거 항목은 일반 Studio의 남은 검증이며 최신 인계 우선.

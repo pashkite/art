@@ -83,7 +83,7 @@ internal data class MixedLayerLayout(
  * (order/name/visibility/opacity/blend/clipping) may be saved. Adding/removing
  * layers or rebinding sources/masks requires a later cross-file recovery design.
  *
- * Single worker owns the lock and current revision. Atomic sibling replacement
+ * Single worker owns the lock and current revision. Exclusive creation/name reservation and atomic sibling replacement
  * never unlinks a good layout first; no recovery is attempted on corrupted data.
  */
 internal class MixedLayerLayoutFile private constructor(
@@ -151,14 +151,13 @@ internal class MixedLayerLayoutFile private constructor(
             val payload=json.encodeToString(MixedLayerLayout.serializer(),layout).encodeToByteArray()
             require(payload.size in 1..MAX_RAW) { "Layout payload budget" }
             val crc=CRC32().apply { update(payload) }.value.toInt()
-            val publish:(File,File)->Unit=if(creating) { staged,target ->
-                // New-file publish is no-replace, including if a competing path appears.
-                Files.createLink(target.toPath(),staged.toPath()); Unit
-            } else { staged,target ->
-                Files.move(staged.toPath(),target.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING); Unit
-            }
-            writeDocumentAtomically(path,publish=publish) { stream ->
+            // Android SELinux denies hard-link publication even in app-private
+            // cache/files. Reserve a new name exclusively while holding the
+            // layout lock, then atomically replace only that reservation.
+            // A process stopped before publication leaves an empty, invalid
+            // reservation; opening or creating again fails closed, never resets.
+            if(creating) require(path.createNewFile()) { "Layout already exists" }
+            writeDocumentAtomically(path) { stream ->
                 val out=DataOutputStream(stream)
                 out.writeInt(MAGIC);out.writeInt(VERSION);out.writeInt(payload.size);out.writeInt(crc)
                 out.write(payload);out.flush()

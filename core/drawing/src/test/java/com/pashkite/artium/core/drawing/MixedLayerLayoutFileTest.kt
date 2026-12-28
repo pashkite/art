@@ -74,7 +74,7 @@ class MixedLayerLayoutFileTest {
         MixedLayerLayoutFile.create(d,original).use {}
         val path=File(d,"layout.aml")
         val bytes=path.readBytes()
-        for(damaged in listOf(bytes.copyOf(bytes.size-1),
+        for(damaged in listOf(ByteArray(0),bytes.copyOf(bytes.size-1),
             bytes.copyOf().apply { this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte() },
             bytes+byteArrayOf(7),bytes.copyOf().apply { this[0]=0 })) {
             path.writeBytes(damaged)
