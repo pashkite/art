@@ -38,12 +38,12 @@ internal object NativeRasterPixels {
     }
 
     fun read(bitmap: Bitmap, pixels: IntArray, stride: Int, left: Int = 0, top: Int = 0,
-             width: Int = bitmap.width, height: Int = bitmap.height) {
+             width: Int = bitmap.width, height: Int = bitmap.height, scratchBytes: ByteArray? = null) {
         require(bitmap.config == Bitmap.Config.ARGB_8888 && bitmap.isPremultiplied)
         require(width in 1..bitmap.width && height in 1..bitmap.height && left in 0..bitmap.width-width &&
             top in 0..bitmap.height-height && stride >= width && (height-1L)*stride+width <= pixels.size)
-        val bytes = ByteArray(bitmap.byteCount)
-        bitmap.copyPixelsToBuffer(ByteBuffer.wrap(bytes))
+        val bytes = scratchBytes?.also { require(it.size >= bitmap.byteCount) } ?: ByteArray(bitmap.byteCount)
+        bitmap.copyPixelsToBuffer(ByteBuffer.wrap(bytes, 0, bitmap.byteCount))
         val indices = order
         for (y in 0 until height) for (x in 0 until width) {
             val at = (y + top) * bitmap.rowBytes + (x + left) * 4
