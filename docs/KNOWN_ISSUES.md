@@ -135,3 +135,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0058: native packed 전송으로 100K 실제 데이터의 cached history dense p95 1.71ms 측정(저장 별도). uncached dense canonical p95 283.32ms/분산24.04ms로 10ms 미달. 실제 Android byte-layout 검증 대기.
 
 - ADR-0059: cold sparse 그룹 union은 제한된 후보에만 적용. 최종 분산 cold p95 28.70ms, dense는 fallback 319.60ms로 10ms 미달. Dense stamp/replay와 실기기/일반 Studio 통합 남음.
+
+- ADR-0060: 4096 specs, 101303 actual 24-point vector strokes async 제출 p95 .00556ms이나 최종 cold 화면 준비 약898ms. 일반 Studio UI 미연동, 쓰기 전 invalidation 소유자 계약·cross-file atomic 및 실제 기기 입력 검증 남음. RNG/원형 stamp fast experiment는 p95 회귀로 미채택.

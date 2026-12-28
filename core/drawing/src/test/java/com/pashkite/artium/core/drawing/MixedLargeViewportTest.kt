@@ -414,4 +414,49 @@ class MixedLargeViewportTest {
             assertEquals(emptyList<SparseTileJournal.TileDamage>(),r.dirtyTilesSince(boundary))
         }
     }
+    @Test fun asynchronousMixedLatestOwnsDetachedMetadataAndInvalidatesBeforeEdit() {
+        SparseTileJournal.open(File(folder.root,"async-mixed.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint")
+            installRaster(r,a,0)
+            DiskVectorStrokeStore.create(File(folder.root,"async-mixed.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val rows=List(100) { i -> stroke("async-$i","line",0xff223344,i%12) }
+                v.append(rows)
+                val layers=mutableListOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a)),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("line")))
+                val frozen=layers.toList()
+                val async=com.pashkite.artium.core.drawing.layer.AsyncMixedViewport(r,v)
+                fun await(id:Long):IntArray {
+                    val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(15)
+                    var value=async.poll(id)
+                    while(value==null && System.nanoTime()<deadline) { Thread.sleep(2);value=async.poll(id) }
+                    if(value is com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Failure) throw value.error
+                    assertTrue(value is com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Success)
+                    val b=(value as com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Success<Bitmap>).value
+                    return try { pixels(b) } finally { b.recycle() }
+                }
+                fun expected(x:Int,y:Int):IntArray {
+                    val bm=MixedLargeViewport(r,v).render(frozen,x,y,w,h)
+                    return try { pixels(bm) } finally { bm.recycle() }
+                }
+                try {
+                    val first=async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(layers,0,0,w,h))
+                    val latest=async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(layers,originX,originY,w,h))
+                    layers.clear()
+                    assertNull(async.poll(first))
+                    assertArrayEquals(expected(originX,originY),await(latest))
+                    assertNull(async.poll(latest))
+                    val old=async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(frozen,originX,originY,w,h))
+                    async.invalidateBeforeEdit()
+                    v.append(listOf(stroke("async-edit","line",0xffee1133,1)))
+                    assertNull(async.poll(old))
+                    val current=async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(frozen,originX,originY,w,h))
+                    assertArrayEquals(expected(originX,originY),await(current))
+                    assertTrue(runCatching { async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(frozen,-1,0,w,h)) }.isFailure)
+                } finally {
+                    async.close()
+                    assertTrue(async.awaitTermination(15,java.util.concurrent.TimeUnit.SECONDS))
+                }
+            }
+        }
+    }
 }
