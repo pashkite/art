@@ -8,6 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
+import java.util.UUID
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -39,6 +40,7 @@ internal class SparseTileJournal private constructor(
     private val maxTiles: Int,
     private val primeCommittedTile:Boolean,
     internal val boundIdentity:java.util.UUID?,
+    private val receiptEnabled:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -85,6 +87,31 @@ internal class SparseTileJournal private constructor(
             tail.zipWithNext().any { (a,b)->a.after!=b.before }) return null
         return tail.flatMap { it.damage }
     }
+    internal data class CommitReceipt(val sequence:Long,val nonce:UUID)
+    private var receipt:CommitReceipt?=if(receiptEnabled) CommitReceipt(0,checkNotNull(boundIdentity)) else null
+    private val transactionHeaderBytes=TX_HEADER + if(receiptEnabled) RECEIPT_BYTES else 0L
+    @Synchronized internal fun commitReceipt():CommitReceipt? { ensureOpen();return receipt }
+    private fun nextReceipt(operationId:UUID?):CommitReceipt? {
+        val before=receipt
+        require(operationId==null || before!=null) { "Durable raster receipt not enabled" }
+        if(before==null) return null
+        val nonce=operationId ?: UUID.randomUUID()
+        require(before.sequence<Long.MAX_VALUE && nonce!=before.nonce) { "Invalid or repeated raster operation" }
+        return CommitReceipt(before.sequence+1,nonce)
+    }
+    private fun writeReceipt(out:DataOutput,crc:CRC32,next:CommitReceipt?) {
+        if(next!=null) {
+            writeLong(out,crc,next.sequence)
+            writeLong(out,crc,next.nonce.mostSignificantBits)
+            writeLong(out,crc,next.nonce.leastSignificantBits)
+        }
+    }
+    private fun readReceipt(crc:CRC32):CommitReceipt? {
+        if(!receiptEnabled) return null
+        val next=CommitReceipt(readLong(crc),UUID(readLong(crc),readLong(crc)))
+        require(next==nextReceipt(next.nonce)) { "Invalid raster receipt sequence" }
+        return next
+    }
     val tileCount @Synchronized get() = index.size
     val cachedPixelBytes @Synchronized get() = cache.size.toLong() * BYTES
     val bytesOnDisk @Synchronized get() = file.length()
@@ -100,6 +127,7 @@ internal class SparseTileJournal private constructor(
         private const val MAGIC = 0x41544A31 // ATJ1, straight ARGB
         private const val PREMUL_MAGIC = 0x41545031 // ATP1, premultiplied ARGB
         private const val BOUND_PREMUL_MAGIC = 0x41545032 // ATP2, private bound store
+        private const val BOUND_RECEIPT_MAGIC = 0x41545033 // ATP3, receipts in transaction headers
         private const val TX = 0x54583131
         private const val BASE = 0x42415345 // checkpoint baseline, not undoable
         private const val UNDO = 0x554E444F
@@ -114,6 +142,7 @@ internal class SparseTileJournal private constructor(
         private const val HEADER_BYTES = 12L
         private const val BOUND_HEADER_BYTES = 32L
         private const val TX_HEADER = 20L // marker, count, payload length, header CRC
+        private const val RECEIPT_BYTES = 24L
         private const val TX_FOOTER = 8L // CRC32, commit marker
         private const val ENTRY_HEADER = 24L // layer, col, row, encoded length, pixel CRC32
         private const val MAX_ENCODED = BYTES + 1024 // conservative zlib overhead bound
@@ -127,10 +156,10 @@ internal class SparseTileJournal private constructor(
             w to h
         }
 
-        internal data class BoundHeader(val width:Int,val height:Int,val identity:java.util.UUID)
-        private fun boundHeaderBytes(width:Int,height:Int,id:java.util.UUID):ByteArray {
+        internal data class BoundHeader(val width:Int,val height:Int,val identity:java.util.UUID,val receiptEnabled:Boolean)
+        private fun boundHeaderBytes(width:Int,height:Int,id:java.util.UUID,receiptEnabled:Boolean):ByteArray {
             val header=java.nio.ByteBuffer.allocate(BOUND_HEADER_BYTES.toInt())
-            header.putInt(BOUND_PREMUL_MAGIC).putInt(width).putInt(height)
+            header.putInt(if(receiptEnabled) BOUND_RECEIPT_MAGIC else BOUND_PREMUL_MAGIC).putInt(width).putInt(height)
                 .putLong(id.mostSignificantBits).putLong(id.leastSignificantBits)
             val crc=CRC32().apply { update(header.array(),0,28) }.value.toInt()
             return header.putInt(crc).array()
@@ -140,12 +169,13 @@ internal class SparseTileJournal private constructor(
             input.seek(0)
             val bytes=ByteArray(BOUND_HEADER_BYTES.toInt()).also(input::readFully)
             val header=java.nio.ByteBuffer.wrap(bytes)
-            require(header.int==BOUND_PREMUL_MAGIC) { "Wrong bound raster version" }
+            val magic=header.int
+            require(magic==BOUND_PREMUL_MAGIC || magic==BOUND_RECEIPT_MAGIC) { "Wrong bound raster version" }
             val w=header.int;val h=header.int
             require(w in 1..65_536 && h in 1..65_536)
             val id=java.util.UUID(header.long,header.long)
             require(header.int==CRC32().apply { update(bytes,0,28) }.value.toInt()) { "Bound raster header checksum" }
-            return BoundHeader(w,h,id)
+            return BoundHeader(w,h,id,magic==BOUND_RECEIPT_MAGIC)
         }
         internal fun inspectBoundHeader(path:File):BoundHeader {
             require(path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
@@ -164,18 +194,23 @@ internal class SparseTileJournal private constructor(
             primeCommittedTile:Boolean=true,
             boundIdentity:java.util.UUID?=null,
             createBound:Boolean=false,
+            receiptEnabled:Boolean=false,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
             require(!createBound || boundIdentity!=null)
             require(boundIdentity==null || premultiplied)
-            require(diskBudget >= (if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES) + TX_HEADER + TX_FOOTER)
+            require(!receiptEnabled || boundIdentity!=null)
+            require(diskBudget >= (if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES) + TX_HEADER + (if(receiptEnabled) RECEIPT_BYTES else 0L) + TX_FOOTER)
             require(maxTiles in 1..1_000_000)
             if(boundIdentity==null) path.absoluteFile.parentFile?.mkdirs() else {
                 require(path.absoluteFile.parentFile?.isDirectory==true)
                 require(!java.nio.file.Files.isSymbolicLink(path.toPath()))
                 if(createBound) require(path.createNewFile()) { "Bound raster already exists" }
-                else require(path.isFile && path.length()>=BOUND_HEADER_BYTES) { "Bound raster missing or incomplete" }
+                else {
+                    val header=inspectBoundHeader(path)
+                    require(header.identity==boundIdentity && header.width==width && header.height==height && header.receiptEnabled==receiptEnabled) { "Wrong bound raster identity, dimensions or format" }
+                }
             }
             val f = RandomAccessFile(path, "rw")
             var lock: FileLock? = null
@@ -185,10 +220,10 @@ internal class SparseTileJournal private constructor(
                 if(boundIdentity!=null) {
                     if(createBound) {
                         require(f.length()==0L) { "Bound raster reservation changed" }
-                        f.write(boundHeaderBytes(width,height,boundIdentity));f.fd.sync()
+                        f.write(boundHeaderBytes(width,height,boundIdentity,receiptEnabled));f.fd.sync()
                     }
                     val header=readBoundHeader(f)
-                    require(header.identity==boundIdentity && header.width==width && header.height==height) { "Wrong bound raster identity or dimensions" }
+                    require(header.identity==boundIdentity && header.width==width && header.height==height && header.receiptEnabled==receiptEnabled) { "Wrong bound raster identity, dimensions or format" }
                 } else {
                     if (f.length() == 0L) {
                         f.writeInt(magic)
@@ -200,7 +235,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity).also { it.recover() }
+                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity,receiptEnabled).also { it.recover() }
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -227,20 +262,22 @@ internal class SparseTileJournal private constructor(
         val size = file.length()
         while (start < size) {
             // A crash may leave a short header or a transaction without its commit footer.
-            if (size - start < TX_HEADER) break
+            if (size - start < transactionHeaderBytes) break
             file.seek(start)
             val headerCrc = CRC32()
             val kind = readInt(headerCrc)
             require(kind in setOf(TX, BASE, UNDO, REDO, META, META_BASE)) { "Invalid tile transaction header" }
             val count = readInt(headerCrc)
             val payload = readLong(headerCrc)
+            val next=readReceipt(headerCrc)
             require(file.readInt() == headerCrc.value.toInt()) { "Invalid tile transaction header checksum" }
+            require(!receiptEnabled || kind!=BASE && kind!=META_BASE) { "Bound checkpoint unsupported" }
             val historyMarker = kind == UNDO || kind == REDO
             val metadata = kind == META || kind == META_BASE
             if (historyMarker) require(count == 1 && payload == 8L)
             else if (metadata) require(count == 1 && payload in META_FIXED..META_FIXED + MAX_NAME_BYTES)
             else require(count in 1..MAX_TRANSACTION_TILES && payload in count * ENTRY_HEADER..MAX_PAYLOAD)
-            val end = start + TX_HEADER + payload + TX_FOOTER
+            val end = start + transactionHeaderBytes + payload + TX_FOOTER
             if (end > size) break
             if (historyMarker) {
                 val crc = CRC32()
@@ -248,6 +285,7 @@ internal class SparseTileJournal private constructor(
                 require(file.readInt() == crc.value.toInt() && file.readInt() == DONE) { "Corrupt history marker" }
                 val step = historyStep(kind, target)
                 applyHistory(kind, step)
+                receipt=next
                 start = end
                 continue
             }
@@ -286,6 +324,7 @@ internal class SparseTileJournal private constructor(
                     validateMetadata(id, placement, highWater)
                     recordMetadata(start, id, placement, highWater)
                 }
+                receipt=next
                 start = end
                 continue
             }
@@ -318,6 +357,7 @@ internal class SparseTileJournal private constructor(
             }
             admit(staged)
             if (kind == TX) recordEdit(start, staged) else publish(staged)
+            receipt=next
             start = end
         }
         if (start != size) {
@@ -477,42 +517,43 @@ internal class SparseTileJournal private constructor(
 
     /** IDs monotonically increase, including after undo and layer removal. */
     @Synchronized
-    fun addLayer(name: String, position: Int = orderedLayers.size): Long {
+    fun addLayer(name: String, position: Int = orderedLayers.size,operationId:UUID?=null): Long {
         ensureOpen()
         require(nextLayerId < Long.MAX_VALUE)
         val id = nextLayerId
-        editLayer(id, Placement(position, RasterLayer(id, name)), id + 1)
+        editLayer(id, Placement(position, RasterLayer(id, name)), id + 1,operationId)
         return id
     }
 
     @Synchronized
-    fun updateLayer(layer: RasterLayer) {
+    fun updateLayer(layer: RasterLayer,operationId:UUID?=null) {
         ensureOpen()
         val old = checkNotNull(placement(layer.id)) { "Layer is not active" }
-        if (old.layer != layer) editLayer(layer.id, old.copy(layer = layer), nextLayerId)
+        if (old.layer != layer) editLayer(layer.id, old.copy(layer = layer), nextLayerId,operationId)
     }
 
     @Synchronized
-    fun moveLayer(id: Long, position: Int) {
+    fun moveLayer(id: Long, position: Int,operationId:UUID?=null) {
         ensureOpen()
         val old = checkNotNull(placement(id)) { "Layer is not active" }
-        if (old.position != position) editLayer(id, old.copy(position = position), nextLayerId)
+        if (old.position != position) editLayer(id, old.copy(position = position), nextLayerId,operationId)
     }
 
     /** Removed tile locations stay available for undo; compact checkpoints omit them. */
     @Synchronized
-    fun removeLayer(id: Long) {
+    fun removeLayer(id: Long,operationId:UUID?=null) {
         ensureOpen()
         checkNotNull(placement(id)) { "Layer is not active" }
-        editLayer(id, null, nextLayerId)
+        editLayer(id, null, nextLayerId,operationId)
     }
 
-    private fun writeMetadata(out: DataOutput, kind: Int, id: Long, new: Placement?, highWater: Long) {
+    private fun writeMetadata(out: DataOutput, kind: Int, id: Long, new: Placement?, highWater: Long,next:CommitReceipt?=null) {
         val name = new?.layer?.name?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
         val headerCrc = CRC32()
         writeInt(out, headerCrc, kind)
         writeInt(out, headerCrc, 1)
         writeLong(out, headerCrc, META_FIXED + name.size)
+        writeReceipt(out,headerCrc,next)
         out.writeInt(headerCrc.value.toInt())
         val crc = CRC32()
         writeLong(out, crc, id)
@@ -527,41 +568,45 @@ internal class SparseTileJournal private constructor(
         out.writeInt(DONE)
     }
 
-    private fun editLayer(id: Long, new: Placement?, highWater: Long) {
+    private fun editLayer(id: Long, new: Placement?, highWater: Long,operationId:UUID?) {
+        val next=nextReceipt(operationId)
         validateMetadata(id, new, highWater)
         val start = file.length()
         val nameBytes = new?.layer?.name?.toByteArray(Charsets.UTF_8)?.size ?: 0
-        require(start <= diskBudget - TX_HEADER - META_FIXED - nameBytes - TX_FOOTER) { "Tile document disk budget exceeded" }
+        require(start <= diskBudget - transactionHeaderBytes - META_FIXED - nameBytes - TX_FOOTER) { "Tile document disk budget exceeded" }
         try {
             file.seek(start)
-            writeMetadata(file, META, id, new, highWater)
+            writeMetadata(file, META, id, new, highWater,next)
             file.fd.sync()
         } catch (t: Throwable) {
             rollback(start, t)
             throw t
         }
         recordMetadata(start, id, new, highWater)
+        receipt=next
         recordDirtyTiles(start,null)
     }
 
     @Synchronized
-    fun undo(): Boolean = moveHistory(UNDO)
+    fun undo(operationId:UUID?=null): Boolean = moveHistory(UNDO,operationId)
 
     @Synchronized
-    fun redo(): Boolean = moveHistory(REDO)
+    fun redo(operationId:UUID?=null): Boolean = moveHistory(REDO,operationId)
 
-    private fun moveHistory(kind: Int): Boolean {
+    private fun moveHistory(kind: Int,operationId:UUID?): Boolean {
         ensureOpen()
         val step = (if (kind == UNDO) past.lastOrNull() else future.lastOrNull()) ?: return false
         historyStep(kind, step.offset)
+        val next=nextReceipt(operationId)
         val start = file.length()
-        require(start <= diskBudget - TX_HEADER - 8L - TX_FOOTER) { "Tile document disk budget exceeded" }
+        require(start <= diskBudget - transactionHeaderBytes - 8L - TX_FOOTER) { "Tile document disk budget exceeded" }
         try {
             val headerCrc = CRC32()
             file.seek(start)
             writeInt(file, headerCrc, kind)
             writeInt(file, headerCrc, 1)
             writeLong(file, headerCrc, 8)
+            writeReceipt(file,headerCrc,next)
             file.writeInt(headerCrc.value.toInt())
             val crc = CRC32()
             writeLong(file, crc, step.offset)
@@ -573,6 +618,7 @@ internal class SparseTileJournal private constructor(
             throw t
         }
         applyHistory(kind, step)
+        receipt=next
         recordDirtyTiles(start,(step as? TileStep)?.before?.keys?.map { TileDamage(it) })
         return true
     }
@@ -607,9 +653,10 @@ internal class SparseTileJournal private constructor(
      * and must not mutate them while this synchronous call is active.
      */
     @Synchronized
-    fun commit(edits: List<Edit>) {
+    fun commit(edits: List<Edit>,operationId:UUID?=null) {
         ensureOpen()
         if (edits.isEmpty()) return
+        val next=nextReceipt(operationId)
         require(edits.size <= MAX_TRANSACTION_TILES)
         val staged = LinkedHashMap<Key, Ref?>()
         val damage=ArrayList<TileDamage>(edits.size)
@@ -619,7 +666,7 @@ internal class SparseTileJournal private constructor(
         var appendStarted = false
         var primed:Pair<Key,IntArray>?=null
         try {
-            require(start <= diskBudget - TX_HEADER - TX_FOOTER) { "Tile document disk budget exceeded" }
+            require(start <= diskBudget - transactionHeaderBytes - TX_FOOTER) { "Tile document disk budget exceeded" }
             var lengthOnDisk = 0L
             DataOutputStream(temporary.outputStream().buffered()).use { stage ->
                 for ((key, pixels) in edits) {
@@ -634,7 +681,7 @@ internal class SparseTileJournal private constructor(
                         encode(pixels,copy).also { if(copy!=null) primed=key to copy }
                     }
                     val length = encoded?.first?.size ?: 0
-                    require(lengthOnDisk <= diskBudget - start - TX_HEADER - TX_FOOTER - ENTRY_HEADER - length) { "Tile document disk budget exceeded" }
+                    require(lengthOnDisk <= diskBudget - start - transactionHeaderBytes - TX_FOOTER - ENTRY_HEADER - length) { "Tile document disk budget exceeded" }
                     writeLong(stage, crc, key.layer)
                     writeInt(stage, crc, key.col)
                     writeInt(stage, crc, key.row)
@@ -643,7 +690,7 @@ internal class SparseTileJournal private constructor(
                     lengthOnDisk += ENTRY_HEADER
                     if (encoded == null) staged[key] = null
                     else {
-                        staged[key] = Ref(start + TX_HEADER + lengthOnDisk, length, encoded.second)
+                        staged[key] = Ref(start + transactionHeaderBytes + lengthOnDisk, length, encoded.second)
                         stage.write(encoded.first)
                         crc.update(encoded.first)
                         lengthOnDisk += length
@@ -658,6 +705,7 @@ internal class SparseTileJournal private constructor(
             writeInt(file, headerCrc, TX)
             writeInt(file, headerCrc, edits.size)
             writeLong(file, headerCrc, lengthOnDisk)
+            writeReceipt(file,headerCrc,next)
             file.writeInt(headerCrc.value.toInt())
             val buffer = ByteArray(64 * 1024)
             temporary.inputStream().use { input ->
@@ -679,6 +727,7 @@ internal class SparseTileJournal private constructor(
             throw t
         } finally { temporary.delete() }
         recordEdit(start, staged)
+        receipt=next
         recordDirtyTiles(start,damage)
         primed?.let { (key,pixels) ->
             while(cache.size>=cacheSlots) cache.remove(cache.entries.iterator().next().key)

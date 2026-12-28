@@ -807,8 +807,10 @@ class MixedLargeViewportTest {
         BoundMixedDocument.create(a,40_000,40_000).use { doc ->
             val layout=doc.snapshot()
             val paint=checkNotNull(layout.entries[0].rasterId)
+            val operation=java.util.UUID.randomUUID()
             doc.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(paint,0,0),
-                IntArray(SparseTileJournal.PIXELS){0xffaabbcc.toInt()})))
+                IntArray(SparseTileJournal.PIXELS){0xffaabbcc.toInt()})),operation)
+            assertEquals(SparseTileJournal.CommitReceipt(2,operation),doc.rasterCommitReceipt())
             doc.appendVector(listOf(row))
             doc.replaceLayout(layout.revision,layout.entries.map { if(it.vectorId!=null) it.copy(opacity=.7f) else it })
             val bitmap=doc.render(0,0,512,512)
@@ -837,6 +839,8 @@ class MixedLargeViewportTest {
             val actual=doc.render(0,0,512,512)
             try { assertArrayEquals(expected,pixels(actual)) } finally { actual.recycle() }
             assertEquals(1L,doc.snapshot().revision)
+            assertEquals(2L,doc.rasterCommitReceipt()!!.sequence)
+            assertEquals(1L,doc.vectorCommitReceipt()!!.sequence)
             assertTrue(runCatching { doc.appendVector(listOf(row.copy(strokeId="wrong",layerId="unbound"))) }.isFailure)
         }
         assertArrayEquals(originalRaster,raster.readBytes())

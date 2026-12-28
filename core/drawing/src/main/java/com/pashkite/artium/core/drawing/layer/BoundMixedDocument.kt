@@ -37,17 +37,18 @@ internal class BoundMixedDocument private constructor(
         checkOwner();return viewport.render(layout.snapshot().forViewport(),left,top,width,height,background,isCurrent)
     }
     /** Individual durable store edits, NOT an atomic mixed edit or global undo. */
-    fun commitRaster(edits:List<SparseTileJournal.Edit>) {
+    fun rasterCommitReceipt():SparseTileJournal.CommitReceipt? { checkOwner();return raster.commitReceipt() }
+    fun commitRaster(edits:List<SparseTileJournal.Edit>,operationId:UUID?=null) {
         checkOwner()
         val ids=layout.snapshot().entries.flatMap { listOfNotNull(it.rasterId,it.maskRasterId) }.toSet()
         require(edits.all { it.key.layer in ids }) { "Raster source is not in bound layout" }
-        raster.commit(edits)
+        raster.commit(edits,operationId)
     }
-    fun paintRaster(layerId:Long,stroke:StrokeRecord):Int {
+    fun paintRaster(layerId:Long,stroke:StrokeRecord,operationId:UUID?=null):Int {
         checkOwner()
         require(layout.snapshot().entries.any { it.rasterId==layerId }) { "Raster source is not in bound layout" }
         require(!stroke.isVector)
-        return brush.paint(layerId,stroke.copy(layerId=layerId.toString()))
+        return brush.paint(layerId,stroke.copy(layerId=layerId.toString()),operationId=operationId)
     }
     fun vectorCommitReceipt():DiskVectorStrokeStore.CommitReceipt? { checkOwner();return vector.commitReceipt() }
     fun appendVector(records:List<StrokeRecord>,operationId:UUID?=null) {
@@ -61,12 +62,13 @@ internal class BoundMixedDocument private constructor(
         try { vector.close() } finally { try { raster.close() } finally { layout.close() } }
     }
 
-    private data class Binding(val documentId:UUID,val rasterId:UUID,val vectorId:UUID,val width:Int,val height:Int) {
+    private data class Binding(val documentId:UUID,val rasterId:UUID,val vectorId:UUID,val width:Int,val height:Int,val receiptEnabled:Boolean) {
         init { require(setOf(documentId,rasterId,vectorId).size==3 && width in 1..65_536 && height in 1..65_536) }
     }
 
     companion object {
         private const val MAGIC=0x414d4231 // AMB1
+        private const val RECEIPT_MAGIC=0x414d4232 // AMB2
         private const val BYTES=64
         private fun ByteBuffer.putUuid(id:UUID) { putLong(id.mostSignificantBits);putLong(id.leastSignificantBits) }
         private fun ByteBuffer.uuid()=UUID(long,long)
@@ -83,15 +85,16 @@ internal class BoundMixedDocument private constructor(
                 ByteArray(BYTES).also(input::readFully)
             }
             val buffer=ByteBuffer.wrap(bytes)
-            require(buffer.int==MAGIC)
-            val binding=Binding(buffer.uuid(),buffer.uuid(),buffer.uuid(),buffer.int,buffer.int)
+            val magic=buffer.int
+            require(magic==MAGIC || magic==RECEIPT_MAGIC)
+            val binding=Binding(buffer.uuid(),buffer.uuid(),buffer.uuid(),buffer.int,buffer.int,magic==RECEIPT_MAGIC)
             require(buffer.int==CRC32().apply { update(bytes,0,BYTES-4) }.value.toInt()) { "Binding checksum" }
             return binding
         }
         private fun publishBinding(path:File,binding:Binding) {
             require(path.createNewFile()) { "Binding already exists" }
             val buffer=ByteBuffer.allocate(BYTES)
-            buffer.putInt(MAGIC);buffer.putUuid(binding.documentId);buffer.putUuid(binding.rasterId);buffer.putUuid(binding.vectorId)
+            buffer.putInt(if(binding.receiptEnabled) RECEIPT_MAGIC else MAGIC);buffer.putUuid(binding.documentId);buffer.putUuid(binding.rasterId);buffer.putUuid(binding.vectorId)
             buffer.putInt(binding.width);buffer.putInt(binding.height)
             buffer.putInt(CRC32().apply { update(buffer.array(),0,BYTES-4) }.value.toInt())
             writeDocumentAtomically(path) { it.write(buffer.array()) }
@@ -101,13 +104,13 @@ internal class BoundMixedDocument private constructor(
         fun create(path:File,width:Int,height:Int):BoundMixedDocument {
             require(path.extension=="mixlab" && !path.exists() && !Files.isSymbolicLink(path.toPath()))
             require(path.absoluteFile.parentFile?.isDirectory==true)
-            val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height)
+            val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height,true)
             require(path.mkdir()) { "Cannot reserve new mixed directory" }
             directory(path)
             var raster:SparseTileJournal?=null;var vector:DiskVectorStrokeStore?=null;var layout:MixedLayerLayoutFile?=null
             try {
                 val r=SparseTileJournal.open(fixed(path,"paint.atj"),width,height,premultiplied=true,
-                    boundIdentity=binding.rasterId,createBound=true)
+                    boundIdentity=binding.rasterId,createBound=true,receiptEnabled=true)
                 raster=r
                 val paint=r.addLayer("채색")
                 val v=DiskVectorStrokeStore.create(fixed(path,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId)
@@ -139,9 +142,9 @@ internal class BoundMixedDocument private constructor(
                 val meta=layout.snapshot()
                 require(meta.documentId==binding.documentId.toString() && meta.width==binding.width && meta.height==binding.height)
                 val header=SparseTileJournal.inspectBoundHeader(paint)
-                require(header.identity==binding.rasterId && header.width==binding.width && header.height==binding.height)
-                require(DiskVectorStrokeStore.inspectBoundIdentity(ink)==binding.vectorId)
-                val r=SparseTileJournal.open(paint,binding.width,binding.height,premultiplied=true,boundIdentity=binding.rasterId)
+                require(header.identity==binding.rasterId && header.width==binding.width && header.height==binding.height && header.receiptEnabled==binding.receiptEnabled)
+                require(DiskVectorStrokeStore.inspectBoundIdentity(ink,requireReceipt=binding.receiptEnabled)==binding.vectorId)
+                val r=SparseTileJournal.open(paint,binding.width,binding.height,premultiplied=true,boundIdentity=binding.rasterId,receiptEnabled=binding.receiptEnabled)
                 raster=r
                 val v=DiskVectorStrokeStore.open(ink,lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId)
                 vector=v
