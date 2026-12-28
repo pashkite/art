@@ -93,6 +93,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     private val priorStates=LinkedHashMap<StateKey,Tile>(16,.75f,true)
     private val historyReuse get()=reuseHistoryStates && store.supportsHistoryState
     internal val retainedTileCount get()=cache.size+priorStates.size
+    internal var lastScratchAllocations=0
+        private set
     internal var lastPrefetchedRecords=0
         private set
     internal var lastPrefetchFallback=false
@@ -129,20 +131,27 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     }
 
     /** One work surface and one native transfer buffer for the entire viewport, not one allocation per tile. */
-    private class Scratch : java.io.Closeable {
+    internal class Scratch : java.io.Closeable {
+        var allocations=0
+            private set
+        private var closed=false
         private var bitmap:Bitmap?=null
         private var bytes:ByteArray?=null
         fun acquire(width:Int,height:Int):Bitmap {
+            check(!closed)
             val previous=bitmap
             if(previous!=null && previous.width==width && previous.height==height) {
                 previous.eraseColor(0);return previous
             }
             previous?.recycle()
             bitmap=null
-            return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { bitmap=it }
+            return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { bitmap=it;allocations++ }
         }
-        fun transferBuffer(size:Int):ByteArray = bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
-        override fun close() { bitmap?.recycle();bitmap=null;bytes=null }
+        fun transferBuffer(size:Int):ByteArray {
+            check(!closed)
+            return bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
+        }
+        override fun close() { closed=true;bitmap?.recycle();bitmap=null;bytes=null }
     }
 
     private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
@@ -269,7 +278,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
 
     fun render(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
                isCurrent:()->Boolean={true}):Bitmap =
-        checkNotNull(renderRegion(layer,left,top,width,height,documentWidth,documentHeight,false,isCurrent)).bitmap
+        checkNotNull(renderRegion(layer,left,top,width,height,documentWidth,documentHeight,false,null,isCurrent)).bitmap
 
     /** Source-over layers without masks/clipping can composite the smallest
      * actual alpha extent. Exact canonical tiles are unchanged. Null is empty.
@@ -278,11 +287,22 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     fun renderTight(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
                     isCurrent:()->Boolean={true}):TightBitmap? {
         require(width.toLong()*height<=1024L*1024)
-        return renderRegion(layer,left,top,width,height,documentWidth,documentHeight,true,isCurrent)
+        return renderRegion(layer,left,top,width,height,documentWidth,documentHeight,true,null,isCurrent)
+    }
+
+    /** Shared scratch may be used only by one owning mixed render at a time. */
+    internal fun renderWithScratch(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
+                                   scratch:Scratch,isCurrent:()->Boolean):Bitmap =
+        checkNotNull(renderRegion(layer,left,top,width,height,documentWidth,documentHeight,false,scratch,isCurrent)).bitmap
+
+    internal fun renderTightWithScratch(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
+                                       scratch:Scratch,isCurrent:()->Boolean):TightBitmap? {
+        require(width.toLong()*height<=1024L*1024)
+        return renderRegion(layer,left,top,width,height,documentWidth,documentHeight,true,scratch,isCurrent)
     }
 
     private fun renderRegion(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
-                             tight:Boolean,isCurrent:()->Boolean):TightBitmap?=synchronized(store) {
+                             tight:Boolean,shared:Scratch?,isCurrent:()->Boolean):TightBitmap?=synchronized(store) {
         ensureCurrent(isCurrent)
         require(documentWidth in 1..65_536 && documentHeight in 1..65_536)
         require(width in 1..2048 && height in 1..2048 &&
@@ -310,7 +330,9 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 src.copyInto(dest,(y-rect.top)*rect.width+area.left-rect.left,start,start+area.width)
             }
         }
-        Scratch().use { scratch ->
+        val scratch=shared ?: Scratch()
+        val allocationsBefore=scratch.allocations
+        try {
             for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
                 ensureCurrent(isCurrent)
                 val tile=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent,prefetched)
@@ -323,6 +345,9 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     }
                 }
             }
+        } finally {
+            lastScratchAllocations=scratch.allocations-allocationsBefore
+            if(shared==null) scratch.close()
         }
         ensureCurrent(isCurrent)
         lastDecodedRecords=memo.decoded+(prefetched?.size ?: 0); lastReusedRecords=memo.reused

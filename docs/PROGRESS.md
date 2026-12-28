@@ -620,3 +620,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 28단계: conservative painted coverage로 vector source 조회 축소 (ADR-0063)
 - spatial-first metadata bounds + durable layer reach union, 모든 candidate raw rows 확인, unknown/overflow/legacy proof 없음→full fallback. Unmasked/no-clipping source만 view와 intersect 후 canonical render; changed ID old proof 삭제, history 및 cache revision 보존. 스키마/normal Studio 불변.
 - Native API35 45회귀+2 actual probes PASS. 4096 specs/101303 actual 24pt, 40 paired views 두 번 각각 exact. Tile renders 11783→809, attempted source region pixels 767295488→8509838. Far p50 83.83→49.74 / 84.93→57.73ms, far p95 452.56→382.88 / 190.55→119.25. 전체 p95 452.56→295.90 /190.55→193.12ms(반복에서 개선 없음). Dense 변동, physical 10ms/ordinary integration 미검증. Android parity 추가.
+
+## 2026-12-29 대형 캔버스 29단계: 혼합 source간 canonical scratch 공유 (ADR-0064)
+- mixed render 범위 1개 scratch bitmap/native byte buffer를 sequential vector source에 빌림. 매 tile clear, shape resize recycle, finally close; 기존 tile pixels/seed/AA/state/normal Studio 불변.
+- Native API35 46회귀+2 실제 probes PASS. 4096 specs/101303 distinct24pt 40 paired views 두 번 40/40 exact. Scratch bitmap create 543→60, 전체 cold p95 340.91→153.61/234.12→155.64ms; far p95 340.91→77.83/175.16→61.40ms. Android 실제 pixel isolation 추가 CI 대기. 물리 S펜·초기10ms 미충족.

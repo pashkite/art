@@ -225,6 +225,17 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(unbounded.render(manySimple,4,4,512,512).consume(),
                             bounded.render(manySimple,4,4,512,512).consume())
                         Log.i("ArtiumDeviceTest","mixed device: conservative painted coverage pixelIdentical=true")
+                        val scratchRows=(0 until 8).map { i->stroke.copy(strokeId="scratch-device-$i",layerId="scratch-$i",
+                            renderedPoints=listOf(Vec2(10_100f+i,10_100f+i),Vec2(10_130f+i,10_130f+i))) }
+                        vector.append(scratchRows)
+                        val scratchLayers=scratchRows.map { MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector(it.layerId)) }
+                        val separateScratch=MixedLargeViewport(raster,vector,shareVectorScratch=false)
+                        val shared=MixedLargeViewport(raster,vector)
+                        assertArrayEquals(separateScratch.render(scratchLayers,9984,9984,512,512).consume(),
+                            shared.render(scratchLayers,9984,9984,512,512).consume())
+                        assertTrue(shared.lastVectorScratchAllocations<separateScratch.lastVectorScratchAllocations)
+                        Log.i("ArtiumDeviceTest","mixed device: shared scratch source isolation pixelIdentical=true")
+
 
 
 

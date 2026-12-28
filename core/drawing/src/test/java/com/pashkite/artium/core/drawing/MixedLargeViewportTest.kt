@@ -547,4 +547,36 @@ class MixedLargeViewportTest {
             }
         }
     }
+    @Test fun mixedScratchReuseClearsPreviousSourceAndMatchesMaskedClippingFallback() {
+        SparseTileJournal.open(File(folder.root,"scratch.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val raster=r.addLayer("paint");val mask=r.addLayer("mask")
+            installRaster(r,raster,0);installRaster(r,mask,2)
+            DiskVectorStrokeStore.create(File(folder.root,"scratch.avdb"),lineartOnly=true).use { v ->
+                val rows=List(24) { i -> stroke("scratch-$i","v$i",0x994466bb,i).copy(
+                    renderedPoints=listOf(Vec2(5100f+i,5100f+i),Vec2(5120f+i,5122f+i))) }
+                v.append(rows)
+                val layers=rows.map { MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector(it.layerId)) }
+                val base=MixedLargeViewport(r,v,shareVectorScratch=false)
+                val fast=MixedLargeViewport(r,v,shareVectorScratch=true)
+                fun verify(order:List<MixedLargeViewport.Layer>,x:Int,y:Int) {
+                    val a=base.render(order,x,y,512,512);val b=fast.render(order,x,y,512,512)
+                    try { assertArrayEquals(pixels(a),pixels(b)) } finally { a.recycle();b.recycle() }
+                }
+                verify(layers,4864,4864)
+                assertTrue(base.lastVectorScratchAllocations>=24)
+                assertTrue(fast.lastVectorScratchAllocations<base.lastVectorScratchAllocations)
+                verify(layers.reversed(),4867,4869)
+                // Actual mask/clipping path near the document edge with differing shapes.
+                v.append(listOf(stroke("edge-a","edgeA",0xffaa3311,0),stroke("edge-b","edgeB",0xff1133aa,9)))
+                val full=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(raster),maskRasterId=mask),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("edgeA"),clipping=true),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("edgeB"),maskRasterId=mask))
+                verify(full,39_488,39_488)
+                var checks=0
+                assertTrue(runCatching { fast.render(layers,4864,4864,512,512) { ++checks<8 } }
+                    .exceptionOrNull() is java.util.concurrent.CancellationException)
+                verify(layers,4864,4864)
+            }
+        }
+    }
 }
