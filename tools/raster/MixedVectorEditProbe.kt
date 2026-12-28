@@ -47,8 +47,8 @@ class MixedVectorEditProbe {
                 val order=layers.flatMapIndexed { i,id -> listOf(
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(id)),
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v$i"))) }
-                val slow=CachedMixedViewport(r,v,reuseVectorEdits=false)
-                val fast=CachedMixedViewport(r,v)
+                val slow=CachedMixedViewport(r,v,reuseVectorEdits=false,replayVectorAppends=false)
+                val fast=CachedMixedViewport(r,v,replayVectorAppends=false)
                 fun read(b:Bitmap)=try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
                 val base=ArrayList<Double>();val opt=ArrayList<Double>()
                 assertArrayEquals(read(slow.render(order,0,0,512,512)),read(fast.render(order,0,0,512,512)))

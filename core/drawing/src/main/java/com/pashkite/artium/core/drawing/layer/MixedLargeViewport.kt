@@ -24,6 +24,7 @@ internal class MixedLargeViewport(
     private val skipEmptySources:Boolean=true,
     private val spatialVectorAdmission:Boolean=true,
     private val cacheVectorAdmission:Boolean=false,
+    replayVectorAppends:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -53,7 +54,7 @@ internal class MixedLargeViewport(
         private const val MAX_PIXELS=1024L*1024
         private const val MAX_LAYERS=4096
     }
-    private val viewport=DiskVectorViewport(vector)
+    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends)
     internal var lastSourcesRendered=0
         private set
     internal var lastSourcesSkipped=0

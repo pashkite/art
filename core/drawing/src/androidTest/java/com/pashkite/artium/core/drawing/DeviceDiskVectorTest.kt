@@ -68,6 +68,16 @@ class DeviceDiskVectorTest {
                 assertTrue("cold indexed renderer produced no ink",cold.any { it ushr 24!=0 })
                 val cached=view.render(r.layerId,0,0,512,512,40_000,40_000).consume()
                 assertArrayEquals("dirty cache must match no-cache",cold,cached)
+                val second=r.copy(strokeId="second",style=r.style.copy(colorArgb=0x99446688,opacity=.7f))
+                store.append(listOf(second))
+                val replayed=view.render(r.layerId,0,0,512,512,40_000,40_000).consume()
+                assertArrayEquals(DiskVectorViewport(store,cacheTiles=0).render(r.layerId,0,0,512,512,40_000,40_000).consume(),replayed)
+                assertTrue(view.lastReplayedTiles>0)
+                assertEquals(1,view.lastDecodedRecords)
+                assertTrue(store.undo())
+                assertArrayEquals(cached,view.render(r.layerId,0,0,512,512,40_000,40_000).consume())
+                assertEquals(0,view.lastReplayedTiles)
+                Log.i("ArtiumDeviceTest","vector device: append replay pixelIdentical=true")
                 Log.i("ArtiumDeviceTest","vector device: indexed query=1, direct ink=$reference, cached ink=${cached.count { it ushr 24!=0 }}")
             }
 

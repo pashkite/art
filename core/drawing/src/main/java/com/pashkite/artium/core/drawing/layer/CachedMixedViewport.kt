@@ -19,8 +19,9 @@ internal class CachedMixedViewport(
     private val vector:DiskVectorStrokeStore,
     private val reuseOverlap:Boolean=true,
     private val reuseVectorEdits:Boolean=true,
+    replayVectorAppends:Boolean=true,
 ) {
-    private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap)
+    private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
         val right get()=x+w
         val bottom get()=y+h

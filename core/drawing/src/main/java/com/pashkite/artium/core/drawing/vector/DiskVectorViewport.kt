@@ -53,10 +53,13 @@ internal object VectorViewportAdmission {
  * This is a new render path, not a migration of old Studio vector raster pixels.
  */
 internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32,
-                                  private val decodeMemoBytes: Int=4*1024*1024) {
+                                  private val decodeMemoBytes: Int=4*1024*1024, private val replayAppends:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
-    private val cache=LinkedHashMap<Key,IntArray>(16,.75f,true)
+    private data class Tile(val pixels:IntArray,val revision:Long)
+    private val cache=LinkedHashMap<Key,Tile>(16,.75f,true)
+    internal var lastReplayedTiles=0
+        private set
     private var cacheRevision=-1L
     internal var lastRenderedTiles = 0
         private set
@@ -88,10 +91,22 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     }
 
     private fun tile(key:Key,scratch:Scratch,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent: () -> Boolean):IntArray {
-        cache[key]?.let { return it }
-        lastRenderedTiles++
+        val old=cache[key]
+        val revision=cacheRevision
         val left=key.col*SIDE;val top=key.row*SIDE
         val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
+        if(old!=null) {
+            val changes=store.dirtySince(old.revision)
+            if(changes!=null && changes.none { region ->
+                region.layer==key.layer && (region.box?.let {
+                    it.left<=left+w && it.right>=left && it.top<=top+h && it.bottom>=top
+                } ?: true)
+            }) {
+                cache[key]=Tile(old.pixels,revision)
+                return old.pixels
+            }
+        }
+        lastRenderedTiles++
         // Keep rendering origin invariant across edits (a new wide stroke must not change
         // AA of old strokes elsewhere). Only the SQL query margin uses the layer bound.
         val apron=VectorViewportAdmission.MARGIN
@@ -100,10 +115,13 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val x1=(left+w+apron).coerceAtMost(key.docW);val y1=(top+h+apron).coerceAtMost(key.docH)
         val candidates=DiskVectorStrokeStore.Box(left-queryMargin,top-queryMargin,left+w+queryMargin,top+h+queryMargin)
         var work:Bitmap?=null
+        val cursor=if(replayAppends && old!=null) store.appendCursorSince(old.revision,key.layer,candidates) else null
+        val seed=if(cursor!=null) checkNotNull(old).pixels else null
+        if(seed!=null) lastReplayedTiles++
         val pixels=IntArray(SIDE*SIDE)
         run {
             val transform=Matrix().apply { setTranslate(-x0.toFloat(),-y0.toFloat()) }
-            var token: DiskVectorStrokeStore.PageToken?=null
+            var token: DiskVectorStrokeStore.PageToken?=cursor
             do {
                 ensureCurrent(isCurrent)
                 val page=store.read(key.layer,candidates,token,memo)
@@ -113,7 +131,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     require(margin<=queryMargin) { "Stored layer margin is inconsistent" }
                     val box=StrokeBounds.of(stroke.renderedPoints,margin.toFloat())
                     if(box==null || box.overlaps(StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat()))) {
-                        val target=work ?: scratch.acquire(x1-x0,y1-y0).also {work=it}
+                        val target=work ?: scratch.acquire(x1-x0,y1-y0).also {
+                            if(seed!=null) NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
+                                scratch.transferBuffer(it.byteCount))
+                            work=it
+                        }
                         // A canonical scratch still has its original origin/apron.
                         // Only the cropped tile is copied out; stamps fully outside of
                         // it have no effect for admitted modern non-sampling brushes.
@@ -127,11 +149,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             } while(token!=null)
             work?.let { bitmap ->
                 NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount))
-            }
+            } ?: seed?.copyInto(pixels)
         }
         ensureCurrent(isCurrent)
         if(cacheTiles>0) {
-            cache[key]=pixels
+            cache[key]=Tile(pixels,revision)
             while(cache.size>cacheTiles) cache.remove(cache.keys.first())
         }
         return pixels
@@ -149,23 +171,14 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             left in 0..documentWidth-width && top in 0..documentHeight-height)
         val revision=store.currentRevision()
         if(cacheRevision!=revision) {
-            val dirty=store.dirtySince(cacheRevision)
-            if(dirty==null) cache.clear()
-            else {
-                val byLayer=dirty.groupBy { it.layer }
-                cache.keys.removeAll { key ->
-                    val left=key.col*SIDE; val top=key.row*SIDE
-                    val right=minOf(left+SIDE,key.docW); val bottom=minOf(top+SIDE,key.docH)
-                    byLayer[key.layer]?.any { region ->
-                        region.box?.let { it.left<=right && it.right>=left && it.top<=bottom && it.bottom>=top } ?: true
-                    } == true
-                }
-            }
+            // Each bounded cache entry retains its actual revision until successfully
+            // read or replayed. Do not advance dirty tiles after a cancelled render.
             // Bound increases can change the SQL query margin, but not the fixed raster origin.
             layerMargins.clear()
             cacheRevision=revision
         }
         lastRenderedTiles=0
+        lastReplayedTiles=0
         lastDecodedRecords=0; lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
         val pixels=IntArray(width*height)

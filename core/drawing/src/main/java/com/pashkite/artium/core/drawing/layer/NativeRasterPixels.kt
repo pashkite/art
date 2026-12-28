@@ -37,6 +37,27 @@ internal object NativeRasterPixels {
         bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
     }
 
+    /** Seed a cropped premul tile inside a transparent canonical apron.
+     * Use one transfer buffer; never unpremultiply or allocate a full IntArray.
+     */
+    fun seedCrop(bitmap:Bitmap,pixels:IntArray,stride:Int,left:Int,top:Int,width:Int,height:Int,bytes:ByteArray) {
+        require(bitmap.config==Bitmap.Config.ARGB_8888 && bitmap.isPremultiplied)
+        require(left in 0..bitmap.width-width && top in 0..bitmap.height-height &&
+            width>0 && height>0 && stride>=width && (height-1L)*stride+width<=pixels.size &&
+            bytes.size>=bitmap.byteCount)
+        java.util.Arrays.fill(bytes,0,bitmap.byteCount,0.toByte())
+        val indices=order
+        for(y in 0 until height) for(x in 0 until width) {
+            val color=pixels[y*stride+x]
+            val at=(top+y)*bitmap.rowBytes+(left+x)*4
+            bytes[at+indices[0]]=(color ushr 24).toByte()
+            bytes[at+indices[1]]=(color ushr 16).toByte()
+            bytes[at+indices[2]]=(color ushr 8).toByte()
+            bytes[at+indices[3]]=color.toByte()
+        }
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes,0,bitmap.byteCount))
+    }
+
     fun read(bitmap: Bitmap, pixels: IntArray, stride: Int, left: Int = 0, top: Int = 0,
              width: Int = bitmap.width, height: Int = bitmap.height, scratchBytes: ByteArray? = null) {
         require(bitmap.config == Bitmap.Config.ARGB_8888 && bitmap.isPremultiplied)
