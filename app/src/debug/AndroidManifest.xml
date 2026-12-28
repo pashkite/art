@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only, separate launcher. Never exposes or opens a normal Studio project. -->
+        <activity
+            android:name=".LargeCanvasLabActivity"
+            android:exported="true"
+            android:label="Artium 대형 캔버스 Lab"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.Artium">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

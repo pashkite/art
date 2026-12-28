@@ -23,9 +23,11 @@ internal object SparseTilePngExporter {
         layers: List<Layer>,
         background: Int = 0,
         isCancelled: () -> Boolean = { false },
+        useManagedIndex: Boolean = false,
     ) = synchronized(store) {
         store.requireSeparateOutput(target)
         require(layers.all { it.id >= 0 && it.opacity in 0f..1f })
+        require(!useManagedIndex || store.isManaged)
         val width = store.width
         val height = store.height
         val stripRows = ((4 * 1024 * 1024 / 4) / width).coerceIn(1, 256)
@@ -50,7 +52,10 @@ internal object SparseTilePngExporter {
                     val h = minOf(stripRows, height - top)
                     val pixels = IntArray(width * h) { background }
                     val input = IntArray(width * h)
-                    for (layer in layers) {
+                    // Managed exports consider only layers with tile coverage in this strip.
+                    val stripLayers = if (useManagedIndex) store.visibleLayersInRegion(0, top, width, h)
+                        .map { Layer(it.id, it.opacity) } else layers
+                    for (layer in stripLayers) {
                         if (layer.opacity == 0f) continue
                         store.readRegion(layer.id, 0, top, width, h, input)
                         for (i in pixels.indices) pixels[i] = over(pixels[i],
