@@ -11,6 +11,8 @@ import com.pashkite.artium.core.drawing.layer.NativeRasterPixels
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
 import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
+import com.pashkite.artium.core.drawing.layer.MixedLayerLayout
+import com.pashkite.artium.core.drawing.layer.MixedLayerLayoutFile
 import com.pashkite.artium.core.drawing.layer.SparseTileJournal
 import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
 import com.pashkite.artium.core.drawing.vector.DiskVectorViewport
@@ -89,7 +91,7 @@ class DeviceDiskVectorTest {
         } finally { dir.deleteRecursively() }
     }
     @Test fun deviceMixedRasterAndVectorLayersMatchMaskedClippedStudioComposition() {
-        val dir=File(context.cacheDir,"mixed-device-"+UUID.randomUUID()).apply { check(mkdir()) }
+        val dir=File(context.cacheDir,"mixed-device-"+UUID.randomUUID()+".mixlab").apply { check(mkdir()) }
         try {
             SparseTileJournal.open(File(dir,"raster.atj"),40_000,40_000,premultiplied=true).use { raster ->
                 val paintId=raster.addLayer("paint")
@@ -148,7 +150,20 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(global,culled)
                         assertArrayEquals(withoutLine,culled)
                         assertEquals(1,mixed.lastSourcesRendered)
-                        Log.i("ArtiumDeviceTest","mixed device: raster/vector mask/clipping/opacity/multiply, empty-base and offscreen admission pixelIdentical=true")
+                        val layout=MixedLayerLayout(UUID.randomUUID().toString(),40_000,40_000,entries=listOf(
+                            MixedLayerLayout.Entry("paint","채색",rasterId=paintId,opacity=.65f,maskRasterId=maskId),
+                            MixedLayerLayout.Entry("line","선화",vectorId=stroke.layerId,opacity=.8f,
+                                blend=BlendModeType.MULTIPLY,clipping=true)))
+                        val persisted=MixedLayerLayoutFile.create(dir,layout).use { file ->
+                            assertArrayEquals(actual,mixed.render(file.snapshot(),0,0,512,512).consume())
+                            val revised=file.replace(0,layout.entries.reversed().map { it.copy(clipping=false) })
+                            assertEquals(1L,revised.revision)
+                            mixed.render(revised,0,0,512,512).consume()
+                        }
+                        MixedLayerLayoutFile.open(dir).use { file ->
+                            assertArrayEquals(persisted,mixed.render(file.snapshot(),0,0,512,512).consume())
+                        }
+                        Log.i("ArtiumDeviceTest","mixed device: mask/clipping/opacity/multiply, empty/offscreen admission and layout reopen pixelIdentical=true")
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }
             }
