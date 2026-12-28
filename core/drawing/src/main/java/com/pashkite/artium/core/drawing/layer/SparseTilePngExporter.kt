@@ -53,7 +53,8 @@ internal object SparseTilePngExporter {
                     for (layer in layers) {
                         if (layer.opacity == 0f) continue
                         store.readRegion(layer.id, 0, top, width, h, input)
-                        for (i in pixels.indices) pixels[i] = over(pixels[i], input[i], layer.opacity)
+                        for (i in pixels.indices) pixels[i] = over(pixels[i],
+                            if (store.premultiplied) straight(input[i]) else input[i], layer.opacity)
                     }
                     for (y in 0 until h) {
                         for (x in 0 until width) {
@@ -74,6 +75,15 @@ internal object SparseTilePngExporter {
             chunk(out, "IEND", ByteArray(0), 0)
             out.flush()
         }
+    }
+
+    /** PNG expects straight RGBA. The brush journal keeps exact native premultiplied channels. */
+    private fun straight(pixel: Int): Int {
+        val alpha = pixel ushr 24
+        if (alpha == 0) return 0
+        if (alpha == 255) return pixel
+        fun component(shift: Int) = ((((pixel ushr shift) and 255) * 255 + alpha / 2) / alpha).coerceAtMost(255)
+        return (alpha shl 24) or (component(16) shl 16) or (component(8) shl 8) or component(0)
     }
 
     private fun over(dst: Int, src: Int, opacity: Float): Int {

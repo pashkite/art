@@ -29,6 +29,8 @@ internal class SparseTileJournal private constructor(
     private val lock: FileLock,
     val width: Int,
     val height: Int,
+    /** True for exact native premultiplied raster pixels, false for straight ARGB. */
+    val premultiplied: Boolean,
     private val cacheSlots: Int,
     private val diskBudget: Long,
     private val maxTiles: Int,
@@ -49,7 +51,8 @@ internal class SparseTileJournal private constructor(
         const val PIXELS = SIDE * SIDE
         const val BYTES = PIXELS * 4
         const val MAX_TRANSACTION_TILES = 128
-        private const val MAGIC = 0x41544A31 // ATJ1
+        private const val MAGIC = 0x41544A31 // ATJ1, straight ARGB
+        private const val PREMUL_MAGIC = 0x41545031 // ATP1, premultiplied ARGB
         private const val TX = 0x54583131
         private const val DONE = 0x444F4E45
         private const val HEADER_BYTES = 12L
@@ -67,6 +70,7 @@ internal class SparseTileJournal private constructor(
             cacheBytes: Long = 16L * BYTES,
             diskBudget: Long = 8L shl 30,
             maxTiles: Int = 1_000_000,
+            premultiplied: Boolean = false,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -77,16 +81,17 @@ internal class SparseTileJournal private constructor(
             var lock: FileLock? = null
             try {
                 lock = f.channel.tryLock() ?: throw IOException("Tile document already open")
+                val magic = if (premultiplied) PREMUL_MAGIC else MAGIC
                 if (f.length() == 0L) {
-                    f.writeInt(MAGIC)
+                    f.writeInt(magic)
                     f.writeInt(width)
                     f.writeInt(height)
                     f.fd.sync()
                 }
                 f.seek(0)
-                require(f.readInt() == MAGIC && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
+                require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles).also { it.recover() }
+                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles).also { it.recover() }
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -296,7 +301,7 @@ internal class SparseTileJournal private constructor(
             java.nio.file.Files.createLink(target.toPath(), staged.toPath())
         }) { stream ->
             val out = DataOutputStream(stream.buffered())
-            out.writeInt(MAGIC)
+            out.writeInt(if (premultiplied) PREMUL_MAGIC else MAGIC)
             out.writeInt(width)
             out.writeInt(height)
             val entries = index.entries.iterator()
@@ -332,6 +337,10 @@ internal class SparseTileJournal private constructor(
         val raw = ByteArray(BYTES)
         for (i in pixels.indices) {
             val value = if (pixels[i] ushr 24 == 0) 0 else pixels[i]
+            if (premultiplied) {
+                val alpha = value ushr 24
+                require((value ushr 16 and 255) <= alpha && (value ushr 8 and 255) <= alpha && (value and 255) <= alpha) { "Invalid premultiplied pixel" }
+            }
             val at = 4 * i
             raw[at] = (value ushr 24).toByte()
             raw[at + 1] = (value ushr 16).toByte()
@@ -367,6 +376,11 @@ internal class SparseTileJournal private constructor(
             }
             require(n == raw.size && inflater.finished() && inflater.remaining == 0) { "Invalid tile expanded size" }
             require(CRC32().apply { update(raw) }.value.toInt() == expected) { "Tile checksum mismatch" }
+            if (premultiplied) for (at in raw.indices step 4) {
+                val alpha = raw[at].toInt() and 255
+                require((raw[at + 1].toInt() and 255) <= alpha && (raw[at + 2].toInt() and 255) <= alpha &&
+                    (raw[at + 3].toInt() and 255) <= alpha) { "Invalid premultiplied pixel" }
+            }
         } finally { inflater.end() }
         return raw
     }

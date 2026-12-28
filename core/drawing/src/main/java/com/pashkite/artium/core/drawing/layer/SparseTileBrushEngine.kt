@@ -17,6 +17,7 @@ import kotlin.math.floor
  */
 internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
+    init { require(store.premultiplied) { "Brush rendering requires a premultiplied tile journal" } }
 
     /**
      * Render one stroke as a transaction, touching only tiles reached by actual stamps. The
@@ -58,17 +59,25 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
             val top = key.row * side
             val w = minOf(side, store.width - left)
             val h = minOf(side, store.height - top)
-            val previous = IntArray(w * h)
-            store.readRegion(layer, left, top, w, h, previous)
-            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            // A two-pixel apron keeps native antialiasing/clipping away from the tile
+            // seam; exact native premultiplication preserves subsequent stroke blending.
+            val apronLeft = (left - 2).coerceAtLeast(0)
+            val apronTop = (top - 2).coerceAtLeast(0)
+            val apronW = (left + w + 2).coerceAtMost(store.width) - apronLeft
+            val apronH = (top + h + 2).coerceAtMost(store.height) - apronTop
+            val dx = left - apronLeft
+            val dy = top - apronTop
+            val previous = IntArray(apronW * apronH)
+            store.readRegion(layer, apronLeft, apronTop, apronW, apronH, previous)
+            val bitmap = Bitmap.createBitmap(apronW, apronH, Bitmap.Config.ARGB_8888)
             try {
-                bitmap.setPixels(previous, 0, w, 0, 0, w, h)
+                NativeRasterPixels.write(bitmap, previous)
                 StrokeRasterizer.renderStroke(bitmap, stroke, prngSeed = seed, alphaLock = alphaLock,
-                    transform = Matrix().apply { setTranslate(-left.toFloat(), -top.toFloat()) })
+                    transform = Matrix().apply { setTranslate(-apronLeft.toFloat(), -apronTop.toFloat()) })
                 val pixels = IntArray(SparseTileJournal.PIXELS)
-                bitmap.getPixels(pixels, 0, side, 0, 0, w, h)
+                NativeRasterPixels.read(bitmap, pixels, side, dx, dy, w, h)
                 val changed = (0 until h).any { y -> (0 until w).any { x ->
-                    previous[y * w + x] != pixels[y * side + x]
+                    previous[(y + dy) * apronW + x + dx] != pixels[y * side + x]
                 } }
                 if (changed) SparseTileJournal.Edit(key, pixels) else null
             } finally { bitmap.recycle() }
@@ -86,6 +95,12 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
             val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             try {
                 result.eraseColor(background)
+                if (background == 0 && layers.size == 1 && layers.single().opacity == 1f) {
+                    val pixels = IntArray(w * h)
+                    store.readRegion(layers.single().id, left, top, w, h, pixels)
+                    NativeRasterPixels.write(result, pixels)
+                    return@synchronized result
+                }
                 val canvas = Canvas(result)
                 val pixels = IntArray(w * h)
                 val buffer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -94,7 +109,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
                     for ((id, opacity) in layers) {
                         if (opacity == 0f) continue
                         store.readRegion(id, left, top, w, h, pixels)
-                        buffer.setPixels(pixels, 0, w, 0, 0, w, h)
+                        NativeRasterPixels.write(buffer, pixels)
                         paint.alpha = (opacity * 255f + 0.5f).toInt()
                         canvas.drawBitmap(buffer, 0f, 0f, paint)
                     }

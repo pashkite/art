@@ -27,7 +27,7 @@ class SparseTileBrushTest {
 
     @Test fun nativeBrushTraversesTileBoundaryAndReopensFortyThousandCanvas() {
         val path = File(folder.root, "large.atj")
-        SparseTileJournal.open(path, 40_000, 40_000).use { store ->
+        SparseTileJournal.open(path, 40_000, 40_000, premultiplied = true).use { store ->
             val engine = SparseTileBrushEngine(store)
             assertTrue(engine.paint(9, stroke(BrushType.ROUND_BRUSH, 39_918f, 39_918f)) >= 2)
             assertTrue(store.tileCount in 1..4)
@@ -38,7 +38,7 @@ class SparseTileBrushTest {
                 engine.paint(9, stroke(BrushType.SMUDGE, 39_918f, 39_918f))
             }
         }
-        SparseTileJournal.open(path, 40_000, 40_000).use { store ->
+        SparseTileJournal.open(path, 40_000, 40_000, premultiplied = true).use { store ->
             val image = SparseTileBrushEngine(store).viewport(39_900,39_900,100,100,listOf(SparseTileBrushEngine.LayerView(9)))
             assertTrue((image.getPixel(18,18) ushr 24) != 0)
             image.recycle()
@@ -48,7 +48,7 @@ class SparseTileBrushTest {
     @Test fun tileOutputEqualsConventionalBitmapForSeamCrossingInkAndEraser() {
         val path = File(folder.root, "compare.atj")
         val normal = Bitmap.createBitmap(520, 520, Bitmap.Config.ARGB_8888)
-        SparseTileJournal.open(path, 520, 520).use { store ->
+        SparseTileJournal.open(path, 520, 520, premultiplied = true).use { store ->
             val engine = SparseTileBrushEngine(store)
             val ink = stroke(BrushType.ROUND_BRUSH, 247f, 247f)
             val erase = stroke(BrushType.ERASER_PARTIAL, 251f, 248f, "eraser")
@@ -56,10 +56,28 @@ class SparseTileBrushTest {
                 StrokeRasterizer.renderStroke(normal, record, prngSeed = 12)
                 engine.paint(0, record, seed = 12)
                 val image = engine.viewport(0,0,520,520,listOf(SparseTileBrushEngine.LayerView(0)))
-                assertTrue("Tile seam or brush result differs", normal.sameAs(image))
+                if (!normal.sameAs(image)) {
+                    val expected = IntArray(520 * 520)
+                    val actual = IntArray(expected.size)
+                    normal.getPixels(expected, 0, 520, 0, 0, 520, 520)
+                    image.getPixels(actual, 0, 520, 0, 0, 520, 520)
+                    val differences = expected.indices.filter { expected[it] != actual[it] }
+                    fail("Tile seam or brush result differs after ${record.strokeId}, ARGB mismatches=${differences.size}, sample=" +
+                        differences.take(8).joinToString { i -> "(${i % 520},${i / 520}):${expected[i].toUInt().toString(16)}/${actual[i].toUInt().toString(16)}" })
+                }
                 image.recycle()
             }
         }
         normal.recycle()
+    }
+    @Test fun premultipliedNativeRoundTripPreservesBytesOfTranslucentStroke() {
+        val original = Bitmap.createBitmap(259, 257, Bitmap.Config.ARGB_8888)
+        StrokeRasterizer.renderStroke(original, stroke(BrushType.ROUND_BRUSH, 100.4f, 100.8f))
+        val raw = IntArray(259 * 257)
+        com.pashkite.artium.core.drawing.layer.NativeRasterPixels.read(original, raw, 259)
+        val restored = Bitmap.createBitmap(259, 257, Bitmap.Config.ARGB_8888)
+        com.pashkite.artium.core.drawing.layer.NativeRasterPixels.write(restored, raw)
+        assertTrue(original.sameAs(restored))
+        original.recycle(); restored.recycle()
     }
 }
