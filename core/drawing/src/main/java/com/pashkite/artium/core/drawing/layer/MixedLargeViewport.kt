@@ -32,6 +32,7 @@ internal class MixedLargeViewport(
     private val tightMaskedSources:Boolean=true,
     private val tightClippingSources:Boolean=true,
     compactVectorCache:Boolean=true,
+    verifiedStoreIds:Pair<java.util.UUID,java.util.UUID>?=null,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -80,7 +81,8 @@ internal class MixedLargeViewport(
         private set
     init {
         require(raster.premultiplied && raster.isManaged && vector.lineartOnly)
-        require(raster.boundIdentity==null && vector.boundIdentity==null) {
+        require(if(verifiedStoreIds==null) raster.boundIdentity==null && vector.boundIdentity==null
+            else raster.boundIdentity==verifiedStoreIds.first && vector.boundIdentity==verifiedStoreIds.second) {
             "Bound mixed stores require verified pair ownership"
         }
     }

@@ -799,4 +799,50 @@ class MixedLargeViewportTest {
             }
         }
     }
+
+    @Test fun boundDocumentPreflightsBothStoresBeforeAnyRecoveryAndRestoresExactPixels() {
+        val a=File(folder.root,"a.mixlab");val b=File(folder.root,"b.mixlab")
+        var expected=IntArray(0)
+        val row=stroke("paired","lineart",0xff5544bb,0).copy(renderedPoints=listOf(Vec2(90f,110f),Vec2(150f,170f)))
+        BoundMixedDocument.create(a,40_000,40_000).use { doc ->
+            val layout=doc.snapshot()
+            val paint=checkNotNull(layout.entries[0].rasterId)
+            doc.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(paint,0,0),
+                IntArray(SparseTileJournal.PIXELS){0xffaabbcc.toInt()})))
+            doc.appendVector(listOf(row))
+            doc.replaceLayout(layout.revision,layout.entries.map { if(it.vectorId!=null) it.copy(opacity=.7f) else it })
+            val bitmap=doc.render(0,0,512,512)
+            try { expected=pixels(bitmap) } finally { bitmap.recycle() }
+            assertTrue(runCatching { BoundMixedDocument.open(a).close() }.isFailure)
+        }
+        BoundMixedDocument.create(b,40_000,40_000).close()
+        val raster=File(a,"paint.atj");val vector=File(a,"ink.avdb");val binding=File(a,"binding.amb")
+        val originalRaster=raster.readBytes();val originalVector=vector.readBytes();val originalBinding=binding.readBytes()
+        assertTrue(runCatching { BoundMixedDocument.create(a,40_000,40_000).close() }.isFailure)
+        assertArrayEquals(originalBinding,binding.readBytes())
+        // Same dims, valid foreign UUID, and torn raster suffix: reject pair
+        // before recovering even the otherwise valid raster.
+        vector.writeBytes(File(b,"ink.avdb").readBytes())
+        raster.appendBytes(byteArrayOf(1,2,3))
+        val wrongVector=vector.readBytes();val torn=raster.readBytes()
+        assertTrue(runCatching { BoundMixedDocument.open(a).close() }.isFailure)
+        assertArrayEquals(torn,raster.readBytes());assertArrayEquals(wrongVector,vector.readBytes())
+        vector.writeBytes(originalVector)
+        val badBinding=originalBinding.copyOf().apply { this[9]=(this[9].toInt() xor 1).toByte() }
+        binding.writeBytes(badBinding)
+        assertTrue(runCatching { BoundMixedDocument.open(a).close() }.isFailure)
+        assertArrayEquals(torn,raster.readBytes());assertArrayEquals(badBinding,binding.readBytes())
+        binding.writeBytes(originalBinding)
+        BoundMixedDocument.open(a).use { doc ->
+            val actual=doc.render(0,0,512,512)
+            try { assertArrayEquals(expected,pixels(actual)) } finally { actual.recycle() }
+            assertEquals(1L,doc.snapshot().revision)
+            assertTrue(runCatching { doc.appendVector(listOf(row.copy(strokeId="wrong",layerId="unbound"))) }.isFailure)
+        }
+        assertArrayEquals(originalRaster,raster.readBytes())
+        val incomplete=File(folder.root,"incomplete.mixlab").apply { mkdir() }
+        assertTrue(runCatching { BoundMixedDocument.open(incomplete).close() }.isFailure)
+        assertTrue(runCatching { BoundMixedDocument.create(incomplete,40_000,40_000).close() }.isFailure)
+        assertEquals(0,incomplete.listFiles()!!.size)
+    }
 }

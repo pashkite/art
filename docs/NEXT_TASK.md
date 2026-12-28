@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 37단계 이후
+
+- ADR-0072: private bound .mixlab pair manifest와 양쪽 read-only preflight/owner lock, native53 PASS. 잘못된 pair raster torn recovery 이전 거부, exact reopen, no auto reset.
+- 다음: 기존 debug VectorCanvasLab/LargeCanvasLab의 UI 패턴을 바탕으로 bound mixed owner를 단일 background worker에서 운영하는 격리 debug-only mixed lab 화면. 실제 raster/vector 선택·touch/edit/render/reopen, 사용자 문서·일반 Studio 한도 유지, global atomic undo/paired checkpoint가 아직 없음을 표시. 실기기 10ms 검증 별도.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 36단계 이후
 
 - ADR-0071: 새 bound-only raster/vector UUID primitive, read-only mode preflight 및 no reset. Native52 PASS (최초 WAL byte 변경 실패 수정), 정확한 reopen 및 wrong mode/identity no byte mutation 검증.
