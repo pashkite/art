@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 부분 work clear (ADR-0077)
+
+48/48 actual exact/native58 PASS; cold hotspot p50 217~239ms, overall p95 353~375ms. 실제 Android 신규 경로/물리 S Pen 미검증. 혼합 UI는 저장 중 입력 대기, 글로벌 undo 및 normal Studio 미완.
+
 ## 2026-12-29 좁은 cold tile 전달 (ADR-0076)
 
 Native57, actual 48/48 exact; 24회 native read 약0.20GB. Hotspot cold p50 252~254ms, p95 510~574ms로 10ms 미충족; Android CI와 물리 S Pen 미검증.

@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 42단계 (ADR-0077)
+
+공유 work surface 전체 clear 대신 직전 보수 brush damage 사각형만 clear. 24회 clear 50.53억→1,914만 픽셀(-99.62%), 48/48 exact/native58 PASS. Hotspot cold median 265~283→217~239ms, 전체 p95 382~419→353~375ms. Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 41단계 (ADR-0076)
 
 보수적 실제 그려진 영역만 native 전달(unknown/seed/넓은 영역 full fallback). 24회 3.38GB→0.20GB, 기존 apron 대비 약99.1% 절감, 48/48 픽셀 동일/native57 PASS. Hotspot cold median 약307→252~254ms, 전체 p95 424~439→367~409ms. Android CI 대기.
