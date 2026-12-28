@@ -139,3 +139,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0060: 4096 specs, 101303 actual 24-point vector strokes async 제출 p95 .00556ms이나 최종 cold 화면 준비 약898ms. 일반 Studio UI 미연동, 쓰기 전 invalidation 소유자 계약·cross-file atomic 및 실제 기기 입력 검증 남음. RNG/원형 stamp fast experiment는 p95 회귀로 미채택.
 
 - ADR-0061: 4096 specs/101303 actual records spatial admission p95 5.43ms이나 전체 cold p95 301.80ms; tail 개선 없음, 개별 source raster/composite 및 밀집 brush 비용 남음. 기존 store index 자동 migration 하지 않음.
+
+- ADR-0062: tight source bitmap crop preserves exact pixels; mask/clipping still full viewport; cumulative source output pixels are not peak memory. Full cold mixed p95 255.48ms remains above10ms, physical S Pen and ordinary Studio integration not verified.

@@ -208,6 +208,15 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(MixedLargeViewport(raster,vector,viewportFirstAdmission=false).render(many,0,0,512,512).consume(),
                             MixedLargeViewport(raster,vector).render(many,0,0,512,512).consume())
                         Log.i("ArtiumDeviceTest","mixed device: viewport-first candidate index pixelIdentical=true")
+                        val simple=listOf(rasterLayer.copy(maskRasterId=null,clipping=false),
+                            vectorLayer.copy(maskRasterId=null,clipping=false))
+                        val fullSource=MixedLargeViewport(raster,vector,tightVectorSources=false)
+                        val tightSource=MixedLargeViewport(raster,vector)
+                        assertArrayEquals(fullSource.render(simple,2,2,512,512).consume(),
+                            tightSource.render(simple,2,2,512,512).consume())
+                        assertTrue(tightSource.lastVectorSourcePixels<fullSource.lastVectorSourcePixels)
+                        Log.i("ArtiumDeviceTest","mixed device: exact tight vector crop pixelIdentical=true")
+
 
                         val offscreenBase=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("far-layer"))
                         val remoteOrder=listOf(rasterLayer,offscreenBase,vectorLayer)

@@ -59,7 +59,35 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val prefetchColdTiles:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
-    private data class Tile(val pixels:IntArray,val revision:Long,val state:Long)
+    private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
+        val width get()=right-left
+        val height get()=bottom-top
+        fun intersection(other:PixelRect):PixelRect? {
+            val l=maxOf(left,other.left);val t=maxOf(top,other.top)
+            val r=minOf(right,other.right);val b=minOf(bottom,other.bottom)
+            return if(l<r && t<b) PixelRect(l,t,r,b) else null
+        }
+        fun union(other:PixelRect)=PixelRect(minOf(left,other.left),minOf(top,other.top),
+            maxOf(right,other.right),maxOf(bottom,other.bottom))
+    }
+    private class TilePixels(val pixels:IntArray,knownEmpty:Boolean) {
+        // Only tight rendering needs bounds; scan once per immutable tile
+        // and reuse through history/revision aliases. Alpha-zero is transparent.
+        val ink:PixelRect? by lazy(LazyThreadSafetyMode.NONE) {
+            if(knownEmpty) null else {
+                var l=SIDE;var t=SIDE;var r=0;var b=0
+                for(y in 0 until SIDE) for(x in 0 until SIDE) {
+                    if(pixels[y*SIDE+x] ushr 24==0) continue
+                    l=minOf(l,x);t=minOf(t,y);r=maxOf(r,x+1);b=maxOf(b,y+1)
+                }
+                if(l<r && t<b) PixelRect(l,t,r,b) else null
+            }
+        }
+    }
+    private data class Tile(val content:TilePixels,val revision:Long,val state:Long) {
+        val pixels get()=content.pixels
+    }
+    data class TightBitmap(val bitmap:Bitmap,val left:Int,val top:Int)
     private data class StateKey(val key:Key,val state:Long)
     private val cache=LinkedHashMap<Key,Tile>(16,.75f,true)
     private val priorStates=LinkedHashMap<StateKey,Tile>(16,.75f,true)
@@ -146,22 +174,24 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     }
 
     private fun tile(key:Key,scratch:Scratch,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent: () -> Boolean,
-                     prefetched:List<Candidate>?):IntArray {
+                     prefetched:List<Candidate>?):Tile {
         val old=cache[key]
         val revision=cacheRevision
         val state=cacheState
         if(historyReuse) {
             if(old?.state==state) {
-                cache[key]=Tile(old.pixels,revision,state)
+                val updated=old.copy(revision=revision,state=state)
+                cache[key]=updated
                 if(old.revision!=revision) lastHistoryTiles++
-                return old.pixels
+                return updated
             }
             val restored=priorStates[StateKey(key,state)]
             if(restored!=null) {
                 ensureCurrent(isCurrent)
-                publish(key,Tile(restored.pixels,revision,state),old)
+                val updated=restored.copy(revision=revision,state=state)
+                publish(key,updated,old)
                 lastHistoryTiles++
-                return restored.pixels
+                return updated
             }
         }
         val left=key.col*SIDE;val top=key.row*SIDE
@@ -173,8 +203,9 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     it.left<=left+w && it.right>=left && it.top<=top+h && it.bottom>=top
                 } ?: true)
             }) {
-                cache[key]=Tile(old.pixels,revision,state)
-                return old.pixels
+                val updated=old.copy(revision=revision,state=state)
+                cache[key]=updated
+                return updated
             }
         }
         lastRenderedTiles++
@@ -228,53 +259,80 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             } ?: seed?.copyInto(pixels)
         }
         ensureCurrent(isCurrent)
-        publish(key,Tile(pixels,revision,state),old)
-        return pixels
+        val content=if(work==null && seed!=null) checkNotNull(old).content else TilePixels(pixels,work==null)
+        return Tile(content,revision,state).also { publish(key,it,old) }
     }
 
     private fun ensureCurrent(isCurrent: () -> Boolean) {
         if (!isCurrent()) throw java.util.concurrent.CancellationException("Superseded viewport")
     }
 
-    fun render(layer: String, left: Int, top: Int, width: Int, height: Int,
-               documentWidth: Int, documentHeight: Int, isCurrent: () -> Boolean = { true }): Bitmap = synchronized(store) {
+    fun render(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
+               isCurrent:()->Boolean={true}):Bitmap =
+        checkNotNull(renderRegion(layer,left,top,width,height,documentWidth,documentHeight,false,isCurrent)).bitmap
+
+    /** Source-over layers without masks/clipping can composite the smallest
+     * actual alpha extent. Exact canonical tiles are unchanged. Null is empty.
+     * Limit the extra retained tile references to the bounded mixed viewport.
+     */
+    fun renderTight(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
+                    isCurrent:()->Boolean={true}):TightBitmap? {
+        require(width.toLong()*height<=1024L*1024)
+        return renderRegion(layer,left,top,width,height,documentWidth,documentHeight,true,isCurrent)
+    }
+
+    private fun renderRegion(layer:String,left:Int,top:Int,width:Int,height:Int,documentWidth:Int,documentHeight:Int,
+                             tight:Boolean,isCurrent:()->Boolean):TightBitmap?=synchronized(store) {
         ensureCurrent(isCurrent)
         require(documentWidth in 1..65_536 && documentHeight in 1..65_536)
         require(width in 1..2048 && height in 1..2048 &&
             left in 0..documentWidth-width && top in 0..documentHeight-height)
         val revision=store.currentRevision()
         if(cacheRevision!=revision) {
-            // Each bounded cache entry retains its actual revision until successfully
-            // read or replayed. Do not advance dirty tiles after a cancelled render.
-            // Bound increases can change the SQL query margin, but not the fixed raster origin.
             layerMargins.clear()
             cacheRevision=revision
             cacheState=store.currentRenderState()
         }
-        lastRenderedTiles=0
-        lastReplayedTiles=0
-        lastHistoryTiles=0
+        lastRenderedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
-        lastDecodedRecords=0; lastReusedRecords=0
+        lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
         val prefetched=prefetch(layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
-        val pixels=IntArray(width*height)
-        Scratch().use { scratch ->
-        for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
-            ensureCurrent(isCurrent)
-            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent,prefetched)
-            val x0=maxOf(left,col*SIDE);val y0=maxOf(top,row*SIDE)
-            val x1=minOf(left+width,(col+1)*SIDE);val y1=minOf(top+height,(row+1)*SIDE)
-            for(y in y0 until y1) {
-                val start=(y-row*SIDE)*SIDE+x0-col*SIDE
-                src.copyInto(pixels,(y-top)*width+x0-left,start,start+x1-x0)
+        val view=PixelRect(left,top,left+width,top+height)
+        val fullPixels=if(tight) null else IntArray(width*height)
+        data class Piece(val col:Int,val row:Int,val tile:Tile)
+        val pieces=ArrayList<Piece>()
+        var union:PixelRect?=null
+        fun copyTile(src:IntArray,col:Int,row:Int,dest:IntArray,rect:PixelRect) {
+            val area=rect.intersection(PixelRect(col*SIDE,row*SIDE,(col+1)*SIDE,(row+1)*SIDE)) ?: return
+            for(y in area.top until area.bottom) {
+                val start=(y-row*SIDE)*SIDE+area.left-col*SIDE
+                src.copyInto(dest,(y-rect.top)*rect.width+area.left-rect.left,start,start+area.width)
             }
         }
+        Scratch().use { scratch ->
+            for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
+                ensureCurrent(isCurrent)
+                val tile=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent,prefetched)
+                if(fullPixels!=null) copyTile(tile.pixels,col,row,fullPixels,view)
+                else tile.content.ink?.let { ink ->
+                    val doc=PixelRect(col*SIDE+ink.left,row*SIDE+ink.top,col*SIDE+ink.right,row*SIDE+ink.bottom)
+                    doc.intersection(view)?.let { region ->
+                        union=union?.union(region) ?: region
+                        pieces+=Piece(col,row,tile)
+                    }
+                }
+            }
         }
         ensureCurrent(isCurrent)
         lastDecodedRecords=memo.decoded+(prefetched?.size ?: 0); lastReusedRecords=memo.reused
-        val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+        val rect=if(tight) union ?: return@synchronized null else view
+        val pixels=fullPixels ?: IntArray(rect.width*rect.height).also { dest ->
+            pieces.forEach { ensureCurrent(isCurrent);copyTile(it.tile.pixels,it.col,it.row,dest,rect) }
+        }
+        ensureCurrent(isCurrent)
+        val out=Bitmap.createBitmap(rect.width,rect.height,Bitmap.Config.ARGB_8888)
         try { NativeRasterPixels.write(out,pixels,fast=fastNativePixels) } catch(t:Throwable) { out.recycle();throw t }
-        out
+        TightBitmap(out,rect.left,rect.top)
     }
 }

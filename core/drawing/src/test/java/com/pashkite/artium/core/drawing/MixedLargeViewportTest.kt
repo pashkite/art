@@ -459,4 +459,50 @@ class MixedLargeViewportTest {
             }
         }
     }
+    @Test fun tightVectorSourceCropsMatchFullForEveryBlendAndEdgePan() {
+        SparseTileJournal.open(File(folder.root,"tight.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint");val mask=r.addLayer("mask")
+            installRaster(r,a,0);installRaster(r,mask,2)
+            DiskVectorStrokeStore.create(File(folder.root,"tight.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val first=stroke("tight-a","v1",0x995577cc,0).copy(
+                    renderedPoints=listOf(Vec2(originX+40f,originY+30f),Vec2(originX+75f,originY+55f)))
+                val second=stroke("tight-b","v2",0xaaee5522,0).copy(
+                    renderedPoints=listOf(Vec2(originX+53f,originY+42f),Vec2(originX+85f,originY+66f)))
+                v.append(listOf(first,second))
+                val full=MixedLargeViewport(r,v,tightVectorSources=false)
+                val tight=MixedLargeViewport(r,v)
+                val aLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a))
+                val firstLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),opacity=.66f)
+                val secondLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v2"),opacity=.43f)
+                fun verify(layers:List<MixedLargeViewport.Layer>,x:Int=originX,y:Int=originY,background:Int=0):IntArray {
+                    val a=full.render(layers,x,y,w,h,background);val b=tight.render(layers,x,y,w,h,background)
+                    return try { pixels(a).also { assertArrayEquals(it,pixels(b)) } } finally { a.recycle();b.recycle() }
+                }
+                for(mode in BlendModeType.entries) {
+                    verify(listOf(aLayer,firstLayer,secondLayer.copy(blend=mode)))
+                    assertTrue(tight.lastVectorSourcePixels<full.lastVectorSourcePixels/4)
+                    verify(listOf(aLayer,firstLayer,secondLayer.copy(blend=mode)),originX+3,originY+7,Color.WHITE)
+                }
+                val layers=listOf(aLayer,firstLayer,secondLayer)
+                val original=verify(layers)
+                v.remove(first.strokeId)
+                assertFalse(original.contentEquals(verify(layers)))
+                assertTrue(v.undo());assertArrayEquals(original,verify(layers))
+                assertTrue(v.redo());verify(layers)
+                // Mask and clipping depend on full source/base semantics; fall back.
+                verify(listOf(aLayer,secondLayer.copy(maskRasterId=mask)))
+                assertEquals(w.toLong()*h,tight.lastVectorSourcePixels)
+                verify(listOf(aLayer,secondLayer.copy(clipping=true)))
+                assertEquals(w.toLong()*h,tight.lastVectorSourcePixels)
+                // Partial edge document tile and empty crop.
+                val edge=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("edge"))
+                v.append(listOf(second.copy(strokeId="edge",layerId="edge",renderedPoints=
+                    listOf(Vec2(39_998f,39_998f),Vec2(39_999f,39_999f)))))
+                verify(listOf(edge),39_700,39_760)
+                assertTrue(tight.lastVectorSourcePixels<w*h)
+                val empty=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("empty"))
+                verify(listOf(empty));assertEquals(0L,tight.lastVectorSourcePixels)
+            }
+        }
+    }
 }

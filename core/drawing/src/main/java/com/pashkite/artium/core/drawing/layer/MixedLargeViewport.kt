@@ -26,6 +26,7 @@ internal class MixedLargeViewport(
     private val cacheVectorAdmission:Boolean=false,
     replayVectorAppends:Boolean=true,
     private val viewportFirstAdmission:Boolean=true,
+    private val tightVectorSources:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -59,6 +60,8 @@ internal class MixedLargeViewport(
     internal var lastSourcesRendered=0
         private set
     internal var lastSourcesSkipped=0
+        private set
+    internal var lastVectorSourcePixels=0L
         private set
     init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
 
@@ -140,7 +143,7 @@ internal class MixedLargeViewport(
                 if(!isCurrent()) throw CancellationException("Superseded mixed viewport")
             }
             checkCurrent()
-            lastSourcesRendered=0; lastSourcesSkipped=0
+            lastSourcesRendered=0; lastSourcesSkipped=0;lastVectorSourcePixels=0
             val occupied=if(skipEmptySources) {
                 val relevant=HashSet<Long>()
                 ordered.forEach { layer ->
@@ -199,7 +202,24 @@ internal class MixedLargeViewport(
                         continue
                     }
                     lastSourcesRendered++
+                    // Tight vector crops are only valid when no clipping base
+                    // is needed anywhere in the stack and this source has no mask.
+                    // The original full-source path is kept for all other cases.
+                    val vectorSource=layer.source as? Source.Vector
+                    if(tightVectorSources && vectorSource!=null && !needsBase && layer.maskRasterId==null) {
+                        val tight=viewport.renderTight(vectorSource.layerId,left,top,width,height,
+                            raster.width,raster.height,isCurrent) ?: continue
+                        try {
+                            checkCurrent()
+                            lastVectorSourcePixels+=tight.bitmap.width.toLong()*tight.bitmap.height
+                            paint.alpha=(layer.opacity*255f).roundToInt().coerceIn(0,255)
+                            paint.blendMode=LayerCompositor.toAndroidBlendMode(layer.blend)
+                            canvas.drawBitmap(tight.bitmap,(tight.left-left).toFloat(),(tight.top-top).toFloat(),paint)
+                        } finally { tight.bitmap.recycle() }
+                        continue
+                    }
                     var own:Bitmap?=picture(layer.source)
+                    if(vectorSource!=null) lastVectorSourcePixels+=width.toLong()*height
                     try {
                         checkCurrent()
                         layer.maskRasterId?.let { maskId ->
