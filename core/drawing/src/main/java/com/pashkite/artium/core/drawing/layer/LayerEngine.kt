@@ -407,7 +407,7 @@ object LayerCompositor {
         return result
     }
 
-    private fun applyClipping(source: Bitmap, base: Bitmap): Bitmap {
+    internal fun applyClipping(source: Bitmap, base: Bitmap): Bitmap {
         val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         canvas.drawBitmap(source, 0f, 0f, null)
