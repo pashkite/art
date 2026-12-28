@@ -28,8 +28,8 @@ class VectorCanvasLabActivity : Activity() {
     private var disposed=false
     private var busy=false
     private var ready=false
-    private var x=0
-    private var y=0
+    private var originX=0
+    private var originY=0
     private lateinit var status:TextView
     private lateinit var surface:Surface
     private val buttons=ArrayList<Button>()
@@ -59,7 +59,7 @@ class VectorCanvasLabActivity : Activity() {
         }
         button("취소","vector_lab_undo") { submit("취소") { it.undo() } }
         button("다시","vector_lab_redo") { submit("다시") { it.redo() } }
-        button("오른쪽","vector_lab_pan") { navigate(x+SIDE,y) }
+        button("오른쪽","vector_lab_pan") { navigate(originX+SIDE,originY) }
         button("처음","vector_lab_origin") { navigate(0,0) }
         button("끝","vector_lab_far") { navigate(DOC-SIDE,DOC-SIDE) }
         root.addView(HorizontalScrollView(this).apply { addView(toolbar) })
@@ -74,7 +74,7 @@ class VectorCanvasLabActivity : Activity() {
     }
 
     private fun navigate(nx:Int,ny:Int) {
-        x=nx.coerceIn(0,DOC-SIDE); y=ny.coerceIn(0,DOC-SIDE)
+        originX=nx.coerceIn(0,DOC-SIDE); originY=ny.coerceIn(0,DOC-SIDE)
         ready=false
         surface.frame=null
         surface.invalidate()
@@ -83,7 +83,7 @@ class VectorCanvasLabActivity : Activity() {
 
     private fun submit(label:String, edit:(VectorLabSession)->Any?={null}) {
         if(busy || disposed) return
-        val ox=x; val oy=y
+        val ox=originX; val oy=originY
         busy=true; buttons.forEach { it.isEnabled=false }
         status.text="$label 중"
         worker.execute {
@@ -167,8 +167,10 @@ class VectorCanvasLabActivity : Activity() {
             if(b.width()<=0f) return
             val sx=if(h==null) event.getX(i) else event.getHistoricalX(i,h)
             val sy=if(h==null) event.getY(i) else event.getHistoricalY(i,h)
-            val px=(x+(sx-b.left)*SIDE/b.width()).coerceIn(x.toFloat(),(x+SIDE-1).toFloat())
-            val py=(y+(sy-b.top)*SIDE/b.height()).coerceIn(y.toFloat(),(y+SIDE-1).toFloat())
+            // View.x/y are positions in its parent, NOT the document origin.
+            // Use distinctly named outer coordinates for mapping input and preview.
+            val px=(originX+(sx-b.left)*SIDE/b.width()).coerceIn(originX.toFloat(),(originX+SIDE-1).toFloat())
+            val py=(originY+(sy-b.top)*SIDE/b.height()).coerceIn(originY.toFloat(),(originY+SIDE-1).toFloat())
             fun axis(a:Int)=if(h==null)event.getAxisValue(a,i) else event.getHistoricalAxisValue(a,i,h)
             val tool=when(event.getToolType(i)) {
                 MotionEvent.TOOL_TYPE_STYLUS -> StylusToolType.STYLUS
@@ -182,8 +184,8 @@ class VectorCanvasLabActivity : Activity() {
                 event.device?.getMotionRange(MotionEvent.AXIS_PRESSURE,event.source)!=null,
                 event.device?.getMotionRange(MotionEvent.AXIS_TILT,event.source)!=null,
                 event.device?.getMotionRange(MotionEvent.AXIS_ORIENTATION,event.source)!=null))
-            val vx=b.left+(px-x)*b.width()/SIDE
-            val vy=b.top+(py-y)*b.height()/SIDE
+            val vx=b.left+(px-originX)*b.width()/SIDE
+            val vy=b.top+(py-originY)*b.height()/SIDE
             if(points.size==1) path.moveTo(vx,vy) else path.lineTo(vx,vy)
         }
         private fun reset() { points.clear(); path.reset(); pointer=-1; invalidate() }

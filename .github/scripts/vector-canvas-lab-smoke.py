@@ -32,6 +32,7 @@ def wait(label, coordinate=None):
             if label in last and (coordinate is None or coordinate in last):
                 match = re.search(r"pixels (\d+) · SHA ([a-f0-9]{64})", last)
                 if match:
+                    print(last, flush=True)
                     return nodes, (int(match[1]), match[2])
         except (subprocess.CalledProcessError, ET.ParseError):
             pass
@@ -68,6 +69,15 @@ def main(apk):
     tap(nodes, "vector_lab_pan")
     nodes, blank = wait("이동 완료", "X 512 / Y 0")
     assert blank == baseline
+    # Actual non-zero document origin: the stroke must appear in the panned viewport,
+    # not in the initial viewport or at the View's position in its parent.
+    cx, cy = center(nodes["vector_lab_surface"])
+    adb("shell", "input", "swipe", str(cx-30), str(cy-40), str(cx+30), str(cy+40), "300")
+    nodes, panned_ink = wait("획 저장 완료", "X 512 / Y 0")
+    assert panned_ink[0] > 0 and panned_ink != baseline
+    tap(nodes, "vector_lab_undo")
+    nodes, panned_undone = wait("취소 완료", "X 512 / Y 0")
+    assert panned_undone == baseline
     tap(nodes, "vector_lab_origin")
     nodes, returned = wait("이동 완료", "X 0 / Y 0")
     assert returned == drawn
