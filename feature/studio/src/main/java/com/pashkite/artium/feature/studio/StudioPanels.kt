@@ -417,9 +417,14 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("레이어 ${canvas.layers.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { viewModel.addLayer(LayerType.RASTER) }) { Text("＋ 레이어") }
-            TextButton(onClick = { viewModel.addLayer(LayerType.VECTOR) }) { Text("＋ 벡터") }
+            TextButton(enabled = canvas.layers.size < 64, onClick = { viewModel.addLayer(LayerType.RASTER) }) { Text("＋ 래스터") }
+            TextButton(enabled = canvas.layers.size < 64, onClick = { viewModel.addLayer(LayerType.VECTOR) }) { Text("＋ 벡터") }
         }
+        TextButton(
+            onClick = viewModel::addOneTapColoringLayer,
+            enabled = canvas.layers.size < 64,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        ) { Text("선화 아래 채색 레이어 추가") }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(canvas.layers.reversed(), key = { it.id }) { layer ->
                 val active = canvas.activeLayerId == layer.id

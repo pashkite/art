@@ -1344,7 +1344,7 @@ class StudioViewModel(
 
     fun addLayer(type: LayerType) {
         val layers = drawingController.state.value.layers
-        if (layers.size >= 64) return
+        if (layers.size >= 64) { banner("레이어는 최대 64개까지 만들 수 있습니다."); return }
         val label = when (type) {
             LayerType.RASTER -> "래스터 ${layers.size + 1}"
             LayerType.VECTOR -> "벡터 선화 ${layers.size + 1}"
@@ -1370,7 +1370,10 @@ class StudioViewModel(
     }
 
     fun addOneTapColoringLayer() {
-        drawingController.addRasterLayerForColoring()
+        if (drawingController.addRasterLayerForColoring() == null) {
+            banner("레이어는 최대 64개까지 만들 수 있습니다.")
+            return
+        }
         notifyCanvasEdited()
         _uiState.value = _uiState.value.copy(statusBannerKo = "선화 아래에 채색용 래스터 레이어를 추가했습니다.")
     }

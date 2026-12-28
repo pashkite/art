@@ -711,8 +711,10 @@ class DrawingEngineController(
     /**
      * 1-tap "Add Raster Layer" helper for coloring beneath vector lineart (STUDIO_SPEC S05; B14).
      */
-    fun addRasterLayerForColoring(name: String = "채색 레이어"): String {
+    fun addRasterLayerForColoring(name: String = "채색 레이어"): String? {
         val current = _state.value
+        // Match the .artium v1 admission limit; never create an artwork that cannot be reopened.
+        if (current.layers.size >= 64) return null
         val activeIdx = current.layers.indexOfFirst { it.id == current.activeLayerId }.coerceAtLeast(0)
         val newId = ArtiumId.newUuid()
         execute(
