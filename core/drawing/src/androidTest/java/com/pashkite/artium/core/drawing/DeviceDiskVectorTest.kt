@@ -630,4 +630,26 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","ATP3 bound raster durable receipt edit undo redo reopen exact")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceBoundRasterMemoryStageAndFileFallbackAreByteIdentical() {
+        val dir=File(context.cacheDir,"raster-stage-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val a=File(dir,"file.atj");val b=File(dir,"memory.atj");val id=UUID.randomUUID()
+            val op1=UUID.randomUUID();val op2=UUID.randomUUID()
+            val random=java.util.Random(93)
+            val small=listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){-1}))
+            val large=List(7) { n -> SparseTileJournal.Edit(SparseTileJournal.Key(0,n+1,0),
+                IntArray(SparseTileJournal.PIXELS) { random.nextInt() or 0xff000000.toInt() }) }
+            for((path,fast) in listOf(a to false,b to true)) {
+                SparseTileJournal.open(path,40_000,40_000,premultiplied=true,boundIdentity=id,createBound=true,
+                    receiptEnabled=true,memoryStage=fast).use { r ->
+                    r.commit(small,op1);r.commit(large,op2)
+                    assertEquals(SparseTileJournal.CommitReceipt(2,op2),r.commitReceipt())
+                }
+            }
+            assertArrayEquals(a.readBytes(),b.readBytes())
+            assertFalse(dir.listFiles()!!.any { it.extension=="stage" })
+            Log.i("ArtiumDeviceTest","bounded raster in-memory stage and file spill byteIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

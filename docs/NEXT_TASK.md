@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 46단계 이후
+
+- ADR-0081 compressed raster stage ≤1 MiB in-memory, overflow temp file, native63 PASS, 480 actual 24-point brush pairs journal byte identical/reopen pixels exact. p95 10.06→9.16 / 15.18→14.17ms (display 제외).
+- 다음: reuse bounded raster codec work arrays/deflater 여부 실제 검증, single-store mixed action intent/recovery 및 글로벌 history. Normal Studio와 실제 S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 45단계 이후
 
 - ADR-0080 ATP3 raster transaction receipt, AMB2 pair mode preflight, native62 PASS; 480 paired fsync edits exact. Android CI 대기.
