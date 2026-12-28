@@ -652,4 +652,30 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","bounded raster in-memory stage and file spill byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceRasterReusableEncoderIsByteIdenticalAfterInvalidInput() {
+        val dir=File(context.cacheDir,"raster-codec-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val a=File(dir,"fresh.atj");val b=File(dir,"reuse.atj");val id=UUID.randomUUID()
+            val op1=UUID.randomUUID();val op2=UUID.randomUUID();val op3=UUID.randomUUID()
+            val random=java.util.Random(997)
+            val first=List(4) { n -> SparseTileJournal.Edit(SparseTileJournal.Key(0,n,0),
+                IntArray(SparseTileJournal.PIXELS) { random.nextInt() or 0xff000000.toInt() }) }
+            val second=List(4) { n -> SparseTileJournal.Edit(SparseTileJournal.Key(0,n,0),
+                IntArray(SparseTileJournal.PIXELS) { i->if(i%67==n) 0x80402010.toInt() else 0x00123456 }) }
+            for((file,fast) in listOf(a to false,b to true)) {
+                SparseTileJournal.open(file,40_000,40_000,premultiplied=true,boundIdentity=id,
+                    createBound=true,receiptEnabled=true,reuseEncoder=fast).use { r ->
+                    r.commit(first,op1)
+                    val before=r.bytesOnDisk
+                    assertTrue(runCatching { r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),
+                        IntArray(SparseTileJournal.PIXELS){i->if(i==65_535) 0x10203040 else -1})),op2) }.isFailure)
+                    assertEquals(before,r.bytesOnDisk);r.commit(second,op3)
+                    assertEquals(SparseTileJournal.CommitReceipt(2,op3),r.commitReceipt())
+                }
+            }
+            assertArrayEquals(a.readBytes(),b.readBytes())
+            Log.i("ArtiumDeviceTest","reusable raster encoder detached compressed output byteIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

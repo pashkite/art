@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 47단계 이후
+
+- ADR-0082 reuse one bounded encoder raw/output/Deflater, Native64 PASS, 480 brush pairs exact. Host caller allocation 726→560MB per240, p95 16.67→11.56 /13.71→10.57ms; display 제외.
+- 다음: shared vector output arrays/native transfer scratch로 반복 allocation 축소 (detached bitmap·transparent gaps·정확성 필수), single-store mixed intent/recovery. Normal Studio와 실제 S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 46단계 이후
 
 - ADR-0081 compressed raster stage ≤1 MiB in-memory, overflow temp file, native63 PASS, 480 actual 24-point brush pairs journal byte identical/reopen pixels exact. p95 10.06→9.16 / 15.18→14.17ms (display 제외).
