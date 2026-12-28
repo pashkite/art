@@ -51,6 +51,21 @@ def tap(nodes, key):
     adb("shell", "input", "tap", str(x), str(y))
 
 
+def select_mode(nodes, key, expected):
+    # Input may land before the previous layout has settled. Verify the public
+    # selected-mode label via accessibility and retry a missed tap, not a save.
+    for _ in range(3):
+        tap(nodes, key)
+        for _ in range(3):
+            nodes = state()
+            mode = nodes.get("mixed_lab_mode", {}).get("text", "")
+            if mode == expected:
+                print("selected mode=" + mode, flush=True)
+                return nodes
+            time.sleep(0.5)
+    raise RuntimeError("Mode selection did not reach " + expected + ": " + repr(mode))
+
+
 def launch():
     print(adb("shell", "am", "start", "-W", "-n", COMPONENT))
     return wait("준비 완료")
@@ -65,13 +80,16 @@ def main(apk):
     adb("shell", "input", "swipe", str(cx-80), str(cy-40), str(cx-15), str(cy-40), "300")
     nodes, painted = wait("획 저장 완료")
     assert painted[0] > 0 and painted[2] > 0 and painted[3] == 0, painted
-    tap(nodes, "mixed_lab_vector")
+    nodes = select_mode(nodes, "mixed_lab_vector", "선화 모드")
+    cx, cy = center(nodes["mixed_lab_surface"])
     adb("shell", "input", "swipe", str(cx+10), str(cy+20), str(cx+80), str(cy+50), "300")
     nodes, mixed = wait("획 저장 완료")
-    assert mixed[0] > painted[0] and mixed[2] == painted[2] and mixed[3] > 0, mixed
+    assert mixed[0] > painted[0] and mixed[2] == painted[2] and mixed[3] > 0, (painted, mixed)
     tap(nodes, "mixed_lab_pan")
     nodes, blank = wait("이동 완료", "X 512 / Y 0")
     assert blank == baseline
+    assert nodes.get("mixed_lab_mode", {}).get("text") == "선화 모드"
+    cx, cy = center(nodes["mixed_lab_surface"])
     adb("shell", "input", "swipe", str(cx-30), str(cy-40), str(cx+30), str(cy+40), "300")
     nodes, far = wait("획 저장 완료", "X 512 / Y 0")
     assert far[0] > 0 and far[2] == 0 and far[3] > 0, far

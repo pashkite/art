@@ -52,7 +52,7 @@ class MixedCanvasLabActivity : Activity() {
         root.addView(TextView(this).apply { text="40,000 × 40,000 · 혼합 채색·선화 Lab"; textSize=20f; setTextColor(Color.BLACK) })
         status=TextView(this).apply { text="준비 중"; contentDescription="mixed_lab_status"; setTextColor(Color.BLACK) }
         root.addView(status)
-        modeLabel=TextView(this).apply { text="채색 모드"; setTextColor(Color.BLACK) }
+        modeLabel=TextView(this).apply { text="채색 모드"; contentDescription="mixed_lab_mode"; setTextColor(Color.BLACK) }
         root.addView(modeLabel)
         val toolbar=LinearLayout(this)
         fun button(label:String,desc:String,action:()->Unit) {
@@ -104,8 +104,18 @@ class MixedCanvasLabActivity : Activity() {
                 val pixels=IntArray(SIDE*SIDE)
                 bitmap.getPixels(pixels,0,SIDE,0,0,SIDE,SIDE)
                 val nonempty=pixels.count { (it ushr 24)!=0 }
-                val blue=pixels.count { (it and 0xffffff)==0x1976d2 && (it ushr 24)==255 }
-                val ink=pixels.count { (it and 0xffffff)==0x202124 && (it ushr 24)==255 }
+                // Public Bitmap pixels are unpremultiplied. Actual finger
+                // pressure/anti-aliasing can produce no fully opaque pixels.
+                // Distinct color families at nontrivial alpha provide a real
+                // channel test without requiring one exact opaque ARGB value.
+                val blue=pixels.count { p ->
+                    val a=p ushr 24;val r=(p ushr 16) and 255;val g=(p ushr 8) and 255;val b=p and 255
+                    a>=32 && b>r+60 && b>g+35
+                }
+                val ink=pixels.count { p ->
+                    val a=p ushr 24;val r=(p ushr 16) and 255;val g=(p ushr 8) and 255;val b=p and 255
+                    a>=32 && maxOf(r,g,b)<=70 && maxOf(r,g,b)-minOf(r,g,b)<=20
+                }
                 val digest=java.security.MessageDigest.getInstance("SHA-256")
                 val bytes=java.nio.ByteBuffer.allocate(pixels.size*4)
                 bytes.asIntBuffer().put(pixels)
