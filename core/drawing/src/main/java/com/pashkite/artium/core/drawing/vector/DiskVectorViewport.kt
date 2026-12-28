@@ -82,7 +82,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         override fun close() { bitmap?.recycle();bitmap=null;bytes=null }
     }
 
-    private fun tile(key:Key,scratch:Scratch):IntArray {
+    private fun tile(key:Key,scratch:Scratch,isCurrent: () -> Boolean):IntArray {
         cache[key]?.let { return it }
         lastRenderedTiles++
         val left=key.col*SIDE;val top=key.row*SIDE
@@ -100,8 +100,10 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             val transform=Matrix().apply { setTranslate(-x0.toFloat(),-y0.toFloat()) }
             var token: DiskVectorStrokeStore.PageToken?=null
             do {
+                ensureCurrent(isCurrent)
                 val page=store.read(key.layer,candidates,token)
                 page.records.forEach { stroke ->
+                    ensureCurrent(isCurrent)
                     val margin=VectorViewportAdmission.requireSupported(stroke)
                     require(margin<=queryMargin) { "Stored layer margin is inconsistent" }
                     val box=StrokeBounds.of(stroke.renderedPoints,margin.toFloat())
@@ -116,6 +118,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount))
             }
         }
+        ensureCurrent(isCurrent)
         if(cacheTiles>0) {
             cache[key]=pixels
             while(cache.size>cacheTiles) cache.remove(cache.keys.first())
@@ -123,8 +126,13 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         return pixels
     }
 
+    private fun ensureCurrent(isCurrent: () -> Boolean) {
+        if (!isCurrent()) throw java.util.concurrent.CancellationException("Superseded viewport")
+    }
+
     fun render(layer: String, left: Int, top: Int, width: Int, height: Int,
-               documentWidth: Int, documentHeight: Int): Bitmap = synchronized(store) {
+               documentWidth: Int, documentHeight: Int, isCurrent: () -> Boolean = { true }): Bitmap = synchronized(store) {
+        ensureCurrent(isCurrent)
         require(documentWidth in 1..65_536 && documentHeight in 1..65_536)
         require(width in 1..2048 && height in 1..2048 &&
             left in 0..documentWidth-width && top in 0..documentHeight-height)
@@ -150,7 +158,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val pixels=IntArray(width*height)
         Scratch().use { scratch ->
         for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
-            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch)
+            ensureCurrent(isCurrent)
+            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,isCurrent)
             val x0=maxOf(left,col*SIDE);val y0=maxOf(top,row*SIDE)
             val x1=minOf(left+width,(col+1)*SIDE);val y1=minOf(top+height,(row+1)*SIDE)
             for(y in y0 until y1) {
@@ -159,6 +168,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         }
         }
+        ensureCurrent(isCurrent)
         val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try { NativeRasterPixels.write(out,pixels) } catch(t:Throwable) { out.recycle();throw t }
         out
