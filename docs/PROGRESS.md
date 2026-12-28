@@ -566,5 +566,5 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - Native API35 JUnit 28개 PASS(147 ID batch 및 경계·긴 획·상태 변경·취소·fallback, 두 store 혼합 실제 premul 비교). Native -Xmx512m 실제 40K 1,024 혼합 명세 중 벡터 512층 모두 전역 데이터 보유(8,376개 24점 획, 근방 1개 벡터층+래스터 1개), 8개 화면 p50 2,765.97→32.77ms, p95 3,592.88→165.93ms, source 렌더 513→2. 희소 4,096 명세(그려진 2개) p50 67.15→22.69ms/p95 908.30→150.01ms. 각각 8/8 전체 premul 픽셀 배열 동일. 실 Android instrumentation 추가, CI 대기. 실제 밀집 다층/S펜 p95 10ms 미충족·미확인.
 
 ## 2026-12-29 대형 캔버스 15단계: 독립 혼합 레이어 메타데이터 파일 (ADR-0050)
-- private .mixlab의 AML1 레이아웃(버전/길이/CRC32/strict UTF-8 JSON, 최대 2MiB·4096층). 안정적 ID·순서/이름/표시/투명도/17 blend/마스크/클리핑 저장. 전용 잠금, 새 파일 no-replace, 동기화한 sibling atomic move 교체, revision 충돌·손상·source/mask membership 변경 거부. 기존 .artium/사용자 작품에 연결하지 않는다.
-- Native API35 31 JUnit PASS: 메타데이터 편집 및 재열기와 두 실제 40K 실험 저장소의 동일 혼합 premul 픽셀, stale revision/동시 lock/중복 create/손상·잘림/소스 변경 거부 검증. 실제 Android test 추가·CI 대기. 올바른 저장소 쌍의 신원 검증, cross-file transaction/전역 undo/토폴로지 변경은 미구현이며 물리 전원 손실 보장 아님.
+- private .mixlab의 AML1 레이아웃(버전/길이/CRC32/strict UTF-8 JSON, 최대 2MiB·4096층). 안정적 ID·순서/이름/표시/투명도/17 blend/마스크/클리핑 저장. 전용 잠금, 새 파일 exclusive 빈 이름 예약 후 동기화 sibling atomic move 교체, revision 충돌·손상·source/mask membership 변경 거부. 기존 .artium/사용자 작품에 연결하지 않는다.
+- Native API35 31 JUnit PASS: 메타데이터 편집 및 재열기와 두 실제 40K 실험 저장소의 동일 혼합 premul 픽셀, stale revision/동시 lock/중복 create/손상·잘림/소스 변경 거부 검증. Android API36 첫 검증에서 SELinux hard-link 거부 발견, exclusive 예약→atomic move 방식으로 수정·재검증 대기. 올바른 저장소 쌍의 신원 검증, cross-file transaction/전역 undo/토폴로지 변경은 미구현이며 물리 전원 손실 보장 아님.

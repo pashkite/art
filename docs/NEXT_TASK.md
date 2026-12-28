@@ -2,7 +2,7 @@
 
 ## 2026-12-29 최신 인계: 대형 캔버스 15단계 이후
 
-- #55 main 검증 완료. #56~59 원본 PR CI/실제 mixed Android 검사 통과, #60~61 로컬 native 테스트 및 14단계 실측 통과; 최신 CI/순서대로 병합 확인. `PROGRESS.md`, ADR-0044~0050.
+- #55 main 검증 완료. #56~59 원본 PR CI/실제 mixed Android 검사 통과, #60 원본 Android CI 통과, #61 실제 Android hard-link 거부를 exclusive 예약+atomic move로 수정·재검증 대기. 최신 CI/순차 병합 확인. `PROGRESS.md`, ADR-0044~0050.
 - 다음: 혼합 레이아웃과 기존 두 실험 store의 신원/소스 roster 검증, 실패 복구를 포함하는 topology 및 edit journal 설계, 실제 혼합 파일 쌍의 전역 원자적 undo/redo(별도 메타데이터 저장만으로 원자성 보장하지 않음). Bounded async 혼합 debug UI, 확대/축소·회전·선택/변형/샘플링·내보내기 및 실제 기기 검사.
 - 1,024층 명세의 512개 전역 populated 벡터 대부분 화면 밖 p95 약166ms; 4,096 희소 명세 p50 22.7ms/p95 150ms. 실기기 S펜 p95 10ms 및 수천 밀집 레이어 미충족·미확인. 기존 .artium/각 변 8192/총 4096²/64층 제한 유지, 전체 통합과 실제 기기 확인 전 일반 대형 모드/정식 배포 비활성.
 - 아래 과거 항목은 일반 Studio의 남은 검증이며 최신 인계 우선.
