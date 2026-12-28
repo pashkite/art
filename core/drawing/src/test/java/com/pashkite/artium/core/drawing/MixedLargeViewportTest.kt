@@ -194,4 +194,48 @@ class MixedLargeViewportTest {
         }
     }
 
+    @Test fun spatialAdmissionKeepsBrushReachLongCrossingsAndClippingBaseSemantics() {
+        SparseTileJournal.open(File(folder.root,"spatial.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint"); installRaster(r,a,0)
+            DiskVectorStrokeStore.create(File(folder.root,"spatial.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val local=stroke("local","local",0xffcc3355,0)
+                // Centerline just outside the requested viewport, but thick ink reaches it.
+                val edge=stroke("edge","edge",0xff3355cc,0).copy(
+                    renderedPoints=listOf(Vec2(originX-5f,originY+80f),Vec2(originX-5f,originY+160f)),
+                    style=local.style.copy(sizePx=64f))
+                val remote=stroke("far","remote",0xff00cc00,0).copy(
+                    renderedPoints=listOf(Vec2(10f,10f),Vec2(20f,20f)))
+                val crossing=stroke("cross","cross",0xff886633,0).copy(
+                    renderedPoints=listOf(Vec2(100f,originY+120f),Vec2(39_999f,originY+120f)))
+                v.append(listOf(local,edge,remote,crossing))
+                val fast=MixedLargeViewport(r,v)
+                val slow=MixedLargeViewport(r,v,spatialVectorAdmission=false)
+                val layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a)),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("remote")),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("local"),clipping=true),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("edge")),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("cross")))
+                fun verify() {
+                    val expected=slow.render(layers,originX,originY,w,h)
+                    val actual=fast.render(layers,originX,originY,w,h)
+                    try { assertArrayEquals(pixels(expected),pixels(actual)) }
+                    finally { expected.recycle();actual.recycle() }
+                }
+                verify()
+                assertTrue(fast.lastSourcesSkipped>slow.lastSourcesSkipped)
+                // Nonempty remote layer becomes visible after replace; no stale admission.
+                v.replace(remote.copy(renderedPoints=local.renderedPoints))
+                verify()
+                assertTrue(v.undo());verify()
+                assertTrue(v.redo());verify()
+                val large=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("remote")))
+                val x=38_976; val y=39_000
+                val actual=fast.render(large,x,y,1024,512)
+                val expected=slow.render(large,x,y,1024,512)
+                try { assertArrayEquals(pixels(expected),pixels(actual)) }
+                finally { expected.recycle();actual.recycle() }
+            }
+        }
+    }
+
 }

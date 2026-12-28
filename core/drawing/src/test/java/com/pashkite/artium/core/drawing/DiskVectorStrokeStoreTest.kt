@@ -138,6 +138,43 @@ class DiskVectorStrokeStoreTest {
         }
     }
 
+    @Test fun batchedSpatialAdmissionMatchesPagedReadsAcrossLayersAndEdits() {
+        val file=File(folder.root,"admission.avdb")
+        val ids=(0..143).map { "layer-$it" }.toSet()+setOf("quoted ' 층","long","empty")
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { s ->
+            val records=(0..143).map { i ->
+                record(i,if(i%3==0) 255f else if(i%3==1) 39_500f else -257f,
+                    if(i%3==0) 256f else if(i%3==1) 39_500f else -257f,"layer-$i")
+            }+listOf(record(200,256f,256f,"quoted ' 층"),
+                record(201,-500f,-500f,"long").copy(renderedPoints=listOf(Vec2(-500f,-500f),Vec2(39_990f,39_990f))))
+            s.append(records)
+            val boxes=listOf(DiskVectorStrokeStore.Box(-300,-300,-200,-200),
+                DiskVectorStrokeStore.Box(250,250,265,265),
+                DiskVectorStrokeStore.Box(39_400,39_400,39_999,39_999),
+                DiskVectorStrokeStore.Box(1200,1200,1250,1250))
+            fun verify() {
+                for(box in boxes) {
+                    val expected=ids.filter { s.read(it,box).records.isNotEmpty() }.toSet()
+                    assertEquals(expected,s.layersWithCandidates(ids,box))
+                }
+            }
+            verify()
+            val first=records.first()
+            s.replace(first.copy(layerId="empty",renderedPoints=listOf(Vec2(39_900f,39_900f))))
+            s.remove("stroke-201")
+            verify()
+            assertTrue(s.undo()); verify()
+            assertTrue(s.undo()); verify()
+            assertTrue(s.redo()); verify()
+            assertNull(s.layersWithCandidates(ids,DiskVectorStrokeStore.Box(0,0,40_000,40_000)))
+            assertEquals(emptySet<String>(),s.layersWithCandidates(emptySet(),boxes.first()))
+            var checks=0
+            assertTrue(runCatching { s.layersWithCandidates(ids,boxes.first()) { ++checks<2 } }.exceptionOrNull()
+                is java.util.concurrent.CancellationException)
+            verify()
+        }
+    }
+
     @Test fun recordBudgetRejectsOversizedStrokeWithoutPartialBatch() {
         val file=File(folder.root,"test.avdb")
         DiskVectorStrokeStore.create(file).use { s ->

@@ -375,6 +375,49 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
         return Page(records,if(more) PageToken(session,revision,layer,box,last) else null)
     }
+    /**
+     * Batched existence-only version of the indexed centerline read. The caller
+     * supplies a conservative expanded box, not an uninflated brush footprint.
+     * Null means the grid budget cannot prove coverage; callers must fall back.
+     * No payload decoding or retained per-layer cache, bounded binds per query.
+     */
+    @Synchronized internal fun layersWithCandidates(
+        layers: Set<String>, box: Box, isCurrent:()->Boolean={true},
+    ): Set<String>? {
+        require(lineartOnly && layers.size<=4096 && layers.none { it.isBlank() })
+        if(layers.isEmpty()) return emptySet()
+        val cells=requested(box) ?: return null
+        val cellPlaceholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
+        val cellArgs=cells.flatMap { (level,x,y) -> listOf(level.toString(),x.toString(),y.toString()) }
+        val result=HashSet<String>()
+        for(batch in layers.chunked(64)) {
+            if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
+            val wanted=batch.joinToString(",") { "(?)" }
+            // Match the per-layer read's typed cell join and its exact bounding-box
+            // filter. UNKNOWN is in every requested list. EXISTS avoids payloads,
+            // duplicate seqs, or scanning every candidate after the first match.
+            // CASE short-circuits globally empty layers via the layer/seq index.
+            val sql="""
+                WITH wanted(layer) AS (VALUES $wanted), requested(level,x,y) AS (VALUES $cellPlaceholders)
+                SELECT w.layer FROM wanted w WHERE CASE
+                    WHEN EXISTS (SELECT 1 FROM strokes e WHERE e.layer=w.layer LIMIT 1)
+                    THEN EXISTS (
+                    SELECT 1 FROM requested q CROSS JOIN cells c CROSS JOIN strokes s
+                    WHERE c.layer=w.layer AND c.level=q.level AND c.x=q.x AND c.y=q.y
+                    AND s.seq=c.seq
+                    AND (s.l IS NULL OR (s.l<=? AND s.t<=? AND s.r>=? AND s.b>=?))
+                    )
+                    ELSE 0 END
+            """.trimIndent()
+            val args=(batch+cellArgs+listOf(box.right.toString(),box.bottom.toString(),box.left.toString(),box.top.toString())).toTypedArray()
+            db.rawQuery(sql,args).use { cursor ->
+                while(cursor.moveToNext()) result.add(cursor.getString(0))
+            }
+        }
+        if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
+        return result
+    }
+
     /** Global existence only, not viewport coverage. Uses the existing layer/seq index. */
     @Synchronized internal fun hasAnyStroke(layer:String):Boolean {
         require(layer.isNotBlank())
