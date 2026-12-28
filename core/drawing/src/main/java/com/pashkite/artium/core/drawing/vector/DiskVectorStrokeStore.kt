@@ -26,6 +26,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     private val session = UUID.randomUUID().toString()
     private var revision = 0L
 
+    /** Conservative painted bounds, including old and new footprints for replacement. */
+    internal data class DirtyRegion(val layer: String, val box: Box?)
+    private data class Edit(val revision: Long, val regions: List<DirtyRegion>)
+    // Ephemeral, bounded journal. A lagging reader falls back to invalidating everything.
+    // This is neither a persistent undo journal nor a change to the on-disk schema.
+    private val edits = ArrayDeque<Edit>()
+    private var oldestCoveredRevision = 0L
+
     companion object {
         private const val VERSION = 1
         private const val LINEART_APP_ID = 0x41564c31
@@ -33,6 +41,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_LEVEL = 18
         private const val UNKNOWN = -1
         private const val MAX_BATCH = 512
+        private const val MAX_DIRTY_EDITS = 32
         private const val PAGE_LIMIT = 128
         private const val PAGE_BYTES = 8 * 1024 * 1024
         private const val MAX_QUERY_CELLS = 128
@@ -119,26 +128,56 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
     }
 
-    private inline fun change(block: () -> Unit) {
+    private inline fun change(dirty: List<DirtyRegion>? = null, block: () -> Unit) {
         db.beginTransaction()
         try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() }
         revision++
+        if (dirty == null) {
+            edits.clear()
+            oldestCoveredRevision = revision
+        } else {
+            edits.addLast(Edit(revision, dirty.toList()))
+            while (edits.size > MAX_DIRTY_EDITS) oldestCoveredRevision = edits.removeFirst().revision
+        }
+    }
+
+    /** Null means full invalidation is required. Only successful commits are observable. */
+    @Synchronized internal fun dirtySince(previous: Long): List<DirtyRegion>? {
+        if (previous == revision) return emptyList()
+        if (previous < oldestCoveredRevision || previous > revision) return null
+        return edits.asSequence().filter { it.revision > previous }.flatMap { it.regions.asSequence() }.toList()
+    }
+
+    private fun inflated(box: Box?, margin: Int): Box? = box?.let {
+        Box((it.left.toLong()-margin).coerceAtLeast(Int.MIN_VALUE.toLong()).toInt(),
+            (it.top.toLong()-margin).coerceAtLeast(Int.MIN_VALUE.toLong()).toInt(),
+            (it.right.toLong()+margin).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            (it.bottom.toLong()+margin).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+
+    /** Use the old layer's conservative maximum reach, including its former brush settings. */
+    private fun oldDirty(id: String): DirtyRegion {
+        val old = db.rawQuery("SELECT layer,l,t,r,b FROM strokes WHERE id=?", arrayOf(id)).use {
+            require(it.moveToFirst()) { "Unknown stroke" }
+            it.getString(0) to if (it.isNull(1)) null else Box(it.getInt(1),it.getInt(2),it.getInt(3),it.getInt(4))
+        }
+        return DirtyRegion(old.first, inflated(old.second, lineartMargin(old.first)))
     }
 
     @Synchronized fun append(records: List<StrokeRecord>) {
         require(records.size in 1..MAX_BATCH)
         var bytes=0
         val layerMargins=HashMap<String,Int>()
-        change {
+        val dirty=if(lineartOnly) ArrayList<DirtyRegion>(records.size) else null
+        change(dirty) {
             for (record in records) {
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
-                if (lineartOnly) {
-                    val margin=VectorViewportAdmission.requireSupported(record)
-                    layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
-                }
+                val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
+                if (margin!=null) layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
                 val p=VectorRecordCodec.encode(record); bytes+=p.rawBytes
                 require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
                 val box=bounds(record)
+                if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
                 val seq=db.insertOrThrow("strokes",null,values(record,p,box))
                 index(seq,record.layerId,box)
             }
@@ -163,7 +202,12 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
         val margin=if(lineartOnly) VectorViewportAdmission.requireSupported(record) else null
         val p=VectorRecordCodec.encode(record); val box=bounds(record)
-        change {
+        val dirty=if(lineartOnly) ArrayList<DirtyRegion>(2) else null
+        change(dirty) {
+            if (margin!=null) {
+                dirty?.add(oldDirty(record.strokeId))
+                dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
+            }
             val seq=db.rawQuery("SELECT seq FROM strokes WHERE id=?",arrayOf(record.strokeId)).use {
                 require(it.moveToFirst()) { "Unknown stroke" }; it.getLong(0)
             }
@@ -175,7 +219,11 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     }
 
     @Synchronized fun remove(id: String) {
-        change { require(db.delete("strokes","id=?",arrayOf(id))==1) { "Unknown stroke" } }
+        val dirty=if(lineartOnly) ArrayList<DirtyRegion>(1) else null
+        change(dirty) {
+            if (dirty!=null) dirty.add(oldDirty(id))
+            require(db.delete("strokes","id=?",arrayOf(id))==1) { "Unknown stroke" }
+        }
     }
 
     private fun requested(box: Box): List<Triple<Int,Int,Int>>? {

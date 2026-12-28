@@ -57,6 +57,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private val cache=LinkedHashMap<Key,IntArray>(16,.75f,true)
     private var cacheRevision=-1L
+    internal var lastRenderedTiles = 0
+        private set
     private val layerMargins=HashMap<String,Int>()
     init {
         require(store.lineartOnly) { "A general vector file has no proven brush footprint bound" }
@@ -82,6 +84,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
 
     private fun tile(key:Key,scratch:Scratch):IntArray {
         cache[key]?.let { return it }
+        lastRenderedTiles++
         val left=key.col*SIDE;val top=key.row*SIDE
         val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
         // Keep rendering origin invariant across edits (a new wide stroke must not change
@@ -126,7 +129,24 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         require(width in 1..2048 && height in 1..2048 &&
             left in 0..documentWidth-width && top in 0..documentHeight-height)
         val revision=store.currentRevision()
-        if(cacheRevision!=revision) { cache.clear(); layerMargins.clear(); cacheRevision=revision }
+        if(cacheRevision!=revision) {
+            val dirty=store.dirtySince(cacheRevision)
+            if(dirty==null) cache.clear()
+            else {
+                val byLayer=dirty.groupBy { it.layer }
+                cache.keys.removeAll { key ->
+                    val left=key.col*SIDE; val top=key.row*SIDE
+                    val right=minOf(left+SIDE,key.docW); val bottom=minOf(top+SIDE,key.docH)
+                    byLayer[key.layer]?.any { region ->
+                        region.box?.let { it.left<=right && it.right>=left && it.top<=bottom && it.bottom>=top } ?: true
+                    } == true
+                }
+            }
+            // Bound increases can change the SQL query margin, but not the fixed raster origin.
+            layerMargins.clear()
+            cacheRevision=revision
+        }
+        lastRenderedTiles=0
         val pixels=IntArray(width*height)
         Scratch().use { scratch ->
         for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
