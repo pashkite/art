@@ -449,4 +449,42 @@ class DiskVectorViewportTest {
             assertEquals(0,fast.lastPrefetchedRecords)
         }
     }
+
+    @Test fun compactCacheRetainsSparseLayersWithinWeightBudgetAndReplaysExactPixels() {
+        DiskVectorStrokeStore.create(File(dir.root,"compact.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val rows=List(100) { i ->
+                stroke("compact-$i",listOf(Vec2(100f+i%5,120f+i%9),Vec2(108f+i%5,126f+i%9)),0xdd225588,width=5f)
+                    .copy(layerId="v$i")
+            }
+            rows.chunked(32).forEach(store::append)
+            val base=DiskVectorViewport(store,cacheTiles=4)
+            val fast=DiskVectorViewport(store,cacheTiles=4,compactCache=true)
+            fun verify(layer:String,x:Int=0,y:Int=0) {
+                val a=base.render(layer,x,y,256,256,1600,1600)
+                val b=fast.render(layer,x,y,256,256,1600,1600)
+                try {
+                    val ap=IntArray(256*256);val bp=IntArray(256*256)
+                    NativeRasterPixels.read(a,ap,256);NativeRasterPixels.read(b,bp,256)
+                    assertArrayEquals(ap,bp)
+                    assertTrue(fast.retainedTileWeight<=4L*256*256*4)
+                } finally { a.recycle();b.recycle() }
+            }
+            rows.forEach { verify(it.layerId) }
+            assertTrue(fast.retainedTileCount>80)
+            verify("v0");assertEquals(0,fast.lastRenderedTiles)
+            assertEquals(1,base.lastRenderedTiles)
+            store.append(listOf(rows[0].copy(strokeId="compact-new",renderedPoints=listOf(Vec2(170f,140f),Vec2(180f,145f)))))
+            verify("v0");assertTrue(fast.lastReplayedTiles>0)
+            assertTrue(store.undo());verify("v0");assertTrue(store.redo());verify("v0")
+            verify("v0",7,5)
+            store.append(listOf(rows[0].copy(strokeId="edge",layerId="edge",renderedPoints=listOf(Vec2(1597f,1598f),Vec2(1599f,1599f)))))
+            verify("edge",1344,1344)
+            // The crop spans the whole canonical tile; storage must detach
+            // from the borrowed IntArray before another layer reuses it.
+            store.append(listOf(
+                rows[0].copy(strokeId="full-a",layerId="full",renderedPoints=listOf(Vec2(0f,0f),Vec2(1f,1f))),
+                rows[0].copy(strokeId="full-b",layerId="full",renderedPoints=listOf(Vec2(254f,254f),Vec2(255f,255f)))))
+            verify("full");verify("v1");verify("empty");verify("full")
+        }
+    }
 }

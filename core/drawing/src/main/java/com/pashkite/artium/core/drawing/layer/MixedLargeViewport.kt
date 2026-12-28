@@ -31,6 +31,7 @@ internal class MixedLargeViewport(
     private val shareVectorScratch:Boolean=true,
     private val tightMaskedSources:Boolean=true,
     private val tightClippingSources:Boolean=true,
+    compactVectorCache:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -60,7 +61,9 @@ internal class MixedLargeViewport(
         private const val MAX_PIXELS=1024L*1024
         private const val MAX_LAYERS=4096
     }
-    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends)
+    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends,compactCache=compactVectorCache)
+    internal val retainedVectorTileCount get()=viewport.retainedTileCount
+    internal val retainedVectorTileWeight get()=viewport.retainedTileWeight
     internal var lastSourcesRendered=0
         private set
     internal var lastSourcesSkipped=0

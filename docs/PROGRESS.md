@@ -632,3 +632,8 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 31단계: 클리핑 base/source 정확한 오프셋 crop (ADR-0066)
 - Clipping base raw masked bitmap + integer document origin, zero-opacity/orphan/empty/absent base 기존 규칙 유지. Clipped source의 vector/raster viewport를 base와 intersect, DST_IN exact offset. Native 48 회귀 PASS.
 - 실제 40K/4096 specs/100862 distinct 24pt strokes (10 hotspot layers), mask/clipping 40 cold paired views 두 번 모두 exact. Canonical render 7890→786, mask 누적 pixel reads 467927040→11881837. 전체 cold p95 429.44→201.21 /560.34→198.53ms, far 429.44→64.14 /560.34→57.55ms. Android parity 추가. 일반 Studio/물리 입력 미검증.
+
+## 2026-12-29 대형 캔버스 32단계: 희소 canonical 타일 bounded compact cache (ADR-0067)
+- 비영 packed extent만 저장, alpha 범위 별도, full seed 복원 및 공유 crop scratch 분리. 8MiB 추정 weight/4096 entries, history alias 이중 산정. Native49 회귀 통과.
+- 40K/4096 specs/101352 actual 24pt strokes (1000 hotspot layers) 40 paired 반복 이동 두 번 80/80 exact. 전체 p95 749.12→51.54 /763.00→42.89ms, near p50 513.42→14.62 /536.18→13.52ms. Tiles21668→1794. Cold 20 paired exact, 전체 p95 751.44→835.99ms 회귀, far p95 73.22→51.02ms. Far 반복 median 여전히 일부 악화. Android parity 추가.
+- Canvas per-stroke save/restore 실험은 정확하나 한 반복 median 악화로 폐기, ADR 기록. 일반 Studio·실제 입력 검증 미완.

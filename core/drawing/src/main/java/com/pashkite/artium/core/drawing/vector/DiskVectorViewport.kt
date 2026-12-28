@@ -56,7 +56,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val decodeMemoBytes: Int=4*1024*1024, private val replayAppends:Boolean=true,
                                   private val reuseHistoryStates:Boolean=true,
                                   private val fastNativePixels:Boolean=true,
-                                  private val prefetchColdTiles:Boolean=true) {
+                                  private val prefetchColdTiles:Boolean=true,
+                                  private val compactCache:Boolean=false) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -70,29 +71,77 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         fun union(other:PixelRect)=PixelRect(minOf(left,other.left),minOf(top,other.top),
             maxOf(right,other.right),maxOf(bottom,other.bottom))
     }
-    private class TilePixels(val pixels:IntArray,knownEmpty:Boolean) {
-        // Only tight rendering needs bounds; scan once per immutable tile
-        // and reuse through history/revision aliases. Alpha-zero is transparent.
+    private class TilePixels(input:IntArray,knownEmpty:Boolean,compact:Boolean,borrowed:Boolean=false) {
+        // Exact nonzero packed extent. Even an anomalous alpha-zero RGB byte
+        // is kept; fully transparent ink detection is a separate property.
+        private data class PackedExtent(val rect:PixelRect?,val inkIsSame:Boolean)
+        private val packed=if(compact) {
+            if(knownEmpty) PackedExtent(null,true) else packedExtent(input)
+        } else null
+        private val extent:PixelRect? = if(compact) checkNotNull(packed).rect else PixelRect(0,0,SIDE,SIDE)
+        private val storage:IntArray=if(extent==null) IntArray(0) else if(extent.width==SIDE && extent.height==SIDE) if(borrowed) input.copyOf() else input
+            else IntArray(extent.width*extent.height).also { dest ->
+                for(y in extent.top until extent.bottom) input.copyInto(dest,(y-extent.top)*extent.width,
+                    y*SIDE+extent.left,y*SIDE+extent.right)
+            }
+        val byteCount get()=storage.size.toLong()*4
+        // Alpha bounds are immutable and shared with exact history aliases.
         val ink:PixelRect? by lazy(LazyThreadSafetyMode.NONE) {
-            if(knownEmpty) null else {
-                var l=SIDE;var t=SIDE;var r=0;var b=0
-                for(y in 0 until SIDE) for(x in 0 until SIDE) {
-                    if(pixels[y*SIDE+x] ushr 24==0) continue
-                    l=minOf(l,x);t=minOf(t,y);r=maxOf(r,x+1);b=maxOf(b,y+1)
+            if(knownEmpty) null else if(packed?.inkIsSame==true) extent
+                else extent?.let { bounds(storage,it.left,it.top,it.width,it.height,true) }
+        }
+        fun fullPixels():IntArray {
+            val e=extent ?: return IntArray(SIDE*SIDE)
+            if(e.width==SIDE && e.height==SIDE) return storage
+            return IntArray(SIDE*SIDE).also { dest ->
+                copyTo(0,0,dest,PixelRect(0,0,SIDE,SIDE))
+            }
+        }
+        fun copyTo(x:Int,y:Int,dest:IntArray,rect:PixelRect) {
+            val e=extent ?: return
+            val area=rect.intersection(PixelRect(x+e.left,y+e.top,x+e.right,y+e.bottom)) ?: return
+            for(row in area.top until area.bottom) {
+                val from=(row-y-e.top)*e.width+area.left-x-e.left
+                storage.copyInto(dest,(row-rect.top)*rect.width+area.left-rect.left,from,from+area.width)
+            }
+        }
+        companion object {
+            private fun packedExtent(values:IntArray):PackedExtent {
+                var l=SIDE;var t=SIDE;var r=0;var b=0;var inkSame=true
+                for(row in 0 until SIDE) for(col in 0 until SIDE) {
+                    val pixel=values[row*SIDE+col]
+                    if(pixel==0) continue
+                    if(pixel ushr 24==0) inkSame=false
+                    l=minOf(l,col);t=minOf(t,row);r=maxOf(r,col+1);b=maxOf(b,row+1)
                 }
-                if(l<r && t<b) PixelRect(l,t,r,b) else null
+                return PackedExtent(if(l<r && t<b) PixelRect(l,t,r,b) else null,inkSame)
+            }
+            private fun bounds(values:IntArray,x:Int,y:Int,w:Int,h:Int,alpha:Boolean):PixelRect? {
+                var l=w;var t=h;var r=0;var b=0
+                for(row in 0 until h) for(col in 0 until w) {
+                    val pixel=values[row*w+col]
+                    if(if(alpha) pixel ushr 24==0 else pixel==0) continue
+                    l=minOf(l,col);t=minOf(t,row);r=maxOf(r,col+1);b=maxOf(b,row+1)
+                }
+                return if(l<r && t<b) PixelRect(x+l,y+t,x+r,y+b) else null
             }
         }
     }
-    private data class Tile(val content:TilePixels,val revision:Long,val state:Long) {
-        val pixels get()=content.pixels
-    }
+    private data class Tile(val content:TilePixels,val revision:Long,val state:Long)
     data class TightBitmap(val bitmap:Bitmap,val left:Int,val top:Int)
     private data class StateKey(val key:Key,val state:Long)
     private val cache=LinkedHashMap<Key,Tile>(16,.75f,true)
     private val priorStates=LinkedHashMap<StateKey,Tile>(16,.75f,true)
     private val historyReuse get()=reuseHistoryStates && store.supportsHistoryState
     internal val retainedTileCount get()=cache.size+priorStates.size
+    private var cacheWeight=0L
+    private var historyWeight=0L
+    internal val retainedTileWeight get()=cacheWeight+historyWeight
+    private val weightBudget=cacheTiles.toLong()*SIDE*SIDE*4
+    private val entryLimit=if(compactCache) minOf(4096,cacheTiles*128) else cacheTiles
+    // Count aliases separately and reserve conservative per-entry metadata,
+    // including UTF-16 layer key storage. Not measured process RSS.
+    private fun weight(key:Key,tile:Tile)=tile.content.byteCount+512L+key.layer.length*2L
     internal var lastScratchAllocations=0
         private set
     internal var lastPrefetchedRecords=0
@@ -104,15 +153,23 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
 
     private fun publish(key:Key,tile:Tile,old:Tile?) {
         if(cacheTiles==0) return
-        if(historyReuse && old!=null && old.state!=tile.state && old.pixels!==tile.pixels) {
-            priorStates[StateKey(key,old.state)]=old
+        if(historyReuse && old!=null && old.state!=tile.state && old.content!==tile.content) {
+            val sk=StateKey(key,old.state)
+            priorStates.put(sk,old)?.let { historyWeight-=weight(key,it) }
+            historyWeight+=weight(key,old)
         }
-        priorStates.remove(StateKey(key,tile.state))
-        cache[key]=tile
-        // Never increase the existing cache budget; prioritize recent current tiles.
-        while(priorStates.size>cacheTiles/2 || cache.size+priorStates.size>cacheTiles && priorStates.isNotEmpty())
-            priorStates.remove(priorStates.keys.first())
-        while(cache.size>cacheTiles) cache.remove(cache.keys.first())
+        priorStates.remove(StateKey(key,tile.state))?.let { historyWeight-=weight(key,it) }
+        cache.put(key,tile)?.let { cacheWeight-=weight(key,it) }
+        cacheWeight+=weight(key,tile)
+        while(priorStates.isNotEmpty() && (priorStates.size>entryLimit/2 ||
+                retainedTileCount>entryLimit || (compactCache && (historyWeight>weightBudget/2 || retainedTileWeight>weightBudget)))) {
+            val sk=priorStates.keys.first()
+            historyWeight-=weight(sk.key,checkNotNull(priorStates.remove(sk)))
+        }
+        while(cache.isNotEmpty() && (retainedTileCount>entryLimit || (compactCache && retainedTileWeight>weightBudget))) {
+            val victim=cache.keys.first()
+            cacheWeight-=weight(victim,checkNotNull(cache.remove(victim)))
+        }
     }
     internal var lastReplayedTiles=0
         private set
@@ -137,6 +194,13 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         private var closed=false
         private var bitmap:Bitmap?=null
         private var bytes:ByteArray?=null
+        private var cropPixels:IntArray?=null
+        fun cropBuffer(clear:Boolean):IntArray {
+            check(!closed)
+            val pixels=cropPixels ?: IntArray(SIDE*SIDE).also { cropPixels=it }
+            if(clear) pixels.fill(0)
+            return pixels
+        }
         fun acquire(width:Int,height:Int):Bitmap {
             check(!closed)
             val previous=bitmap
@@ -151,7 +215,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             check(!closed)
             return bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
         }
-        override fun close() { closed=true;bitmap?.recycle();bitmap=null;bytes=null }
+        override fun close() { closed=true;bitmap?.recycle();bitmap=null;bytes=null;cropPixels=null }
     }
 
     private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
@@ -227,9 +291,9 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val candidates=DiskVectorStrokeStore.Box(left-queryMargin,top-queryMargin,left+w+queryMargin,top+h+queryMargin)
         var work:Bitmap?=null
         val cursor=if(replayAppends && old!=null) store.appendCursorSince(old.revision,key.layer,candidates) else null
-        val seed=if(cursor!=null) checkNotNull(old).pixels else null
+        val seed=if(cursor!=null) checkNotNull(old).content.fullPixels() else null
         if(seed!=null) lastReplayedTiles++
-        val pixels=IntArray(SIDE*SIDE)
+        val pixels=if(compactCache) scratch.cropBuffer(w<SIDE || h<SIDE) else IntArray(SIDE*SIDE)
         run {
             val transform=Matrix().apply { setTranslate(-x0.toFloat(),-y0.toFloat()) }
             val crop=StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat())
@@ -265,10 +329,10 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
             work?.let { bitmap ->
                 NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount),fast=fastNativePixels)
-            } ?: seed?.copyInto(pixels)
+            }
         }
         ensureCurrent(isCurrent)
-        val content=if(work==null && seed!=null) checkNotNull(old).content else TilePixels(pixels,work==null)
+        val content=if(work==null && seed!=null) checkNotNull(old).content else TilePixels(pixels,work==null,compactCache,borrowed=compactCache)
         return Tile(content,revision,state).also { publish(key,it,old) }
     }
 
@@ -323,12 +387,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         data class Piece(val col:Int,val row:Int,val tile:Tile)
         val pieces=ArrayList<Piece>()
         var union:PixelRect?=null
-        fun copyTile(src:IntArray,col:Int,row:Int,dest:IntArray,rect:PixelRect) {
-            val area=rect.intersection(PixelRect(col*SIDE,row*SIDE,(col+1)*SIDE,(row+1)*SIDE)) ?: return
-            for(y in area.top until area.bottom) {
-                val start=(y-row*SIDE)*SIDE+area.left-col*SIDE
-                src.copyInto(dest,(y-rect.top)*rect.width+area.left-rect.left,start,start+area.width)
-            }
+        fun copyTile(tile:Tile,col:Int,row:Int,dest:IntArray,rect:PixelRect) {
+            tile.content.copyTo(col*SIDE,row*SIDE,dest,rect)
         }
         val scratch=shared ?: Scratch()
         val allocationsBefore=scratch.allocations
@@ -336,7 +396,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
                 ensureCurrent(isCurrent)
                 val tile=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent,prefetched)
-                if(fullPixels!=null) copyTile(tile.pixels,col,row,fullPixels,view)
+                if(fullPixels!=null) copyTile(tile,col,row,fullPixels,view)
                 else tile.content.ink?.let { ink ->
                     val doc=PixelRect(col*SIDE+ink.left,row*SIDE+ink.top,col*SIDE+ink.right,row*SIDE+ink.bottom)
                     doc.intersection(view)?.let { region ->
@@ -353,7 +413,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         lastDecodedRecords=memo.decoded+(prefetched?.size ?: 0); lastReusedRecords=memo.reused
         val rect=if(tight) union ?: return@synchronized null else view
         val pixels=fullPixels ?: IntArray(rect.width*rect.height).also { dest ->
-            pieces.forEach { ensureCurrent(isCurrent);copyTile(it.tile.pixels,it.col,it.row,dest,rect) }
+            pieces.forEach { ensureCurrent(isCurrent);copyTile(it.tile,it.col,it.row,dest,rect) }
         }
         ensureCurrent(isCurrent)
         val out=Bitmap.createBitmap(rect.width,rect.height,Bitmap.Config.ARGB_8888)
