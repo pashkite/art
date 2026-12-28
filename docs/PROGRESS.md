@@ -580,3 +580,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 18단계: append-only vector tile replay (ADR-0053)
 - 성공 append revision의 최초 seq 직전 값만 bounded dirty journal에 기록, cache tile은 실제 적용 revision 유지. 모든 사이 commit이 append인 경우만 seq 이후 indexed page를 기존 canonical crop premul seed 위에 정확히 재생. 삭제/교체/undo·redo/만료는 cold fallback; 실패·취소 partial 미게시.
 - native API35 local 35 tests PASS(1 probe 포함). 40K 1024 혼합 명세/512 전역 populated vector/8,376 24점 초기 획 +120 durable append, 동일 국소 composite의 replay off→on p50 37.580→4.150ms, p95 57.100→7.997ms, 모든 120/120 premul 픽셀 동일. commit p95 2.042ms 별도. 실제 S펜 input→display/밀집 cold/undo·redo 10ms 미검증, 일반 Studio 한도 변경 없음. Android 실제 append parity test 추가, CI 대기.
+
+## 2026-12-29 대형 캔버스 19단계: raster dirty tile 국소 혼합 합성 (ADR-0054)
+- 성공 commit 및 tile undo/redo에만 file length 경계와 최대32×128 key의 runtime journal; metadata 및 그 history/만료/비연속 길이는 full fallback. mixed visible source/mask raster key와 vector dirty bounds union <=25%만 합성하고 원격/숨은 변경은 원본 frame 유지. 디스크 형식 및 일반 Studio 불변.
+- native API35 35 회귀 +1 probe PASS. 실제 40K/1024 명세/8376 기존 24점 vector record, 120 실제 256² raster tile 수정: full→local p50 10.205→4.761ms, p95 27.385→14.270ms, 120/120 exact premul; 23,592,960 pixels reused, commit p95 5.417ms 별도. Android mask/undo pixel parity 추가, CI 대기. 물리 S펜/10ms 편집 목표 미검증·미충족.

@@ -188,6 +188,16 @@ class DeviceDiskVectorTest {
                         assertTrue(cachedPan.lastReusedPixels>0)
                         assertTrue(cachedPan.lastRenderedPixels in 1 until 512*512/4)
                         Log.i("ArtiumDeviceTest","mixed device: mask/clipping/opacity/multiply, empty/offscreen admission, layout reopen, cached pan and dirty edit pixelIdentical=true")
+                        raster.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(maskId,0,0),null)))
+                        assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),
+                            cachedPan.render(ordered,2,2,512,512).consume())
+                        assertEquals(254*254,cachedPan.lastRenderedPixels)
+                        assertTrue(raster.undo())
+                        assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),
+                            cachedPan.render(ordered,2,2,512,512).consume())
+                        assertEquals(254*254,cachedPan.lastRenderedPixels)
+                        Log.i("ArtiumDeviceTest","mixed device: raster mask erase and undo local patch pixelIdentical=true")
+
                     } finally { line.recycle(); color.recycle(); mask.recycle() }
                 }
             }

@@ -250,7 +250,7 @@ class MixedLargeViewportTest {
                 var layers=listOf(
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a),opacity=.61f,maskRasterId=m),
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("line"),blend=BlendModeType.MULTIPLY,clipping=true))
-                val fast=CachedMixedViewport(r,v,reuseVectorEdits=false)
+                val fast=CachedMixedViewport(r,v,reuseVectorEdits=false,reuseRasterEdits=false)
                 val slow=CachedMixedViewport(r,v,reuseOverlap=false)
                 fun equal(x:Int,y:Int,background:Int=0,ww:Int=w,hh:Int=h):IntArray {
                     val actual=fast.render(layers,x,y,ww,hh,background)
@@ -344,4 +344,44 @@ class MixedLargeViewportTest {
         }
     }
 
+    @Test fun rasterTileAndMaskEditsUndoRedoAndCombinedVectorDirtyMatchCold() {
+        SparseTileJournal.open(File(folder.root,"raster-dirty.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val a=r.addLayer("paint");val m=r.addLayer("mask");val hidden=r.addLayer("hidden")
+            val key=SparseTileJournal.Key(a,0,0);val mk=key.copy(layer=m)
+            val red=IntArray(SparseTileJournal.PIXELS) { 0xffaa1122.toInt() }
+            val blue=IntArray(SparseTileJournal.PIXELS) { 0xff2233aa.toInt() }
+            r.commit(listOf(SparseTileJournal.Edit(key,red),SparseTileJournal.Edit(mk,red)))
+            DiskVectorStrokeStore.create(File(folder.root,"raster-dirty.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a),maskRasterId=m),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v"),clipping=true),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(hidden),visible=false))
+                val fast=CachedMixedViewport(r,v);val cold=CachedMixedViewport(r,v,reuseOverlap=false)
+                fun equal():IntArray {
+                    val a=fast.render(layers,0,0,512,512);val b=cold.render(layers,0,0,512,512)
+                    return try { pixels(a).also { assertArrayEquals(pixels(b),it) } } finally { a.recycle();b.recycle() }
+                }
+                val initial=equal()
+                r.commit(listOf(SparseTileJournal.Edit(key,blue)))
+                val painted=equal();assertFalse(initial.contentEquals(painted))
+                assertEquals(256*256,fast.lastRenderedPixels)
+                assertTrue(r.undo());assertArrayEquals(initial,equal());assertEquals(256*256,fast.lastRenderedPixels)
+                assertTrue(r.redo());assertArrayEquals(painted,equal());assertEquals(256*256,fast.lastRenderedPixels)
+                r.commit(listOf(SparseTileJournal.Edit(mk,null)))
+                assertFalse(painted.contentEquals(equal()));assertEquals(256*256,fast.lastRenderedPixels)
+                assertTrue(r.undo());assertArrayEquals(painted,equal())
+                r.commit(listOf(SparseTileJournal.Edit(key.copy(col=90,row=90),red),SparseTileJournal.Edit(key.copy(layer=hidden),red)))
+                assertArrayEquals(painted,equal());assertEquals(0,fast.lastRenderedPixels)
+                r.commit(listOf(SparseTileJournal.Edit(key,red)))
+                v.append(listOf(stroke("near","v",0xffeedd33,0).copy(renderedPoints=listOf(Vec2(20f,20f),Vec2(40f,40f)))))
+                equal();assertEquals(256*256,fast.lastRenderedPixels)
+                val state=r.bytesOnDisk
+                assertTrue(runCatching { r.commit(listOf(SparseTileJournal.Edit(key,blue),SparseTileJournal.Edit(key,red))) }.isFailure)
+                assertEquals(state,r.bytesOnDisk)
+                equal();assertEquals(0,fast.lastRenderedPixels)
+                r.moveLayer(hidden,0);equal();assertEquals(512*512,fast.lastRenderedPixels)
+                repeat(33) { r.commit(listOf(SparseTileJournal.Edit(key.copy(col=100,row=100),red))) }
+                equal();assertEquals(512*512,fast.lastRenderedPixels)
+            }
+        }
+    }
 }

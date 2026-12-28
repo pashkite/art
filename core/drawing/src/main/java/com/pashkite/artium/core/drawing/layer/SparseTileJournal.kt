@@ -60,6 +60,27 @@ internal class SparseTileJournal private constructor(
     private val occupancy = HashMap<TileKey, MutableSet<Long>>()
     private val cache = LinkedHashMap<Key, IntArray>(16, 0.75f, true)
     private var closed = false
+    // Runtime-only committed tile address journal, bounded to 32 x 128 keys.
+    // A metadata change (including its undo/redo) breaks continuity.
+    private data class DirtyTiles(val before:Long,val after:Long,val keys:List<Key>)
+    private val recentTiles=ArrayDeque<DirtyTiles>()
+    private fun recordDirtyTiles(before:Long,keys:Collection<Key>?) {
+        if(keys==null) recentTiles.clear()
+        else {
+            recentTiles.addLast(DirtyTiles(before,file.length(),keys.toList()))
+            while(recentTiles.size>32) recentTiles.removeFirst()
+        }
+    }
+
+    @Synchronized internal fun dirtyTilesSince(length:Long):List<Key>? {
+        ensureOpen()
+        val current=file.length()
+        if(length==current) return emptyList()
+        val tail=recentTiles.dropWhile { it.before<length }
+        if(tail.isEmpty() || tail.first().before!=length || tail.last().after!=current ||
+            tail.zipWithNext().any { (a,b)->a.after!=b.before }) return null
+        return tail.flatMap { it.keys }
+    }
     val tileCount @Synchronized get() = index.size
     val cachedPixelBytes @Synchronized get() = cache.size.toLong() * BYTES
     val bytesOnDisk @Synchronized get() = file.length()
@@ -470,6 +491,7 @@ internal class SparseTileJournal private constructor(
             throw t
         }
         recordMetadata(start, id, new, highWater)
+        recordDirtyTiles(start,null)
     }
 
     @Synchronized
@@ -501,6 +523,7 @@ internal class SparseTileJournal private constructor(
             throw t
         }
         applyHistory(kind, step)
+        recordDirtyTiles(start,(step as? TileStep)?.before?.keys)
         return true
     }
 
@@ -580,6 +603,7 @@ internal class SparseTileJournal private constructor(
             throw t
         } finally { temporary.delete() }
         recordEdit(start, staged)
+        recordDirtyTiles(start,staged.keys)
     }
 
     private fun readTile(key: Key): IntArray? {
