@@ -1,0 +1,146 @@
+package com.pashkite.artium.core.drawing.vector
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import com.pashkite.artium.core.drawing.brush.DefaultBrushes
+import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
+import com.pashkite.artium.core.drawing.layer.NativeRasterPixels
+import com.pashkite.artium.core.model.BrushType
+import com.pashkite.artium.core.model.StrokeRecord
+import kotlin.math.max
+import kotlin.math.ceil
+
+/**
+ * Deliberately narrow, private lineart store. Admission proves its centerlines
+ * can be inflated by a fixed margin without excluding any rendered stamp.
+ * Unsupported sampling brushes / custom tips / erasers remain normal Studio features.
+ */
+internal object VectorViewportAdmission {
+    const val MARGIN = 384
+    fun requireSupported(stroke: StrokeRecord): Int {
+        val style=stroke.style
+        require(stroke.isVector && !style.isEraser && style.tip==null &&
+            style.brushType in setOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER)) {
+            "This experimental vector viewport supports lineart brushes only"
+        }
+        require(style.brushVersion in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION)
+        require(style.sizePx in .5f..64f)
+        require(stroke.renderedPoints.isNotEmpty() && StrokeBounds.of(stroke.renderedPoints)!=null)
+        require(stroke.rawPoints.all { it.x.isFinite() && it.y.isFinite() && it.pressure in 0f..1f &&
+            it.tilt.isFinite() && it.orientation.isFinite() })
+        require(stroke.vectorWidths.all { it in .5f..64f })
+        require(stroke.clipPolygon.all { it.x.isFinite() && it.y.isFinite() })
+        val preset=DefaultBrushes.effectivePreset(style)
+        require(preset.pressureSizeInfluence in 0f..1f && preset.pressureOpacityInfluence in 0f..1f &&
+            preset.pressureGamma in .2f..4f && preset.tiltWidthInfluence in 0f..1f &&
+            preset.tiltSizeScale in 0f..4f && preset.spacingRatio.isFinite())
+        // Pressure is clamped [0,1]; interpolated widths never exceed maximum width.
+        // Tilt major <= baseRadius * (1 + tiltSizeScale); minor <= baseRadius*1.5.
+        // Rasterizer's stamp write envelope is 2*max(major,minor)+4.
+        val width = max(style.sizePx,stroke.vectorWidths.maxOrNull() ?: 0f)
+        val tilt = preset.tiltSupported && stroke.rawPoints.any { it.tiltSupported }
+        val factor=if(tilt) max(1f+preset.tiltSizeScale,1.5f) else 1f
+        val reach = max(1f,width)*factor+4f
+        require(reach < MARGIN-2)
+        return ceil(reach).toInt()+2
+    }
+}
+
+/**
+ * Experimental worker-thread viewport, one layer at a time. Render a fixed
+ * document-aligned tile + full stamp apron, crop exact native premul pixels.
+ * Canonical tile coordinates make overlapping pan requests pixel-identical.
+ * This is a new render path, not a migration of old Studio vector raster pixels.
+ */
+internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32) {
+    companion object { internal const val SIDE=256 }
+    private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
+    private val cache=LinkedHashMap<Key,IntArray>(16,.75f,true)
+    private var cacheRevision=-1L
+    private val layerMargins=HashMap<String,Int>()
+    init {
+        require(store.lineartOnly) { "A general vector file has no proven brush footprint bound" }
+        require(cacheTiles in 0..64)
+    }
+
+    /** One work surface and one native transfer buffer for the entire viewport, not one allocation per tile. */
+    private class Scratch : java.io.Closeable {
+        private var bitmap:Bitmap?=null
+        private var bytes:ByteArray?=null
+        fun acquire(width:Int,height:Int):Bitmap {
+            val previous=bitmap
+            if(previous!=null && previous.width==width && previous.height==height) {
+                previous.eraseColor(0);return previous
+            }
+            previous?.recycle()
+            bitmap=null
+            return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { bitmap=it }
+        }
+        fun transferBuffer(size:Int):ByteArray = bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
+        override fun close() { bitmap?.recycle();bitmap=null;bytes=null }
+    }
+
+    private fun tile(key:Key,scratch:Scratch):IntArray {
+        cache[key]?.let { return it }
+        val left=key.col*SIDE;val top=key.row*SIDE
+        val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
+        // Keep rendering origin invariant across edits (a new wide stroke must not change
+        // AA of old strokes elsewhere). Only the SQL query margin uses the layer bound.
+        val apron=VectorViewportAdmission.MARGIN
+        val queryMargin=layerMargins.getOrPut(key.layer) { store.lineartMargin(key.layer) }
+        val x0=(left-apron).coerceAtLeast(0);val y0=(top-apron).coerceAtLeast(0)
+        val x1=(left+w+apron).coerceAtMost(key.docW);val y1=(top+h+apron).coerceAtMost(key.docH)
+        val candidates=DiskVectorStrokeStore.Box(left-queryMargin,top-queryMargin,left+w+queryMargin,top+h+queryMargin)
+        var work:Bitmap?=null
+        val pixels=IntArray(SIDE*SIDE)
+        run {
+            val transform=Matrix().apply { setTranslate(-x0.toFloat(),-y0.toFloat()) }
+            var token: DiskVectorStrokeStore.PageToken?=null
+            do {
+                val page=store.read(key.layer,candidates,token)
+                page.records.forEach { stroke ->
+                    val margin=VectorViewportAdmission.requireSupported(stroke)
+                    require(margin<=queryMargin) { "Stored layer margin is inconsistent" }
+                    val box=StrokeBounds.of(stroke.renderedPoints,margin.toFloat())
+                    if(box==null || box.overlaps(StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat()))) {
+                        val target=work ?: scratch.acquire(x1-x0,y1-y0).also {work=it}
+                        StrokeRasterizer.renderStroke(target,stroke,transform=transform)
+                    }
+                }
+                token=page.next
+            } while(token!=null)
+            work?.let { bitmap ->
+                NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount))
+            }
+        }
+        if(cacheTiles>0) {
+            cache[key]=pixels
+            while(cache.size>cacheTiles) cache.remove(cache.keys.first())
+        }
+        return pixels
+    }
+
+    fun render(layer: String, left: Int, top: Int, width: Int, height: Int,
+               documentWidth: Int, documentHeight: Int): Bitmap = synchronized(store) {
+        require(documentWidth in 1..65_536 && documentHeight in 1..65_536)
+        require(width in 1..2048 && height in 1..2048 &&
+            left in 0..documentWidth-width && top in 0..documentHeight-height)
+        val revision=store.currentRevision()
+        if(cacheRevision!=revision) { cache.clear(); layerMargins.clear(); cacheRevision=revision }
+        val pixels=IntArray(width*height)
+        Scratch().use { scratch ->
+        for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
+            val src=tile(Key(layer,col,row,documentWidth,documentHeight),scratch)
+            val x0=maxOf(left,col*SIDE);val y0=maxOf(top,row*SIDE)
+            val x1=minOf(left+width,(col+1)*SIDE);val y1=minOf(top+height,(row+1)*SIDE)
+            for(y in y0 until y1) {
+                val start=(y-row*SIDE)*SIDE+x0-col*SIDE
+                src.copyInto(pixels,(y-top)*width+x0-left,start,start+x1-x0)
+            }
+        }
+        }
+        val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+        try { NativeRasterPixels.write(out,pixels) } catch(t:Throwable) { out.recycle();throw t }
+        out
+    }
+}

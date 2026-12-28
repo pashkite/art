@@ -16,7 +16,7 @@ import kotlin.math.ceil
  * a proven brush margin (or read the full layer). Unknown geometry always passes.
  * Use one worker and one store instance per private .avdb file.
  */
-internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase) : Closeable {
+internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean) : Closeable {
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
     }
@@ -28,6 +28,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
     companion object {
         private const val VERSION = 1
+        private const val LINEART_APP_ID = 0x41564c31
         private const val MIN_LEVEL = 8
         private const val MAX_LEVEL = 18
         private const val UNKNOWN = -1
@@ -37,7 +38,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_QUERY_CELLS = 128
         private const val MAX_COORD = 131_072
         // Bounds remain integer and outward-rounded.
-        fun create(path: File, diskBudget: Long = 8L shl 30): DiskVectorStrokeStore {
+        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false): DiskVectorStrokeStore {
             require(path.extension == "avdb" && diskBudget >= 1024*1024)
             require(path.createNewFile()) { "Cannot replace an existing vector document" }
             val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
@@ -50,19 +51,25 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     db.execSQL("CREATE TABLE cells(layer TEXT NOT NULL,level INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,seq INTEGER NOT NULL REFERENCES strokes(seq) ON DELETE CASCADE,PRIMARY KEY(layer,level,x,y,seq)) WITHOUT ROWID")
                     db.execSQL("CREATE INDEX cells_seq ON cells(seq)")
                     db.version=VERSION
+                    if (lineartOnly) {
+                        db.execSQL("PRAGMA application_id=$LINEART_APP_ID")
+                        db.execSQL("CREATE TABLE lineart_reach(layer TEXT PRIMARY KEY,margin INTEGER NOT NULL) WITHOUT ROWID")
+                    }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
-                return DiskVectorStrokeStore(db)
+                return DiskVectorStrokeStore(db, lineartOnly)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
-        fun open(path: File, diskBudget: Long = 8L shl 30): DiskVectorStrokeStore {
+        fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false): DiskVectorStrokeStore {
             require(path.extension == "avdb" && path.isFile && path.length() <= diskBudget)
             val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
             try {
                 require(db.version == VERSION) { "Unknown vector database version" }
+                val applicationId=db.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst()); it.getInt(0) }
+                require(applicationId == if (lineartOnly) LINEART_APP_ID else 0) { "Wrong vector store mode" }
                 configure(db,diskBudget)
-                return DiskVectorStrokeStore(db)
+                return DiskVectorStrokeStore(db,lineartOnly)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -121,20 +128,40 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     @Synchronized fun append(records: List<StrokeRecord>) {
         require(records.size in 1..MAX_BATCH)
         var bytes=0
+        val layerMargins=HashMap<String,Int>()
         change {
             for (record in records) {
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
+                if (lineartOnly) {
+                    val margin=VectorViewportAdmission.requireSupported(record)
+                    layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
+                }
                 val p=VectorRecordCodec.encode(record); bytes+=p.rawBytes
                 require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
                 val box=bounds(record)
                 val seq=db.insertOrThrow("strokes",null,values(record,p,box))
                 index(seq,record.layerId,box)
             }
+            layerMargins.forEach(::raiseLineartMargin)
+        }
+    }
+
+    private fun raiseLineartMargin(layer:String,margin:Int) {
+        db.execSQL("INSERT OR IGNORE INTO lineart_reach(layer,margin) VALUES(?,?)",arrayOf<Any>(layer,margin))
+        db.execSQL("UPDATE lineart_reach SET margin=? WHERE layer=? AND margin<?",arrayOf<Any>(margin,layer,margin))
+    }
+
+    @Synchronized internal fun lineartMargin(layer:String):Int {
+        require(lineartOnly)
+        return db.rawQuery("SELECT margin FROM lineart_reach WHERE layer=?",arrayOf(layer)).use {
+            if(it.moveToFirst()) it.getInt(0).also { m->require(m in 1..VectorViewportAdmission.MARGIN) }
+            else 1 // empty layer
         }
     }
 
     @Synchronized fun replace(record: StrokeRecord) {
         require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
+        val margin=if(lineartOnly) VectorViewportAdmission.requireSupported(record) else null
         val p=VectorRecordCodec.encode(record); val box=bounds(record)
         change {
             val seq=db.rawQuery("SELECT seq FROM strokes WHERE id=?",arrayOf(record.strokeId)).use {
@@ -143,6 +170,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             db.delete("cells","seq=?",arrayOf(seq.toString()))
             check(db.update("strokes",values(record,p,box),"seq=?",arrayOf(seq.toString()))==1)
             index(seq,record.layerId,box)
+            if(margin!=null) raiseLineartMargin(record.layerId,margin)
         }
     }
 
@@ -200,5 +228,6 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
         return Page(records,if(more) PageToken(session,revision,layer,box,last) else null)
     }
+    @Synchronized internal fun currentRevision(): Long = revision
     @Synchronized override fun close() = db.close()
 }
