@@ -10,11 +10,13 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
+@Config(sdk = [35])
 class DiskVectorStrokeStoreTest {
     @get:Rule val folder=TemporaryFolder()
     private val style=StrokeStyle("round",BrushType.ROUND_BRUSH,colorArgb=0xff123456,sizePx=5f)

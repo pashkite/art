@@ -521,6 +521,13 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - Debug 빌드에만 별도 런처(Artium 대형 캔버스 Lab) 추가. 40,000×40,000 고정 실험 문서를 앱 전용 독립 .atj 파일에 저장하고 기존 Studio 작품은 접근하지 않는다. 입력 중 UI는 단순 선 미리보기, 펜을 떼면 작업 스레드에서 실제 타일 렌더·커밋·viewport 생성. 레이어 선택/추가/표시/투명도, 지우기, Undo/Redo, 좌표 이동, 재열기. 제한된 브러시와 normal 합성만 실험하며, 정식 Studio 기능 또는 실기기 10ms 달성 주장이 아니다.
 - CI 기기 검사에 debug APK 설치, 별도 실험 화면 시작, 터치 스트로크 저장, 프로세스 강제 종료 후 같은 저널 길이로 재열기를 검증하는 smoke 추가. E2E CI 대기. UI 소스의 독립 API36 Kotlin 컴파일 및 manifest/Python 구문 검사는 통과.
 
-### Experimental disk vector records (not yet Studio integration)
-- Private .avdb SQLite storage uses bounded compressed/checksummed complete stroke records, including raw pressure/tilt and edited render points. Atomic batch append/edit/delete, stable ordered paging, revision-bound cursors and a hierarchical centerline grid. Unknown geometry is retained, broad regions fall back to layer scan. Centerline index is deliberately not a brush footprint index.
-- Regression cases exercise native SQLite, reopening, negative/cross-cell coordinates, mutation/duplicate rollback, payload corruption and oversize rejection. Store is isolated and no production canvas limit or artwork format is changed. Actual renderer/undo integration, realistic million-stroke benchmarks and real-device latency remain separate verification gates.
+## 2026-12-28 디스크 벡터 기반 3단계
+- 기존 작품 형식과 분리한 실험용 .avdb SQLite 저장소: 원시 압력/기울기와 편집된 좌표를 포함하는 압축/CRC 검증 레코드, 512KiB 레코드·8MiB batch/page·128건 page 상한, 원자적 추가/변경/삭제 및 수정 후 cursor 무효화. B-tree 계층 격자로 중심선 교차 후보를 조회하고 넓은 영역은 순차 레이어 조회. 중심선 경계는 브러시의 실제 도포 범위가 아니므로 렌더러에 연결하려면 보수적 도포 경계 검증이 필요하다.
+- 직접 Kotlin 컴파일 및 API35 Robolectric native SQLite 3개 + 순수 압축 JUnit 2개 통과. 정확한 내용의 1만 distinct 레코드 raw 4,753,056B → 압축 2,921,250B. 중복 batch 원자적 rollback, 음수/격자 경계/reopen, 편집 후 cursor, 손상/용량 제한 검증.
+- 별도 opt-in `tools/raster/DiskVectorProbe.kt`, JVM -Xmx512m/native SQLite: 40K 분포/10레이어/**실제 서로 다른 100만 개 2점 StrokeRecord**에 원시 압력/기울기 및 편집 좌표/굵기 포함. DB 416,903,168B, 쓰기 77.20초, 재열기 17.61ms, 1,000회 512×512 viewport 후보를 끝까지 페이지 조회 p50 0.773ms / p95 1.512ms (16,519건 디코딩). 전체 화면 합성·실기기 펜 지연·10M 기록 검증은 아직 아님.
+- 현재 일반 Studio는 기존 래스터와 벡터를 모두 유지한다. 대형 문서 저장소는 새 파일 전용이며 normal Studio/기존 .artium에는 연결하지 않았다. 벡터 렌더링, 편집/undo 역사, 기존 포맷 안전 전환과 래스터 타일 합성의 통합이 다음 단계다.
+
+## 레이어 구조 비교 및 방향 (공식 제품 문서 2026-12-28 확인)
+- [CLIP STUDIO PAINT](https://help.clip-studio.com/en-us/manual_en/180_layers/Vector_layers.htm): 벡터 선 편집, 굵기 변경, 교차점 eraser. 채우기·gradient·색 혼합은 래스터. [ibisPaint](https://ibispaint.com/lecture/index.jsp?no=191): 벡터 선화/래스터 채색 역할 분리. [Adobe Fresco](https://helpx.adobe.com/au/fresco/desktop/draw-paint-animate-and-share/layers.html): 브러시 종류에 따른 픽셀/벡터 레이어와 명시적 rasterize.
+- [Krita 성능 설정](https://docs.krita.org/en/reference_manual/preferences/performance_settings.html): RAM 예산, 오래된 undo 디스크 이전, swap 한도. [Procreate 레이어 한도](https://help.procreate.com/articles/YB7CjQ-maximum-layer-limit): 캔버스 픽셀 및 기기 RAM에 따른 한도. 상용 제품의 비공개 구현은 추정하지 않는다.
+- Artium: 선화는 편집 가능한 벡터, 채색/텍스처/색 혼합은 래스터, 벡터 원본 및 래스터 희소 타일은 디스크에서 페이지 단위로 접근. 기본 문서 호환성을 유지하고 사용자가 명시적으로 레이어 종류를 선택하도록 한다. 브러시별 지원 여부와 필요한 경우 채색 레이어 추가를 명확히 안내. 40K 크기 및 수백만 획의 실기기 10ms 목표는 리소스 예산과 실제 측정에 따라 단계적으로 검증하며 무조건 보장하지 않는다.
