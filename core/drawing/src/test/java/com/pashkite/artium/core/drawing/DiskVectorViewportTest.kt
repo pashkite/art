@@ -126,6 +126,33 @@ class DiskVectorViewportTest {
         }
     }
 
+    @Test fun oneViewportReusesDecodedRecordsButNeverAfterAnEdit() {
+        val file=File(dir.root,"memo.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
+            val r=stroke("diagonal",listOf(Vec2(100f,100f),Vec2(410f,410f)),0xff112233,width=12f)
+            store.append(listOf(r))
+            val fast=DiskVectorViewport(store,cacheTiles=0)
+            val slow=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=0)
+            fun read(view:DiskVectorViewport):IntArray {
+                val b=view.render("v",0,0,512,512,40_000,40_000)
+                return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } }
+                finally { b.recycle() }
+            }
+            val before=read(fast)
+            assertArrayEquals(read(slow),before)
+            assertTrue(fast.lastReusedRecords>0)
+            assertEquals(1,fast.lastDecodedRecords)
+            assertTrue(slow.lastDecodedRecords>fast.lastDecodedRecords)
+            assertEquals(0,slow.lastReusedRecords)
+            store.replace(r.copy(style=r.style.copy(colorArgb=0xffaa3311)))
+            val after=read(fast)
+            assertArrayEquals(read(slow),after)
+            assertFalse(before.contentEquals(after))
+            assertTrue(store.undo())
+            assertArrayEquals(before,read(fast))
+        }
+    }
+
     @Test fun dirtyFootprintsPreserveUnchangedTilesAndCheckOldAndNewLayers() {
         val file=File(dir.root,"dirty.avdb")
         DiskVectorStrokeStore.create(file,lineartOnly=true).use { store ->

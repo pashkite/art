@@ -531,3 +531,24 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - [CLIP STUDIO PAINT](https://help.clip-studio.com/en-us/manual_en/180_layers/Vector_layers.htm): 벡터 선 편집, 굵기 변경, 교차점 eraser. 채우기·gradient·색 혼합은 래스터. [ibisPaint](https://ibispaint.com/lecture/index.jsp?no=191): 벡터 선화/래스터 채색 역할 분리. [Adobe Fresco](https://helpx.adobe.com/au/fresco/desktop/draw-paint-animate-and-share/layers.html): 브러시 종류에 따른 픽셀/벡터 레이어와 명시적 rasterize.
 - [Krita 성능 설정](https://docs.krita.org/en/reference_manual/preferences/performance_settings.html): RAM 예산, 오래된 undo 디스크 이전, swap 한도. [Procreate 레이어 한도](https://help.procreate.com/articles/YB7CjQ-maximum-layer-limit): 캔버스 픽셀 및 기기 RAM에 따른 한도. 상용 제품의 비공개 구현은 추정하지 않는다.
 - Artium: 선화는 편집 가능한 벡터, 채색/텍스처/색 혼합은 래스터, 벡터 원본 및 래스터 희소 타일은 디스크에서 페이지 단위로 접근. 기본 문서 호환성을 유지하고 사용자가 명시적으로 레이어 종류를 선택하도록 한다. 브러시별 지원 여부와 필요한 경우 채색 레이어 추가를 명확히 안내. 40K 크기 및 수백만 획의 실기기 10ms 목표는 리소스 예산과 실제 측정에 따라 단계적으로 검증하며 무조건 보장하지 않는다.
+
+## 2026-12-28 디스크 벡터 단계 4~8 (ADR-0039~0043)
+- 4~7단계(#49~#53) main 병합/Android·Release CI 통과. 선화/채색 레이어를 명시적으로 구분하고 기존 일반 Studio 한도를 유지. 허용된 기본 선화 브러시만 대상으로 고정 canonical 256px 타일 및 도포 여백, bounded cache, 변경된 타일만 무효화, 최신 요청 우선 백그라운드 worker를 추가했다. 일반 Studio에는 디스크 벡터 렌더러를 연결하지 않았다.
+- #48 실제 1,000만 distinct 2점 기록 저장/조회: 4,191,424,512B, 삽입 847.453초, 재열기 27.267ms, 1,000회 512² 조회 p95 55.0718ms. 전체 렌더링은 별개다.
+- #52 실제 100만 2점 기록/단일층/40K, native API35 512²: cold p95 93.14ms, warm p95 6.68ms. 100개 국소 편집 후 commit p95 6.00ms, 1/4 타일 갱신 p95 16.15ms vs 무캐시 p95 40.24ms, 100/100 canonical 픽셀 동일. 실기기 S펜 지연은 미확인.
+- 8단계(#54) opt-in history mode, stroke/공간 색인/undo cursor를 동일 SQLite 트랜잭션에 저장. 지워진 획의 원래 seq와 순서를 복원하며 최근 128개 행동·64MiB raw+packed 예산(파일/WAL 부가 공간 제외)을 유지한다. 중간 획 제거/복원 픽셀 동일, 재열기 cursor/redo, 실패 rollback, redo 분기·보존 개수·손상 predecessor 검사: 독립 API35 native JUnit 15개 통과. #54 통합 head 830703d의 Android/Device/Release CI 모두 통과; 문서 포함 최종 head 13aa5f0의 세 CI 통과·리뷰 재검증 후 main 9169e23에 병합.
+- 이전 .avdb 또는 .artium을 자동 변환하지 않는다. 기존 사용자 작품과 키는 그대로 보존한다. 대형 실험 저장/렌더러를 일반 라이브 Studio에 통합하기 전 실제 touch/재열기/UI, 혼합 래스터·벡터 합성/마스크·레이어 순서, 실제 밀집 장획·캐시 초과·실기기 입력을 검증할 것.
+
+## 2026-12-28 대형 캔버스 9단계: 별도 벡터 선화 실험실 (ADR-0044)
+- debug APK에만 별도 Artium 벡터 선화 Lab 런처: 40K 고정 개인 .avdb, 독립 파일 잠금, 단일 선화층, 512² 뷰포트, 원시 터치+렌더링 좌표, 백그라운드 저장/렌더링/Undo·Redo. 기존 .artium·일반 Studio는 접근/변환하지 않는다. 실제 터치가 View.x/y에 매핑되던 오류를 명시적인 문서 원점으로 수정했다.
+- Android API36 Pixel7 에뮬레이터 실제 터치 smoke (PR #55 head e3e3c16, Device 52310070186): X0에서 537 nontransparent 픽셀, X512에서 510 픽셀, pan/undo 뒤 X0 원래 화면과 SHA256 동일, 강제 종료 후 실행 취소 상태 복원, redo 및 재종료 후 원본 SHA256 복원. Core instrumented 9개 통과, 공간 조회=1, 실제 direct/cache ink=1052/1052, undo/reopen/redo 픽셀 동일. Android CI와 Release smoke도 통과. 소스 병합용 최종 CI는 별도 확인.
+- 입력 중 단순 프리뷰·작업 중 입력 대기 방식이다. 일반 작업실의 실제 continuous pen latency, 대규모 혼합 레이어, 확대/회전, 샘플링 브러시와 선택·변형 및 기존 문서 자동 이관은 완료 조건에 미달. 40K/수백만 획의 실기기 보장은 하지 않는다.
+
+## 2026-12-28 디스크 벡터 10단계: 밀집 선화 스탬프 생략 (ADR-0045)
+- 현대형 비샘플링 선화의 canonical 타일에 영향을 줄 수 없는 스탬프만 도포 생략. 타일 원점·거리 phase·스탬프 seed와 기존 brush/일반 Studio 호출 유지. 구형·지우개·샘플링/커스텀 팁은 불변이다.
+- 동일 40K 문서의 서로 다른 1만 개 48점 획(48만 원시 좌표), 밀집 1천 획 및 그중 100개 약 2048px 길이로 측정. Native API35 -Xmx512m 16 sample/region: 밀집 cold p95 750.39→346.03ms, warm 10.49→5.26ms, 분산 cold 96.28→97.87ms(개선 없음). 32/32 canonical 픽셀 SHA256 동일. 실제 펜 지연이 아니며 density cold는 10ms를 넘는다.
+- PR #56 head f420642의 Android/Device/Release CI 모두 SUCCESS. API36 에뮬레이터 core 9개 및 실제 40K 벡터 UI 검사 재통과 (Device 52310770300: X0 523 픽셀, pan X512 487 픽셀, undo/force-stop/redo/reopen 해시 일치). 병합용 최종 코드·문서 통합 검증 별도 확인.
+
+## 2026-12-28 디스크 벡터 11단계: 한 viewport 내 decoded record 재사용 (ADR-0046)
+- 동일 revision/session의 seq payload만 한 render 안에서 재사용. 기본 4MiB raw JSON 길이 합 및 1024개 부가 보관 상한; 페이지 순서/byte budget, 취소와 편집 후 캐시 격리 유지. JVM heap 바이트를 정확히 제한하거나 일반 Studio 경로를 바꾸는 기능은 아니다.
+- 동일 40K/1만 distinct 48점 획의 순차 독립 native API35 JVM -Xmx512m 비교: 밀집 cold decode 9353→5053(4300회 재사용); p95 327.50→285.07ms, warm 8.32→4.08ms. 분산 cold 88.26→101.33ms(개선 없음). 32/32 전체 premul 픽셀 해시 동일, 각각 cached와 동일. 18개 native 회귀 및 새 1024개 상한 포함 store suite 8개 통과. 새 PR의 Android 전체 CI 및 실제 device/merge 검증은 대기.
