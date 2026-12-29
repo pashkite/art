@@ -470,7 +470,7 @@ class MixedLargeViewportTest {
                     renderedPoints=listOf(Vec2(originX+53f,originY+42f),Vec2(originX+85f,originY+66f)))
                 v.append(listOf(first,second))
                 val full=MixedLargeViewport(r,v,tightVectorSources=false)
-                val tight=MixedLargeViewport(r,v,tightMaskedSources=false)
+                val tight=MixedLargeViewport(r,v,tightMaskedSources=false,tightClippingSources=false)
                 val aLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a))
                 val firstLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),opacity=.66f)
                 val secondLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v2"),opacity=.43f)
@@ -590,8 +590,8 @@ class MixedLargeViewportTest {
                 v.append(listOf(row))
                 val base=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(paint))
                 val ink=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),opacity=.67f,maskRasterId=mask)
-                val full=MixedLargeViewport(r,v,tightMaskedSources=false)
-                val fast=MixedLargeViewport(r,v)
+                val full=MixedLargeViewport(r,v,tightMaskedSources=false,tightClippingSources=false)
+                val fast=MixedLargeViewport(r,v,tightClippingSources=false)
                 fun verify(order:List<MixedLargeViewport.Layer>,x:Int=originX,y:Int=originY,bg:Int=0):IntArray {
                     val a=full.render(order,x,y,w,h,bg);val b=fast.render(order,x,y,w,h,bg)
                     return try { pixels(a).also { assertArrayEquals(it,pixels(b)) } } finally { a.recycle();b.recycle() }
@@ -614,6 +614,47 @@ class MixedLargeViewportTest {
                 assertTrue(v.redo());verify(order)
                 // Crop at document edge, including an unallocated mask region.
                 v.append(listOf(row.copy(strokeId="edge",renderedPoints=listOf(Vec2(39998f,39998f),Vec2(39999f,39999f)))))
+                verify(order,39700,39760)
+            }
+        }
+    }
+
+    @Test fun tightClipBaseWithOffsetMatchesFullRasterVectorMasksAndOrphans() {
+        SparseTileJournal.open(File(folder.root,"clipcrop.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val paint=r.addLayer("paint");val mask=r.addLayer("mask");val empty=r.addLayer("empty")
+            installRaster(r,paint,0);installRaster(r,mask,2)
+            DiskVectorStrokeStore.create(File(folder.root,"clipcrop.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val a=stroke("clip-a","v1",0x995544bb,0).copy(
+                    renderedPoints=listOf(Vec2(originX+40f,originY+30f),Vec2(originX+75f,originY+55f)))
+                val b=a.copy(strokeId="clip-b",layerId="v2",renderedPoints=listOf(Vec2(originX+55f,originY+32f),Vec2(originX+110f,originY+70f)))
+                v.append(listOf(a,b))
+                val base=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),opacity=.0f,maskRasterId=mask)
+                val ink=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v2"),opacity=.67f,maskRasterId=mask,clipping=true)
+                val raster=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(paint),opacity=.35f,maskRasterId=mask,clipping=true)
+                val full=MixedLargeViewport(r,v,tightClippingSources=false)
+                val fast=MixedLargeViewport(r,v)
+                fun verify(order:List<MixedLargeViewport.Layer>,x:Int=originX,y:Int=originY,bg:Int=0):IntArray {
+                    val a=full.render(order,x,y,w,h,bg);val b=fast.render(order,x,y,w,h,bg)
+                    return try { pixels(a).also { assertArrayEquals(it,pixels(b)) } } finally { a.recycle();b.recycle() }
+                }
+                for(mode in BlendModeType.entries) {
+                    verify(listOf(base,ink.copy(blend=mode),raster.copy(blend=mode)))
+                    assertTrue(fast.lastVectorSourcePixels<full.lastVectorSourcePixels/4)
+                    assertTrue(fast.lastMaskReadPixels<full.lastMaskReadPixels/4)
+                    verify(listOf(base.copy(opacity=.8f),ink.copy(blend=mode),raster),originX+3,originY+7,Color.WHITE)
+                    verify(listOf(raster.copy(clipping=false),ink.copy(blend=mode)))
+                }
+                val order=listOf(base,ink,raster)
+                val original=verify(order)
+                assertTrue(original.any { it!=0 })
+                verify(listOf(base.copy(clipping=true),ink,raster)) // orphan clipping becomes base
+                verify(listOf(base.copy(maskRasterId=empty),ink,raster))
+                verify(listOf(base.copy(visible=false),ink,raster))
+                verify(listOf(base.copy(source=MixedLargeViewport.Source.Vector("absent")),ink,raster))
+                v.remove(a.strokeId);assertFalse(original.contentEquals(verify(order)))
+                assertTrue(v.undo());assertArrayEquals(original,verify(order))
+                assertTrue(v.redo());verify(order)
+                v.append(listOf(a.copy(strokeId="edge",renderedPoints=listOf(Vec2(39998f,39998f),Vec2(39999f,39999f)))))
                 verify(order,39700,39760)
             }
         }

@@ -147,3 +147,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0064: shared vector scratch actual cold p95 153.61~155.64ms (far 61.40~77.83ms) 개선했으나 10ms 미달. Scratch allocation count is not peak memory, no ordinary Studio/hardware input claim.
 
 - ADR-0065: 마스크 있는 비클리핑 벡터도 exact tight crop; 실제 4096 specs/101303 strokes masked cold p95 176.66~181.37ms, dense 200.19~206.71ms로 10ms 미달. Clipping full fallback; mask read count는 RSS가 아님. 실제 S Pen/일반 Studio 미검증.
+
+- ADR-0066: 실제 clipping 4096 specs/100862 strokes cold p95 198.53~201.21ms, near 211.87~235.12ms로 10ms 미달. Viewport rectangle crop은 정확한 픽셀 테스트 검증, 모든 레이어가 한 화면에 밀집된 상황/실제 GPU·S Pen 미검증. 기존 제품 한도 유지.

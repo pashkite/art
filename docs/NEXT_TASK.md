@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 31단계 이후
+
+- ADR-0066: clipping base/source exact offset crop, native48 회귀+2 실제 40 paired views 모두 exact. 4096 specs/100862 strokes, 전체 cold p95 429.44→201.21 /560.34→198.53ms, 타일 render7890→786.
+- 다음: dense cold canonical stroke replay를 단계별 profiling하고, exact 동일 픽셀 검증을 전제로 전 단원의 잔여 렌더 비용 축소. 예: 제한된 grouped canonical union scratch 검증(기존 각 타일 lokal 좌표·apron·brush RNG 및 premultiplied 정밀도 변경 금지), 또는 안정된 revision-bound background prewarm(입력/내구성·취소 우선, 메모리 상한). Mixed identity/global atomic undo 및 ordinary Studio 연결, real S Pen에 별도 작업 필요. 기존 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 30단계 이후
 
 - ADR-0065: clipping 없는 masked vector exact crop, native47 회귀 + 실제40 paired views 두 번 exact. 4096 specs/101303 strokes masked cold 전체 p95 611.51→176.66 /635.69→181.37ms. Mask 누적 읽기 pixels 767295488→1486417. 이전 Canvas SRC crop transfer median 악화로 폐기.

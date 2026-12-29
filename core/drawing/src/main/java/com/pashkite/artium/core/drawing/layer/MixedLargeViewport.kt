@@ -30,6 +30,7 @@ internal class MixedLargeViewport(
     private val coverageVectorSources:Boolean=true,
     private val shareVectorScratch:Boolean=true,
     private val tightMaskedSources:Boolean=true,
+    private val tightClippingSources:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -96,7 +97,7 @@ internal class MixedLargeViewport(
         val ids=ordered.asSequence().filter { it.visible }
             .mapNotNull { (it.source as? Source.Vector)?.layerId }.toSet()
         val revision=vector.currentRevision()
-        val withBounds=coverageVectorSources && tightVectorSources && ordered.none { it.visible && it.clipping }
+        val withBounds=coverageVectorSources && tightVectorSources && (tightClippingSources || ordered.none { it.visible && it.clipping })
         val previous=lastAdmission?.takeIf {
             cacheVectorAdmission && it.ids==ids && it.withBounds==withBounds &&
                 (it.box==box || (it.result!=null && it.box.left<=box.left && it.box.top<=box.top &&
@@ -196,6 +197,7 @@ internal class MixedLargeViewport(
             val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
             val sharedScratch=if(shareVectorScratch) DiskVectorViewport.Scratch() else null
             var base:Bitmap?=null
+            var baseX=left;var baseY=top
             // A real, fully transparent base is NOT the same as no clipping base.
             var emptyBase=false
             var succeeded=false
@@ -228,6 +230,75 @@ internal class MixedLargeViewport(
                     // can be read and applied to the identical integer crop.
                     // Keep the full-source path for clipping and A/B checks.
                     val vectorSource=layer.source as? Source.Vector
+                    if(needsBase && tightClippingSources) {
+                        // Restrict clipped sources to their base's actual bitmap rectangle.
+                        // No source alpha outside that rectangle can survive DST_IN.
+                        val clip=if(clippedHere) base else null
+                        val proof=if(vectorSource!=null && tightVectorSources)
+                            admission?.paintedBounds?.get(vectorSource.layerId) else null
+                        val x0=maxOf(left,clip?.let { baseX } ?: left,proof?.left ?: left)
+                        val y0=maxOf(top,clip?.let { baseY } ?: top,proof?.top ?: top)
+                        val x1=minOf((left+width).toLong(),clip?.let { (baseX+it.width).toLong() } ?: (left+width).toLong(),
+                            proof?.let { it.right.toLong()+1 } ?: (left+width).toLong()).toInt()
+                        val y1=minOf((top+height).toLong(),clip?.let { (baseY+it.height).toLong() } ?: (top+height).toLong(),
+                            proof?.let { it.bottom.toLong()+1 } ?: (top+height).toLong()).toInt()
+                        fun becomeEmptyIfBase() {
+                            if(!clippedHere) { base?.recycle();base=null;emptyBase=true }
+                        }
+                        if(x1<=x0 || y1<=y0 || (clippedHere && emptyBase)) {
+                            becomeEmptyIfBase()
+                            continue
+                        }
+                        val regionW=x1-x0;val regionH=y1-y0
+                        var own:Bitmap?=null
+                        var ownX=x0;var ownY=y0
+                        try {
+                            if(vectorSource!=null) {
+                                lastVectorSourceViewPixels+=regionW.toLong()*regionH
+                                if(tightVectorSources) {
+                                    val tight=if(sharedScratch==null) viewport.renderTight(vectorSource.layerId,x0,y0,regionW,regionH,
+                                        raster.width,raster.height,isCurrent) else viewport.renderTightWithScratch(vectorSource.layerId,x0,y0,regionW,regionH,
+                                        raster.width,raster.height,sharedScratch,isCurrent)
+                                    lastVectorTilesRendered+=viewport.lastRenderedTiles
+                                    lastVectorScratchAllocations+=viewport.lastScratchAllocations
+                                    if(tight==null) { becomeEmptyIfBase();continue }
+                                    own=tight.bitmap;ownX=tight.left;ownY=tight.top
+                                } else {
+                                    own=if(sharedScratch==null) viewport.render(vectorSource.layerId,x0,y0,regionW,regionH,raster.width,raster.height,isCurrent)
+                                        else viewport.renderWithScratch(vectorSource.layerId,x0,y0,regionW,regionH,raster.width,raster.height,sharedScratch,isCurrent)
+                                    lastVectorTilesRendered+=viewport.lastRenderedTiles
+                                    lastVectorScratchAllocations+=viewport.lastScratchAllocations
+                                }
+                                lastVectorSourcePixels+=checkNotNull(own).width.toLong()*checkNotNull(own).height
+                            } else {
+                                own=rasterBitmap((layer.source as Source.Raster).layerId,x0,y0,regionW,regionH)
+                            }
+                            checkCurrent()
+                            layer.maskRasterId?.let { maskId ->
+                                val src=checkNotNull(own)
+                                val mask=rasterBitmap(maskId,ownX,ownY,src.width,src.height)
+                                lastMaskReadPixels+=mask.width.toLong()*mask.height
+                                try {
+                                    val masked=LayerCompositor.applyMask(src,mask)
+                                    src.recycle();own=masked
+                                } finally { mask.recycle() }
+                            }
+                            checkCurrent()
+                            paint.alpha=(layer.opacity*255f).roundToInt().coerceIn(0,255)
+                            paint.blendMode=LayerCompositor.toAndroidBlendMode(layer.blend)
+                            if(clip!=null) {
+                                val src=checkNotNull(own)
+                                val clipped=LayerCompositor.applyClippingRegion(src,clip,ownX-baseX,ownY-baseY)
+                                try { canvas.drawBitmap(clipped,(ownX-left).toFloat(),(ownY-top).toFloat(),paint) }
+                                finally { clipped.recycle() }
+                            } else {
+                                canvas.drawBitmap(checkNotNull(own),(ownX-left).toFloat(),(ownY-top).toFloat(),paint)
+                                // Draw opacity never changes the raw masked clipping base.
+                                base?.recycle();base=own;baseX=ownX;baseY=ownY;emptyBase=false;own=null
+                            }
+                        } finally { own?.recycle() }
+                        continue
+                    }
                     if(tightVectorSources && vectorSource!=null && !needsBase && (layer.maskRasterId==null || tightMaskedSources)) {
                         val proof=admission?.paintedBounds?.get(vectorSource.layerId)
                         val x0=if(proof==null) left else maxOf(left,proof.left)
