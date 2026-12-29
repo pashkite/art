@@ -762,3 +762,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
+
+## 2026-12-29 private deterministic stamp RNG skip (ADR-0100)
+- 기본 public render 및 Pencil/Texture grain seed exact, private vector/raster deterministic brush만 unused RNG skip. Native102 PASS.
+- 240 raster edits×3 exact journal/pixels cum allocation 11MB 감소; 10K actual 24pt/1000 hotspot cold 12 frames×3 exact p95 391–416→263–313ms, cum allocation 13MB 감소. 100K/10K hotspot 8 cold exact p50 1.739→1.666s, p95 2.567→2.568s (불변), cum allocation 69.6MB 감소. S펜·Android CI 미검증.

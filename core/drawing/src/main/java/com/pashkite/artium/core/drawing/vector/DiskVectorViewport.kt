@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -461,7 +461,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     val centers=if(stroke.style.brushVersion>=2) android.graphics.RectF(
                         (left-margin).toFloat(),(top-margin).toFloat(),
                         (left+w+margin).toFloat(),(top+h+margin).toFloat()) else null
-                    StrokeRasterizer.renderStroke(target,stroke,transform=transform,stampCenterBounds=centers)
+                    StrokeRasterizer.renderStroke(target,stroke,transform=transform,stampCenterBounds=centers,skipUnusedStampRng=skipUnusedStampRng)
                 }
             }
             if(prefetched!=null && seed==null) {

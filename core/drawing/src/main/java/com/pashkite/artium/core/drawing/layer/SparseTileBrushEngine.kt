@@ -15,7 +15,7 @@ import kotlin.math.floor
  * custom tips require cross-tile access to their inputs and are deliberately rejected for now.
  * This path is not yet selected by Studio: normal editor and .artium remain unchanged.
  */
-internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true,private val directFullTile:Boolean=true,private val boundsOnlyDiscovery:Boolean=true) {
+internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true,private val directFullTile:Boolean=true,private val boundsOnlyDiscovery:Boolean=true,private val skipUnusedStampRng:Boolean=true) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
     private companion object {
         const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024
@@ -59,7 +59,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
         val keys = linkedSetOf<SparseTileJournal.Key>()
         val scratch = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
-            StrokeRasterizer.renderStroke(scratch, stroke, prngSeed = seed, alphaLock = alphaLock, boundsOnly=boundsOnlyDiscovery,onStampBounds = { x, y, radius ->
+            StrokeRasterizer.renderStroke(scratch, stroke, prngSeed = seed, alphaLock = alphaLock, boundsOnly=boundsOnlyDiscovery,skipUnusedStampRng=skipUnusedStampRng,onStampBounds = { x, y, radius ->
                 require(x.isFinite() && y.isFinite() && radius.isFinite() && radius >= 0f)
                 val left = floor(x - radius).toInt().coerceAtLeast(0)
                 val top = floor(y - radius).toInt().coerceAtLeast(0)
@@ -94,7 +94,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
             val transfer=if(reuseWorkArrays && workspace===workArrays) workspace.bytes(bitmap.byteCount) else null
             NativeRasterPixels.write(bitmap, previous,scratchBytes=transfer)
             StrokeRasterizer.renderStroke(bitmap, stroke, prngSeed = seed, alphaLock = alphaLock,
-                transform = if (workLeft == 0 && workTop == 0) null else Matrix().apply {
+                skipUnusedStampRng=skipUnusedStampRng,transform = if (workLeft == 0 && workTop == 0) null else Matrix().apply {
                     setTranslate(-workLeft.toFloat(), -workTop.toFloat())
                 })
             NativeRasterPixels.read(bitmap, after, workW,scratchBytes=transfer)

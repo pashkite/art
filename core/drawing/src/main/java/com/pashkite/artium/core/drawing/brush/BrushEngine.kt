@@ -728,6 +728,8 @@ object StrokeRasterizer {
         stampCenterBounds: android.graphics.RectF? = null,
         /** Private tile admission only: enumerate the exact same footprints without painting. */
         boundsOnly:Boolean=false,
+        /** Opt-in private rendering: skip seeds only for brushes that never read the RNG. */
+        skipUnusedStampRng:Boolean=false,
     ) {
         if(boundsOnly) require(onStampBounds!=null && damage==null && stampCenterBounds==null &&
             stroke.style.tip==null && stroke.style.brushType !in setOf(BrushType.SMUDGE,BrushType.OIL_STYLE))
@@ -783,7 +785,9 @@ object StrokeRasterizer {
         // One generator per segment, so stamping a stroke piece by piece while the pen moves gives
         // exactly the same grain as rendering it at once (replay/timelapse determinism).
         val seedBase = prngSeed xor stroke.strokeId.hashCode().toLong()
-        var rng = Random(seedBase)
+        val seedStampRng=!boundsOnly && (!skipUnusedStampRng ||
+            stroke.style.brushType==BrushType.PENCIL || stroke.style.brushType==BrushType.TEXTURE)
+        var rng:Random? = if(seedStampRng) Random(seedBase) else null
         var carryColor = baseColor
 
         fun samplePressureAt(index: Int): Float {
@@ -824,6 +828,7 @@ object StrokeRasterizer {
 
         // Grain used by the texture brushes and by version-1 pencil strokes.
         fun legacyGrain(x: Float, y: Float, fp: TiltFootprint, clampedAlpha: Int) {
+            val grainRng=checkNotNull(rng)
             // Tilted side-of-lead shading: oriented elliptical core + textured graphite/charcoal grain
             val coreAlpha = (clampedAlpha * (0.62f - 0.24f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
             paint.color = Color.argb(coreAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
@@ -834,13 +839,13 @@ object StrokeRasterizer {
             val cosR = cos(rotRad)
             val sinR = kotlin.math.sin(rotRad)
             for (g in 0 until grainCount) {
-                val a = rng.nextFloat() * 6.283185f
-                val rNorm = kotlin.math.sqrt(rng.nextFloat())
+                val a = grainRng.nextFloat() * 6.283185f
+                val rNorm = kotlin.math.sqrt(grainRng.nextFloat())
                 val localX = cos(a) * rNorm * fp.majorRadiusPx
                 val localY = kotlin.math.sin(a) * rNorm * fp.minorRadiusPx
                 val gx = x + localX * cosR - localY * sinR
                 val gy = y + localX * sinR + localY * cosR
-                val dotA = (clampedAlpha * (0.35f + rng.nextFloat() * 0.55f)).roundToInt().coerceIn(1, 255)
+                val dotA = (clampedAlpha * (0.35f + grainRng.nextFloat() * 0.55f)).roundToInt().coerceIn(1, 255)
                 paint.color = Color.argb(dotA, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
                 canvas.drawCircle(gx, gy, max(0.8f, fp.minorRadiusPx * 0.26f), paint)
             }
@@ -896,6 +901,7 @@ object StrokeRasterizer {
                 BrushType.PENCIL -> if (legacy) {
                     legacyGrain(x, y, fp, clampedAlpha)
                 } else {
+                    val grainRng=checkNotNull(rng)
                     // Graphite on paper: a faint core, plus grains that only stick where the paper's
                     // tooth (fixed to the canvas, so overlapping strokes share it) rises above a
                     // pressure threshold. Light pressure catches only the peaks; firm pressure fills in.
@@ -909,10 +915,10 @@ object StrokeRasterizer {
                     val cosR = cos(rotRad)
                     val sinR = kotlin.math.sin(rotRad)
                     for (g in 0 until grainCount) {
-                        val a = rng.nextFloat() * 6.283185f
-                        val rNorm = kotlin.math.sqrt(rng.nextFloat())
-                        val sizeJitter = rng.nextFloat()
-                        val alphaJitter = rng.nextFloat()
+                        val a = grainRng.nextFloat() * 6.283185f
+                        val rNorm = kotlin.math.sqrt(grainRng.nextFloat())
+                        val sizeJitter = grainRng.nextFloat()
+                        val alphaJitter = grainRng.nextFloat()
                         val localX = cos(a) * rNorm * fp.majorRadiusPx
                         val localY = kotlin.math.sin(a) * rNorm * fp.minorRadiusPx
                         val gx = x + localX * cosR - localY * sinR
@@ -952,7 +958,7 @@ object StrokeRasterizer {
             val width = if (stroke.vectorWidths.isNotEmpty()) stroke.vectorWidths[0] else {
                 pressureWidth(preset, stroke.style.sizePx, p)
             }
-            if (!legacy && !boundsOnly) rng = Random(stampSeed(seedBase, 0))
+            if (!legacy && seedStampRng) rng = Random(stampSeed(seedBase, 0))
             val dotAlpha = if (legacy) stroke.style.opacity else pressureAlpha(preset, stroke.style.opacity, p)
             stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), dotAlpha, sampleTiltAt(0), sampleOrientationAt(0), p)
             return
@@ -960,7 +966,7 @@ object StrokeRasterizer {
 
         if (legacy) {
             for (i in segmentFrom.coerceAtLeast(0) until minOf(points.lastIndex, segmentTo)) {
-                if(!boundsOnly) rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
+                if(seedStampRng) rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
                 val a = points[i]
                 val b = points[i + 1]
                 val dist = hypot(b.x - a.x, b.y - a.y)
@@ -1025,7 +1031,7 @@ object StrokeRasterizer {
                     // Modern lineart stamps neither sample neighbors nor share PRNG state.
                     if (visibleCenter(x,y)) {
                         val p = pA + (pB - pA) * t
-                        if(!boundsOnly) rng = Random(stampSeed(seedBase, stampIndex))
+                        if(seedStampRng) rng = Random(stampSeed(seedBase, stampIndex))
                         stamp(
                             x = x, y = y,
                             radius = max(0.5f, (wA + (wB - wA) * t) * 0.5f),

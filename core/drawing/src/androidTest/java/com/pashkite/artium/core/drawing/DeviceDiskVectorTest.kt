@@ -1153,4 +1153,27 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","checkpoint private storage exclusive publish verified source intact and incomplete rejected")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun devicePrivateVectorUnusedStampSeedPreservesCanonicalPixels() {
+        val file=File(context.cacheDir,"rng-parity-"+UUID.randomUUID()+".avdb")
+        try {
+            val base=record()
+            val types=listOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER)
+            val rows=(1..2).flatMap { version->types.mapIndexed { i,type->
+                val pts=base.renderedPoints.map { Vec2(it.x+i*14,it.y+i*5) }
+                base.copy(strokeId="rng-$version-$i",layerId="rng",
+                    rawPoints=pts.mapIndexed {j,p->RawStylusPoint(p.x,p.y,j*10L,.5f,.3f,.6f,StylusToolType.STYLUS)},
+                    renderedPoints=pts,style=base.style.copy(brushType=type,brushVersion=version))
+            } }
+            DiskVectorStrokeStore.create(file,lineartOnly=true).use { store->
+                store.append(rows)
+                val old=DiskVectorViewport(store,cacheTiles=0,skipUnusedStampRng=false)
+                val fast=DiskVectorViewport(store,cacheTiles=0,skipUnusedStampRng=true)
+                for((x,y) in listOf(0 to 0,128 to 128))
+                    assertArrayEquals(old.render("rng",x,y,512,512,1024,1024).consume(),
+                        fast.render("rng",x,y,512,512,1024,1024).consume())
+            }
+            Log.i("ArtiumDeviceTest","unused deterministic stamp seed skip canonical pixels identical including grain")
+        } finally { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
+    }
 }
