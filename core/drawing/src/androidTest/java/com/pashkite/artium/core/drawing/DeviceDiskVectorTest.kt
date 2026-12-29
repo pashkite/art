@@ -1177,6 +1177,42 @@ class DeviceDiskVectorTest {
         } finally { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
     }
 
+    @Test fun devicePreparedAppendMatchesLegacyRowsAndAtomicRollback() {
+        val a=File(context.cacheDir,"legacy-writes-"+UUID.randomUUID()+".avdb")
+        val b=File(context.cacheDir,"prepared-writes-"+UUID.randomUUID()+".avdb")
+        val base=record()
+        val rows=List(320) { i->
+            val x=15f+(i%20)*24;val y=20f+(i/20)*26
+            val pts=listOf(Vec2(x,y),Vec2(x+40,y+36),Vec2(x+61,y+47))
+            base.copy(strokeId="prepared-$i",layerId="pair",renderedPoints=pts,
+                rawPoints=pts.mapIndexed { j,p -> RawStylusPoint(p.x,p.y,j*10L,.7f,.2f,.4f,StylusToolType.STYLUS) })
+        }
+        try {
+            for((file,prepared) in listOf(a to false,b to true)) {
+                DiskVectorStrokeStore.create(file,lineartOnly=true,compactPayload=true).use { store ->
+                    rows.chunked(128).forEach { store.append(it,preparedWrites=prepared) }
+                    val duplicate=rows.first().copy(strokeId="rollback")
+                    assertTrue(runCatching { store.append(listOf(duplicate,rows.first()),preparedWrites=prepared) }.isFailure)
+                    fun collect():List<StrokeRecord> {
+                        val result=ArrayList<StrokeRecord>();var token:DiskVectorStrokeStore.PageToken?=null
+                        do { val page=store.read("pair",token=token);result+=page.records;token=page.next } while(token!=null)
+                        return result
+                    }
+                    assertEquals(rows,collect())
+                }
+            }
+            DiskVectorStrokeStore.open(a,lineartOnly=true,compactPayload=true).use { old ->
+                DiskVectorStrokeStore.open(b,lineartOnly=true,compactPayload=true).use { fast ->
+                    assertArrayEquals(DiskVectorViewport(old).render("pair",0,0,512,512,1024,1024).consume(),
+                        DiskVectorViewport(fast).render("pair",0,0,512,512,1024,1024).consume())
+                }
+            }
+            Log.i("ArtiumDeviceTest","prepared vector append exact records rollback reopen and canonical pixels")
+        } finally {
+            for(file in listOf(a,b)) { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
+        }
+    }
+
     @Test fun deviceParallelColdTilesMatchSequentialPagesAndCancellation() {
         val file=File(context.cacheDir,"cold-pair-"+UUID.randomUUID()+".avdb")
         try {

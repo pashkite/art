@@ -335,19 +335,51 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             else { put("l",box.left); put("t",box.top); put("r",box.right); put("b",box.bottom) }
         }
 
-    private fun index(seq: Long,layer: String, box: Box?) {
-        val level = box?.let(::grid) ?: UNKNOWN
-        fun cell(x: Int,y: Int) {
-            db.insertOrThrow("cells",null,ContentValues().apply {
-                put("layer",layer);put("level",level);put("x",x);put("y",y);put("seq",seq)
-            })
-        }
-        if (level == UNKNOWN) cell(0,0)
+    private inline fun visitCells(box:Box?,emit:(Int,Int,Int)->Unit) {
+        val level=box?.let(::grid) ?: UNKNOWN
+        if(level==UNKNOWN) emit(level,0,0)
         else {
-            val b=checkNotNull(box); val size=1 shl level
-            for (x in Math.floorDiv(b.left,size)..Math.floorDiv(b.right,size))
-                for (y in Math.floorDiv(b.top,size)..Math.floorDiv(b.bottom,size)) cell(x,y)
+            val b=checkNotNull(box);val size=1 shl level
+            for(x in Math.floorDiv(b.left,size)..Math.floorDiv(b.right,size))
+                for(y in Math.floorDiv(b.top,size)..Math.floorDiv(b.bottom,size)) emit(level,x,y)
         }
+    }
+
+    private fun index(seq:Long,layer:String,box:Box?)=visitCells(box) { level,x,y ->
+        db.insertOrThrow("cells",null,ContentValues().apply {
+            put("layer",layer);put("level",level);put("x",x);put("y",y);put("seq",seq)
+        })
+    }
+
+    /** The same INSERT statements and transaction, compiled once per append batch.
+     * Every parameter is rewritten for each row; no statement or payload survives
+     * the transaction. Constraint failures still propagate and roll back the batch. */
+    private inner class AppendWriter:Closeable {
+        private val stroke=db.compileStatement(
+            "INSERT INTO strokes(id,layer,l,t,r,b,raw,payload) VALUES (?,?,?,?,?,?,?,?)")
+        private val cell=try { db.compileStatement(
+            "INSERT INTO cells(layer,level,x,y,seq) VALUES (?,?,?,?,?)") }
+            catch(t:Throwable) { stroke.close();throw t }
+        fun insert(record:StrokeRecord,payload:VectorRecordCodec.Packed,box:Box?):Long {
+            stroke.bindString(1,record.strokeId);stroke.bindString(2,record.layerId)
+            if(box==null) for(i in 3..6) stroke.bindNull(i)
+            else {
+                stroke.bindLong(3,box.left.toLong());stroke.bindLong(4,box.top.toLong())
+                stroke.bindLong(5,box.right.toLong());stroke.bindLong(6,box.bottom.toLong())
+            }
+            stroke.bindLong(7,payload.rawBytes.toLong());stroke.bindBlob(8,payload.bytes)
+            val seq=stroke.executeInsert()
+            check(seq>0)
+            return seq
+        }
+        fun index(seq:Long,layer:String,box:Box?) {
+            cell.bindString(1,layer);cell.bindLong(5,seq)
+            visitCells(box) { level,x,y ->
+                cell.bindLong(2,level.toLong());cell.bindLong(3,x.toLong());cell.bindLong(4,y.toLong())
+                cell.execute()
+            }
+        }
+        override fun close() { try { cell.close() } finally { stroke.close() } }
     }
 
     private inline fun change(dirty: List<DirtyRegion>? = null, appendAfter: () -> Long? = { null },
@@ -429,7 +461,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return DirtyRegion(old.first, inflated(old.second, lineartMargin(old.first)))
     }
 
-    @Synchronized fun append(records: List<StrokeRecord>,operationId:UUID?=null,counterpart:MixedOrdering.Receipt?=null) {
+    @Synchronized fun append(records: List<StrokeRecord>,operationId:UUID?=null,counterpart:MixedOrdering.Receipt?=null,
+                             preparedWrites:Boolean=compactPayload) {
         require(records.size in 1..MAX_BATCH)
         var bytes=0
         val layerMargins=HashMap<String,Int>()
@@ -438,19 +471,22 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         var committedAction:Long?=null
         change(dirty, appendAfter={ firstSeq?.minus(1) }, historyAction={ committedAction },operationId=operationId,counterpart=counterpart) {
             val action=history?.begin().also { committedAction=it }
-            for (record in records) {
-                require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
-                val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
-                if (margin!=null) layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
-                val p=encodeRecord(record); bytes+=p.rawBytes
-                require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
-                val box=bounds(record)
-                if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
-                val seq=db.insertOrThrow("strokes",null,values(record,p,box))
-                if(firstSeq==null) firstSeq=seq
-                index(seq,record.layerId,box)
-                if(action!=null) history?.record(action,seq,null,p)
-            }
+            val writer=if(preparedWrites) AppendWriter() else null
+            try {
+                for (record in records) {
+                    require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
+                    val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
+                    if (margin!=null) layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
+                    val p=encodeRecord(record); bytes+=p.rawBytes
+                    require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
+                    val box=bounds(record)
+                    if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
+                    val seq=writer?.insert(record,p,box) ?: db.insertOrThrow("strokes",null,values(record,p,box))
+                    if(firstSeq==null) firstSeq=seq
+                    if(writer!=null) writer.index(seq,record.layerId,box) else index(seq,record.layerId,box)
+                    if(action!=null) history?.record(action,seq,null,p)
+                }
+            } finally { writer?.close() }
             layerMargins.forEach(::raiseLineartMargin)
             if(action!=null) history?.finish(action)
         }

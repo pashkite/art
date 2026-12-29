@@ -267,3 +267,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0109: planned paging improves storage decode; dense cache-miss rendering still exceeds 10ms, 10M standalone synthetic storage is not normal Studio capacity or physical S Pen evidence. Overflow uses older bounded pages. No change to normal canvas limits.
 
 - ADR-0110: Dense cold regions still require native painting; shared bounded plan is opt-in and falls back for row-wrap or overflow. No physical S Pen or normal Studio capacity claim.
+
+- ADR-0111: Prepared append reduces owner allocation; full synchronous durable IO remains dominant on actual disk. Normal app capacity and physical 10ms target are unverified.

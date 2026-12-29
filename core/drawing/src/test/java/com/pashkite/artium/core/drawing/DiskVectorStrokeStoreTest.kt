@@ -118,6 +118,34 @@ class DiskVectorStrokeStoreTest {
         }
     }
 
+    @Test fun preparedAppendMatchesLegacyCellsRowsAndRollbackWithNullBounds() {
+        val rows=List(420) { i -> record(i,(i%19)*241f-300,(i%17)*253f-200,if(i%3==0) "quoted ' 층" else "v") }+
+            listOf(record(1000,1f,2f).copy(renderedPoints=emptyList()),
+                   record(1001,-10_000f,-10_000f).copy(renderedPoints=listOf(Vec2(-10_000f,-10_000f),Vec2(39_000f,39_000f))))
+        val oldPath=File(folder.root,"legacy-writes.avdb")
+        val fastPath=File(folder.root,"prepared-writes.avdb")
+        for((path,prepared) in listOf(oldPath to false,fastPath to true)) {
+            DiskVectorStrokeStore.create(path).use { store ->
+                rows.chunked(128).forEach { store.append(it,preparedWrites=prepared) }
+                val token=checkNotNull(store.read("v").next)
+                assertTrue(runCatching {
+                    store.append(listOf(record(1002,5f,5f),rows.first()),preparedWrites=prepared)
+                }.isFailure)
+                assertEquals(rows.filter { it.layerId=="v" },collect(store,"v"))
+                assertEquals(collect(store,"v").drop(128).take(128),store.read("v",token=token).records)
+            }
+        }
+        DiskVectorStrokeStore.open(oldPath).use { old ->
+            DiskVectorStrokeStore.open(fastPath).use { fast ->
+                for(layer in listOf("v","quoted ' 층")) for(box in listOf(null,
+                    DiskVectorStrokeStore.Box(-257,-257,256,256),DiskVectorStrokeStore.Box(245,245,512,512),
+                    DiskVectorStrokeStore.Box(0,0,40_000,40_000))) {
+                    assertEquals(collect(old,layer,box),collect(fast,layer,box))
+                }
+            }
+        }
+    }
+
     @Test fun coldPagePlanMatchesLegacyPagesAndRejectsStaleOrOverflow() {
         val file=File(folder.root,"cold-plan.avdb")
         val records=List(640) { i ->

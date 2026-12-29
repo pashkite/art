@@ -809,3 +809,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 adjacent cold shared paging (ADR-0110)
 - Same layer/margin + edge-adjacent only, one bounded metadata plan and immutable decoded pages, exact crop overlap filters. Row wrap falls back. Native 102 tests and device test compile PASS; 100K+1M paired exact pixels/count/quick_check, owner allocations ~15% lower, full p95 1401→1359 / 1441→1415ms. Android CI pending.
+
+## 2026-12-29 vector prepared append (ADR-0111)
+- Per-batch reused SQLite INSERT statements only in private compact mode. Same outer transaction, row/receipt/history semantics. Native103 and direct Android source compile PASS. Two paired 100K repeats, 1M actual disk pair all exact SQL row/payload/index values and COUNT/quick_check/4 exact frames. 1M owner allocation -26.8%, disk append 155.0→152.9s; not physical input latency. Device and release CI pending.
