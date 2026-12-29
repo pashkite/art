@@ -551,4 +551,45 @@ class DiskVectorStrokeStoreTest {
         }
     }
 
+    @Test fun compactLineartModeIsExplicitAndRoundTripsRealPagesWithoutMigration() {
+        val path=File(folder.root,"compact.avdb");val legacy=File(folder.root,"legacy.avdb")
+        val rows=List(180){i->record(i,(i*13%800).toFloat(),(i*7%700).toFloat())}
+        DiskVectorStrokeStore.create(path,lineartOnly=true,compactPayload=true).use{s->
+            s.append(rows);assertEquals(rows,collect(s,"v"))
+        }
+        DiskVectorStrokeStore.create(legacy,lineartOnly=true).use{s->s.append(rows)}
+        val before=path.readBytes();val old=legacy.readBytes()
+        assertTrue(runCatching{DiskVectorStrokeStore.open(path,lineartOnly=true).close()}.isFailure)
+        assertTrue(runCatching{DiskVectorStrokeStore.open(legacy,lineartOnly=true,compactPayload=true).close()}.isFailure)
+        assertArrayEquals(before,path.readBytes());assertArrayEquals(old,legacy.readBytes())
+        assertTrue(runCatching{DiskVectorStrokeStore.create(File(folder.root,"bad.avdb"),
+            lineartOnly=true,historyEnabled=true,compactPayload=true).close()}.isFailure)
+        DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->
+            assertEquals(rows,collect(s,"v"))
+            val r=rows[0].copy(renderedPoints=listOf(Vec2(300f,200f),Vec2(301f,201f)))
+            s.replace(r);s.remove(rows[1].strokeId)
+            assertEquals(listOf(r)+rows.drop(2),collect(s,"v"))
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->assertEquals(179,collect(s,"v").size)}
+    }
+
+    @Test fun compactStoreRetainsLegacyFallbackWithoutChangingMode() {
+        val path=File(folder.root,"compact-mixed.avdb")
+        val first=record(1,10f,20f)
+        val points=List(2000){i->RawStylusPoint(20f+i*.25f,30f+i*.125f,i.toLong(),.75f,.2f,.4f,StylusToolType.STYLUS)}
+        val long=record(2,20f,30f).copy(rawPoints=points,renderedPoints=points.map{Vec2(it.x,it.y)},vectorWidths=emptyList())
+        assertNull(com.pashkite.artium.core.drawing.vector.CompactVectorRecordCodec.tryEncode(long))
+        DiskVectorStrokeStore.create(path,lineartOnly=true,compactPayload=true).use{s->
+            s.append(listOf(first,long));assertEquals(listOf(first,long),collect(s,"v"))
+        }
+        android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use{db->
+            db.rawQuery("SELECT payload FROM strokes ORDER BY seq",null).use{cur->
+                assertTrue(cur.moveToNext());assertEquals(0x41565232,java.nio.ByteBuffer.wrap(cur.getBlob(0)).int)
+                assertTrue(cur.moveToNext());assertEquals(0x41565231,java.nio.ByteBuffer.wrap(cur.getBlob(0)).int)
+                assertFalse(cur.moveToNext())
+            }
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->assertEquals(listOf(first,long),collect(s,"v"))}
+    }
+
 }

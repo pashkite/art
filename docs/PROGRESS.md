@@ -784,3 +784,14 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 local edit 이후 정확한 derived tile 보존 (ADR-0104)
 - 기존 same-session dirty proof가 겹치지 않는 타일만 재사용 및 새 receipt sidecar 저장. 겹침/expired/corrupt/stale는 기존 fallback. 최대 128 MRU 후보 및 4 revision memo, 32 tile/8MiB cap 유지.
 - Native API35 113 PASS, direct AndroidTest compile PASS. 실제 100K distinct 24pt/10K hotspot, far append 1회 후 이전 4 view(16 tiles) 재개 exact 12/12. stale fallback 4.43–4.89s→22.62–27.25ms 전체, 최초 5.84–8.41ms, retag 32.45ms/4.19MB. 물리 스타일러스·새 영역 미검증.
+
+## 2026-12-29 실제 수백만 벡터 획 부하 검증 (ADR-0105)
+- Native API35, #115 소스: 40K 실제 24점 distinct 100만/200만, DB939.32MB/1880.38MB, count/quick_check 및 4/4 pixel parity. 200만 2만 hotspot cold p95 3831.15→2365.41ms. 밀집 최초 렌더 아직 10ms 미달.
+- Bound history 실제 100만+1 stroke, undo/redo 4.89/0.84ms, 3×4 재개 exact, first 5.98–8.43ms, 전체 view 4.70–10.22ms, host peak RSS 689580KiB. 실제 물리 S펜·전체 앱/비제한 history 아님.
+
+## 2026-12-29 선택형 무손실 compact vector payload (ADR-0106)
+- 새 standalone private AVL2/AVR2만 명시 선택; V1 legacy fallback, strict CRC/length/flags/UTF8/finite/count 검증, conservative rawBytes charge. 기존 DB·일반 Studio 변경 없음.
+- 100K distinct 24pt 3회 동일 source A/B, DB93,655,040→57,114,624B (39.0% 절감), append 약12–13% 개선, 8/8×3 pixel parity 및 10,075 queried records exact, DB count/quick_check. Owner-thread cumulative alloc 87–88% 감소; cold p95 mixed.
+- Native119 및 추가 mixed fallback regression 통과, AndroidTest compile PASS. 대형 부하와 실제 Android CI 진행 중.
+- 실제 compact 500만 distinct×24점(1.2억 좌표), 40K no-history/10K hotspot, DB2,881,253,376B, insert384.99s, COUNT/quick_check, cold pair exact4/4 p95 2633.17→1552.63ms, host child peak629664KiB. 1000만 저장량 약5.76GB는 선형 추정; 더 큰 테스트 볼륨에서 실제 검증 예정.
+- 최종 stable tool-code/charge golden 및 mixed fallback 포함 Native120 PASS. 1000만 테스트용 workspace volume 실측 가능 공간 확인; 실기기 검증 아님.
