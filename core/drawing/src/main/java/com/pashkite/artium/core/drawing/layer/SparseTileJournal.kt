@@ -1254,11 +1254,16 @@ internal class SparseTileJournal private constructor(
 
     /** Copy a small viewport (not the document) into tightly packed caller-owned storage. */
     @Synchronized
-    fun readRegion(layer: Long, left: Int, top: Int, w: Int, h: Int, out: IntArray) {
+    fun readRegion(layer: Long, left: Int, top: Int, w: Int, h: Int, out: IntArray,fastFullTile:Boolean=true) {
         ensureOpen()
         require(!managed || layer in layerById) { "Layer is not active" }
         require(layer >= 0 && w in 1..width && h in 1..height && left in 0..width - w && top in 0..height - h)
         require(w.toLong() * h == out.size.toLong())
+        if(fastFullTile && w==SIDE && h==SIDE && left%SIDE==0 && top%SIDE==0) {
+            val pixels=readTile(Key(layer,left/SIDE,top/SIDE))
+            if(pixels==null) out.fill(0) else pixels.copyInto(out)
+            return
+        }
         out.fill(0)
         for (row in top / SIDE..(top + h - 1) / SIDE) for (col in left / SIDE..(left + w - 1) / SIDE) {
             val pixels = readTile(Key(layer, col, row)) ?: continue

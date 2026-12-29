@@ -326,3 +326,6 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 
 ## AMB4 ordered mixed editor (ADR-0091)
 - Keep opt-in; verify device CI and add exact durable bounded global history + layout ordering separately before default selection. Continue reducing raster p95 and cold/dense viewport cost; physical S Pen test remains required.
+
+## Further raster commit optimization (ADR-0092)
+- Test zero-copy compressed prefix staging and exact faster bounds-only discovery separately; compare dense/seam and single tile with byte-identical journals and bounded allocation. Do not relax validation or durability.

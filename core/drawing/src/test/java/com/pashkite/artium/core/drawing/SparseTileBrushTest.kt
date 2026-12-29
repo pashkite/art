@@ -114,7 +114,7 @@ class SparseTileBrushTest {
             0L to stroke(BrushType.ERASER_PARTIAL,300f,300f),
             1L to stroke(BrushType.MARKER,50f,60f))
         open(a,true).use { old -> open(b,true).use { next ->
-            val baseline=SparseTileBrushEngine(old,reuseWorkArrays=false)
+            val baseline=SparseTileBrushEngine(old,reuseWorkArrays=false,directFullTile=false)
             val optimized=SparseTileBrushEngine(next,reuseWorkArrays=true)
             for((layer,record) in records) {
                 val op=java.util.UUID.randomUUID()
@@ -133,4 +133,38 @@ class SparseTileBrushTest {
             }
         } }
     }
+    @Test @org.robolectric.annotation.Config(sdk=[35])
+    fun directFullTileMatchesCopyAndDoesNotAliasReusableBrushArrays() {
+        val a=File(folder.root,"direct-baseline.atj");val b=File(folder.root,"direct-fast.atj")
+        val id=java.util.UUID.randomUUID()
+        fun open(f:File,create:Boolean)=SparseTileJournal.open(f,40_000,40_000,premultiplied=true,boundIdentity=id,
+            createBound=create,receiptEnabled=true)
+        open(a,true).use { old -> open(b,true).use { next ->
+            val baseline=SparseTileBrushEngine(old,directFullTile=false)
+            val fast=SparseTileBrushEngine(next,directFullTile=true)
+            repeat(24) { i ->
+                val layer=i%3L
+                val x=if(i%5==0) 247f else 20f+i
+                val y=if(i%5==0) 247f else 40f+i
+                val row=stroke(if(i%4==0) BrushType.ERASER_PARTIAL else BrushType.ROUND_BRUSH,x,y)
+                val op=java.util.UUID.randomUUID()
+                assertEquals(baseline.paint(layer,row,operationId=op),fast.paint(layer,row,operationId=op))
+                assertArrayEquals(a.readBytes(),b.readBytes())
+                // Same-size workspace is reused across layers; cached pixels
+                // already committed to a different layer must not alias it.
+                for(l in 0L..2L) {
+                    val pa=IntArray(SparseTileJournal.PIXELS){-1};val pb=pa.copyOf()
+                    old.readRegion(l,0,0,256,256,pa,fastFullTile=false);next.readRegion(l,0,0,256,256,pb)
+                    assertArrayEquals(pa,pb)
+                    next.readRegion(l,512,512,256,256,pb);assertTrue(pb.all { it==0 })
+                }
+            }
+        } }
+        open(a,false).use { old -> open(b,false).use { next ->
+            assertEquals(old.commitReceipt(),next.commitReceipt())
+            val pa=IntArray(512*512);val pb=IntArray(pa.size)
+            old.readRegion(1,0,0,512,512,pa);next.readRegion(1,0,0,512,512,pb);assertArrayEquals(pa,pb)
+        } }
+    }
+
 }

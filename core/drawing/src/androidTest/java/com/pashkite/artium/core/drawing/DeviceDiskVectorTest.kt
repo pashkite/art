@@ -763,7 +763,7 @@ class DeviceDiskVectorTest {
             fun open(path:File,create:Boolean)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true,
                 boundIdentity=id,createBound=create,receiptEnabled=true)
             open(a,true).use { old -> open(b,true).use { next ->
-                val baseline=SparseTileBrushEngine(old,reuseWorkArrays=false)
+                val baseline=SparseTileBrushEngine(old,reuseWorkArrays=false,directFullTile=false)
                 val fast=SparseTileBrushEngine(next,reuseWorkArrays=true)
                 repeat(16) { n ->
                     val x=if(n%4==0) 247f else 20f+n*5
@@ -783,7 +783,7 @@ class DeviceDiskVectorTest {
                     assertArrayEquals(pa,pb)
                 }
             } }
-            Log.i("ArtiumDeviceTest","raster brush bounded work array reuse byteIdentical=true")
+            Log.i("ArtiumDeviceTest","raster brush bounded work array reuse byteIdentical=true; direct full tile byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
 
