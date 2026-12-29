@@ -707,6 +707,27 @@ class DiskVectorViewportTest {
         }
     }
 
+    @Test fun sharedColdPlanMatchesIndividualPlansAndSkipsNonadjacentRowWrap() {
+        val records=List(900) { i->
+            val x=15f+(i%30)*24;val y=15f+(i/30%22)*22
+            stroke("shared-$i",listOf(Vec2(x,y),Vec2(x+61,y+42),Vec2(x+75,y+58)),
+                0x90224466,listOf(BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER,BrushType.ROUND_BRUSH)[i%4],12f)
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"shared-dense.avdb"),lineartOnly=true,compactPayload=true).use { store->
+            records.chunked(128).forEach(store::append)
+            val old=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=true,
+                plannedColdPages=true,sharedColdPairPages=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=true,
+                plannedColdPages=true,sharedColdPairPages=true)
+            fun read(v:DiskVectorViewport)=v.render("v",0,0,768,512,1024,1024).let { b ->
+                try { IntArray(768*512).also { NativeRasterPixels.read(b,it,768) } } finally { b.recycle() }
+            }
+            assertArrayEquals(read(old),read(fast))
+            assertEquals(0,old.lastSharedPlanTiles);assertEquals(4,fast.lastSharedPlanTiles)
+            assertEquals(6,fast.lastParallelTiles);assertEquals(6,fast.lastPlannedTiles)
+        }
+    }
+
     @Test fun parallelColdPairsAlsoMatchAdmittedPrefetchedUnion() {
         val records=List(180) { i->
             val x=30f+(i%15)*28;val y=30f+(i/15)*31

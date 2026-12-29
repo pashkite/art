@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null,private val plannedColdPages:Boolean=parallelColdTiles) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null,private val plannedColdPages:Boolean=parallelColdTiles,private val sharedColdPairPages:Boolean=plannedColdPages) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -293,6 +293,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     internal var lastScratchClearPixels=0L
         private set
     internal var lastNativeReadBytes=0L
+        private set
+    internal var lastSharedPlanTiles=0
         private set
     internal var lastPlannedTiles=0
         private set
@@ -680,28 +682,61 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     val m=margins[i]
                     DiskVectorStrokeStore.Box(left-m,top-m,left+w+m,top+h+m)
                 }
-                val plans=if(plannedColdPages) keys.mapIndexed { i,key ->
-                    store.planColdPages(key.layer,boxes[i],isCurrent)
-                } else listOf(null,null)
-                lastPlannedTiles+=plans.count { it!=null }
-                val tokens=arrayOfNulls<DiskVectorStrokeStore.PageToken>(2)
-                val done=BooleanArray(2)
-                while(done.any { !it }) {
-                    for(i in keys.indices) if(!done[i]) {
+                fun prepared(page:DiskVectorStrokeStore.Page)=page.records.map { stroke ->
+                    ensureCurrent(isCurrent)
+                    val reach=VectorViewportAdmission.requireSupported(stroke)
+                    Candidate(stroke,reach,StrokeBounds.of(stroke.renderedPoints,reach.toFloat()))
+                }
+                fun send(i:Int,batch:ColdBatchPage) {
+                    while(!queues[i].offer(batch,10,java.util.concurrent.TimeUnit.MILLISECONDS)) {
                         ensureCurrent(isCurrent)
-                        val plan=plans[i]
-                        val page=if(plan!=null) store.readPlanned(plan,tokens[i],memo,pageByteBudget=1024*1024)
-                        else store.read(keys[i].layer,boxes[i],tokens[i],memo,pageByteBudget=1024*1024)
-                        val batch=ColdBatchPage(page.records.map { stroke ->
+                        if(futures[i].isDone) { result(futures[i]);error("Cold tile worker ended early") }
+                    }
+                }
+                // Only edge-adjacent canonical tiles in the same layer. A row-wrap
+                // pair can span an unrelated area and must use individual plans.
+                val adjacent=keys[0].layer==keys[1].layer && margins[0]==margins[1] &&
+                    kotlin.math.abs(keys[0].col-keys[1].col)+kotlin.math.abs(keys[0].row-keys[1].row)==1
+                val shared=if(sharedColdPairPages && plannedColdPages && adjacent) {
+                    val a=boxes[0];val b=boxes[1]
+                    store.planColdPages(keys[0].layer,DiskVectorStrokeStore.Box(
+                        minOf(a.left,b.left),minOf(a.top,b.top),maxOf(a.right,b.right),maxOf(a.bottom,b.bottom)),isCurrent)
+                } else null
+                if(shared!=null) {
+                    lastPlannedTiles+=2;lastSharedPlanTiles+=2
+                    val crops=keys.map { key ->
+                        val l=key.col*SIDE;val t=key.row*SIDE
+                        StrokeBounds(l.toFloat(),t.toFloat(),minOf(key.docW,l+SIDE).toFloat(),minOf(key.docH,t+SIDE).toFloat())
+                    }
+                    var token:DiskVectorStrokeStore.PageToken?=null
+                    do {
+                        ensureCurrent(isCurrent)
+                        val page=store.readPlanned(shared,token,memo,pageByteBudget=1024*1024)
+                        val candidates=prepared(page)
+                        // Same exact conservative painted-bound test as paint().
+                        // Both workers see immutable references and document order;
+                        // even an empty filtered page conveys completion.
+                        for(i in keys.indices) send(i,ColdBatchPage(
+                            candidates.filter { it.bounds==null || it.bounds.overlaps(crops[i]) },page.next==null))
+                        token=page.next
+                    } while(token!=null)
+                } else {
+                    val plans=if(plannedColdPages) keys.mapIndexed { i,key ->
+                        store.planColdPages(key.layer,boxes[i],isCurrent)
+                    } else listOf(null,null)
+                    lastPlannedTiles+=plans.count { it!=null }
+                    val tokens=arrayOfNulls<DiskVectorStrokeStore.PageToken>(2)
+                    val done=BooleanArray(2)
+                    while(done.any { !it }) {
+                        for(i in keys.indices) if(!done[i]) {
                             ensureCurrent(isCurrent)
-                            val reach=VectorViewportAdmission.requireSupported(stroke)
-                            Candidate(stroke,reach,StrokeBounds.of(stroke.renderedPoints,reach.toFloat()))
-                        },page.next==null)
-                        while(!queues[i].offer(batch,10,java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                            ensureCurrent(isCurrent)
-                            if(futures[i].isDone) { result(futures[i]);error("Cold tile worker ended early") }
+                            val plan=plans[i]
+                            val page=if(plan!=null) store.readPlanned(plan,tokens[i],memo,pageByteBudget=1024*1024)
+                            else store.read(keys[i].layer,boxes[i],tokens[i],memo,pageByteBudget=1024*1024)
+                            val batch=ColdBatchPage(prepared(page),page.next==null)
+                            send(i,batch)
+                            tokens[i]=page.next;done[i]=batch.done
                         }
-                        tokens[i]=page.next;done[i]=batch.done
                     }
                 }
             }
@@ -766,7 +801,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheState=store.currentRenderState()
         }
         restoreSnapshot(revision,cacheState,layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
-        lastRenderedTiles=0;lastParallelTiles=0;lastPlannedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
+        lastRenderedTiles=0;lastParallelTiles=0;lastPlannedTiles=0;lastSharedPlanTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)

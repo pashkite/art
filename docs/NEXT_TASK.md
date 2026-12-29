@@ -399,3 +399,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 - ADR-0108: optimized debug 실제 emulator touch/재개 restored>0 검증. 1000만 장시간 synthetic test 중단 시 동일 명시 경로의 검증된 prefix만 resume probe로 계속; 사용자 문서 금지.
 
 - ADR-0109: Android CI and actual emulator plan pixel marker before merge. Try sharing bounded metadata and decoded immutable pages across adjacent cold tile pairs; never combine distant row-wrap tiles, retain ordered canonical pixels and byte budgets. Global mixed history and physical S Pen remain separate requirements.
+
+- ADR-0110: Verify Android shared page plan marker and CI. Next test reused SQLite append statements without changing transactions, receipts, file mode or disk/byte limits.

@@ -1198,6 +1198,12 @@ class DeviceDiskVectorTest {
                 val actual=fast.render("pair",0,0,512,512,1024,1024){assertSame(owner,Thread.currentThread());true}.consume()
                 assertArrayEquals(expected,actual);assertEquals(4,fast.lastParallelTiles)
                 assertEquals(4,fast.lastPlannedTiles)
+                assertEquals(4,fast.lastSharedPlanTiles)
+                val separate=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=true,
+                    plannedColdPages=true,sharedColdPairPages=false)
+                assertArrayEquals(actual,separate.render("pair",0,0,512,512,1024,1024).consume())
+                assertEquals(0,separate.lastSharedPlanTiles)
+                Log.i("ArtiumDeviceTest","shared adjacent cold metadata page plan exact canonical pixels")
                 val legacyParallel=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,
                     parallelColdTiles=true,plannedColdPages=false)
                 assertArrayEquals(actual,legacyParallel.render("pair",0,0,512,512,1024,1024).consume())

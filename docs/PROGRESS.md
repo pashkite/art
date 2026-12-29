@@ -806,3 +806,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 dense cold metadata plan (ADR-0109)
 - Private opt-in: bounded per-tile sequence/raw plan, existing page byte and entry caps, overflow/stale/cancel checks, no file or normal Studio change. Direct native 101 tests + Android test compile PASS. 100K & 1M distinct ×24pt/10K hotspot, 8 paired exact frames each, COUNT & quick_check OK; isolated paging p95 115.67→57.68 / 147.16→86.73ms, full viewport p95 1434.48→1273.30 / 1386.52→1331.57ms. Earlier 10M compact standalone result recorded in ADR, not a plan benchmark. Android CI/device/release pending; physical latency not established.
+
+## 2026-12-29 adjacent cold shared paging (ADR-0110)
+- Same layer/margin + edge-adjacent only, one bounded metadata plan and immutable decoded pages, exact crop overlap filters. Row wrap falls back. Native 102 tests and device test compile PASS; 100K+1M paired exact pixels/count/quick_check, owner allocations ~15% lower, full p95 1401→1359 / 1441→1415ms. Android CI pending.
