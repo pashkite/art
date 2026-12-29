@@ -338,6 +338,20 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),
                             cachedPan.render(ordered,2,2,512,512).consume())
                         Log.i("ArtiumDeviceTest","mixed device: committed raster cache detached and pixelIdentical=true")
+                        val frames=CachedMixedViewport(raster,vector)
+                        val positions=listOf(0,8192,16384,30000)
+                        repeat(2) { pass -> positions.forEach { pos ->
+                            assertArrayEquals(mixed.render(ordered,pos,pos,512,512).consume(),
+                                frames.render(ordered,pos,pos,512,512).consume())
+                            if(pass==1) assertTrue(frames.lastExactFrameHit)
+                        } }
+                        assertEquals(4,frames.retainedFrameCount)
+                        assertEquals(4L*1024*1024,frames.retainedFrameBytes)
+                        assertArrayEquals(mixed.render(ordered.reversed(),0,0,512,512).consume(),
+                            frames.render(ordered.reversed(),0,0,512,512).consume())
+                        assertFalse(frames.lastExactFrameHit)
+                        assertEquals(1,frames.retainedFrameCount)
+                        Log.i("ArtiumDeviceTest","mixed device: bounded disjoint frame cache pixelIdentical=true")
                         val async=com.pashkite.artium.core.drawing.layer.AsyncMixedViewport(raster,vector)
                         try {
                             val mutable=ordered.toMutableList()
