@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 30단계 이후
+
+- ADR-0065: clipping 없는 masked vector exact crop, native47 회귀 + 실제40 paired views 두 번 exact. 4096 specs/101303 strokes masked cold 전체 p95 611.51→176.66 /635.69→181.37ms. Mask 누적 읽기 pixels 767295488→1486417. 이전 Canvas SRC crop transfer median 악화로 폐기.
+- 다음: clipping base의 정확한 alpha bounds와 document-space offset을 유지하면서 clipped source 처리 범위 축소 검증(오파시티 무시 base 규칙, orphan clipping, empty vs absent base, mask). 모든 blend/edge/undo parity·실제 다층 clipped benchmark 필수. 일반 Studio 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 29단계 이후
 
 - #59 검증 후 병합 main 확인 대기; #72–75 순차 CI. #75 shared vector scratch within mixed render: native46 회귀+2 실제 probes PASS, 4096 specs/101303 records 40회 두 번 exact. Scratch 543→60, 전체 cold p95 340.91→153.61 /234.12→155.64, far p95 340.91→77.83 /175.16→61.40ms.

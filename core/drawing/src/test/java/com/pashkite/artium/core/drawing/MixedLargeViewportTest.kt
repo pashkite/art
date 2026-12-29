@@ -470,7 +470,7 @@ class MixedLargeViewportTest {
                     renderedPoints=listOf(Vec2(originX+53f,originY+42f),Vec2(originX+85f,originY+66f)))
                 v.append(listOf(first,second))
                 val full=MixedLargeViewport(r,v,tightVectorSources=false)
-                val tight=MixedLargeViewport(r,v)
+                val tight=MixedLargeViewport(r,v,tightMaskedSources=false)
                 val aLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(a))
                 val firstLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),opacity=.66f)
                 val secondLayer=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v2"),opacity=.43f)
@@ -489,7 +489,7 @@ class MixedLargeViewportTest {
                 assertFalse(original.contentEquals(verify(layers)))
                 assertTrue(v.undo());assertArrayEquals(original,verify(layers))
                 assertTrue(v.redo());verify(layers)
-                // Mask and clipping depend on full source/base semantics; fall back.
+                // Baseline masked path and clipping retain full source/base semantics.
                 verify(listOf(aLayer,secondLayer.copy(maskRasterId=mask)))
                 assertEquals(w.toLong()*h,tight.lastVectorSourcePixels)
                 verify(listOf(aLayer,secondLayer.copy(clipping=true)))
@@ -576,6 +576,45 @@ class MixedLargeViewportTest {
                 assertTrue(runCatching { fast.render(layers,4864,4864,512,512) { ++checks<8 } }
                     .exceptionOrNull() is java.util.concurrent.CancellationException)
                 verify(layers,4864,4864)
+            }
+        }
+    }
+
+    @Test fun tightMaskedVectorMatchesFullForBlendOpacityPanAndEdits() {
+        SparseTileJournal.open(File(folder.root,"maskcrop.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val paint=r.addLayer("paint");val mask=r.addLayer("mask");val empty=r.addLayer("empty mask")
+            installRaster(r,paint,0);installRaster(r,mask,2)
+            DiskVectorStrokeStore.create(File(folder.root,"maskcrop.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val row=stroke("masked","v1",0xaa885533,0).copy(
+                    renderedPoints=listOf(Vec2(originX+40f,originY+30f),Vec2(originX+75f,originY+55f)))
+                v.append(listOf(row))
+                val base=MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(paint))
+                val ink=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),opacity=.67f,maskRasterId=mask)
+                val full=MixedLargeViewport(r,v,tightMaskedSources=false)
+                val fast=MixedLargeViewport(r,v)
+                fun verify(order:List<MixedLargeViewport.Layer>,x:Int=originX,y:Int=originY,bg:Int=0):IntArray {
+                    val a=full.render(order,x,y,w,h,bg);val b=fast.render(order,x,y,w,h,bg)
+                    return try { pixels(a).also { assertArrayEquals(it,pixels(b)) } } finally { a.recycle();b.recycle() }
+                }
+                for(mode in BlendModeType.entries) {
+                    verify(listOf(base,ink.copy(blend=mode)))
+                    assertTrue(fast.lastMaskReadPixels<full.lastMaskReadPixels/4)
+                    verify(listOf(ink.copy(blend=mode,opacity=.24f)),originX+3,originY+7,Color.WHITE)
+                }
+                val order=listOf(base,ink)
+                val original=verify(order)
+                assertFalse(original.contentEquals(verify(listOf(base))))
+                verify(listOf(base,ink.copy(maskRasterId=empty)))
+                assertEquals(0L,fast.lastMaskReadPixels)
+                verify(listOf(base,ink.copy(clipping=true)))
+                assertEquals(full.lastMaskReadPixels,fast.lastMaskReadPixels)
+                v.remove(row.strokeId)
+                assertFalse(original.contentEquals(verify(order)))
+                assertTrue(v.undo());assertArrayEquals(original,verify(order))
+                assertTrue(v.redo());verify(order)
+                // Crop at document edge, including an unallocated mask region.
+                v.append(listOf(row.copy(strokeId="edge",renderedPoints=listOf(Vec2(39998f,39998f),Vec2(39999f,39999f)))))
+                verify(order,39700,39760)
             }
         }
     }

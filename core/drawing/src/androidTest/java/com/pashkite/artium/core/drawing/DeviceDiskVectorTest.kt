@@ -235,6 +235,17 @@ class DeviceDiskVectorTest {
                             shared.render(scratchLayers,9984,9984,512,512).consume())
                         assertTrue(shared.lastVectorScratchAllocations<separateScratch.lastVectorScratchAllocations)
                         Log.i("ArtiumDeviceTest","mixed device: shared scratch source isolation pixelIdentical=true")
+                        val maskedSimple=listOf(rasterLayer.copy(maskRasterId=null,clipping=false),
+                            vectorLayer.copy(maskRasterId=maskId,clipping=false))
+                        val fullMask=MixedLargeViewport(raster,vector,tightMaskedSources=false)
+                        val tightMask=MixedLargeViewport(raster,vector)
+                        for(mode in BlendModeType.entries) {
+                            val masked=maskedSimple.map { if(it.source is MixedLargeViewport.Source.Vector) it.copy(blend=mode) else it }
+                            assertArrayEquals(fullMask.render(masked,2,2,512,512).consume(),
+                                tightMask.render(masked,2,2,512,512).consume())
+                            assertTrue(tightMask.lastMaskReadPixels<fullMask.lastMaskReadPixels)
+                        }
+                        Log.i("ArtiumDeviceTest","mixed device: tight masked vector source pixelIdentical=true")
 
 
 
