@@ -531,4 +531,22 @@ class SparseTileJournalTest {
             for(edit in edits) { r.readRegion(edit.key.layer,0,0,256,256,pixels);assertArrayEquals(edit.argb,pixels) }
         }
     }
+
+    @Test fun exclusiveRecoveryCacheCreateRejectsPartialAndOnlyReplacesRecognizedBinding() {
+        val path=File(folder.root,"exclusive.recovery-v1")
+        val index=com.pashkite.artium.core.drawing.layer.RasterRecoveryIndex
+        val binding=com.pashkite.artium.core.drawing.layer.RasterRecoveryIndex.Binding(java.util.UUID.randomUUID(),40000,40000)
+        val header=com.pashkite.artium.core.drawing.layer.RasterRecoveryIndex.Header(32,ByteArray(32))
+        assertTrue(runCatching { index.save(path,binding,header) {
+            it.write(ByteArray(32768));it.flush();error("interrupted cache publication")
+        } }.isFailure)
+        assertTrue(path.isFile)
+        assertTrue(runCatching { index.load(path,binding) { input,_-> input.readInt() } }.isFailure)
+        index.save(path,binding,header) { it.writeInt(1234) }
+        assertEquals(1234,index.load(path,binding) { input,_->input.readInt() }.state)
+        val stable=path.readBytes()
+        val foreign=binding.copy(id=java.util.UUID.randomUUID())
+        assertTrue(runCatching { index.save(path,foreign,header) { it.writeInt(5678) } }.isFailure)
+        assertArrayEquals(stable,path.readBytes())
+    }
 }
