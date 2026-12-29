@@ -8,6 +8,9 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -94,7 +97,7 @@ internal object RasterRecoveryIndex {
     }
 
     /** Only overwrite a recognizable cache belonging to this exact source.
-     * A new file uses exclusive hard-link publication; an arbitrary collision,
+     * A new file uses exclusive CREATE_NEW publication; an arbitrary collision,
      * link, or foreign/unknown header is never replaced. Failure can just fall
      * back to full source replay. */
     fun save(path:File,binding:Binding,header:Header,write:(DataOutputStream)->Unit) {
@@ -104,19 +107,30 @@ internal object RasterRecoveryIndex {
                 Files.newInputStream(path.toPath(),LinkOption.NOFOLLOW_LINKS).use { readHeader(DataInputStream(it),binding);true }
             } catch(_:Exception) { false }
         }
-        if(Files.exists(path.toPath(),LinkOption.NOFOLLOW_LINKS)) require(recognized()) { "Unrecognized recovery index collision" }
-        writeDocumentAtomically(path,publish={ staged,destination ->
-            if(Files.exists(destination.toPath(),LinkOption.NOFOLLOW_LINKS)) {
-                require(recognized()) { "Unrecognized recovery index collision" }
-                Files.move(staged.toPath(),destination.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
-            } else Files.createLink(destination.toPath(),staged.toPath())
-        }) { raw ->
+        fun serialize(raw:OutputStream) {
             val checksum=digest()
             val data=DataOutputStream(BufferedOutputStream(DigestOutputStream(BoundedOutput(raw,MAX_FILE_BYTES-HASH_BYTES),checksum)))
             writeHeader(data,binding,header)
             write(data)
             data.flush()
             raw.write(checksum.digest())
+        }
+        if(Files.exists(path.toPath(),LinkOption.NOFOLLOW_LINKS)) {
+            require(recognized()) { "Unrecognized recovery index collision" }
+            writeDocumentAtomically(path,publish={ staged,destination ->
+                require(recognized()) { "Unrecognized recovery index collision" }
+                Files.move(staged.toPath(),destination.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+            },write=::serialize)
+        } else {
+            // Android SELinux forbids app-data hard links. A derived cache may
+            // be incomplete after interruption: its envelope checksum rejects
+            // incomplete data. CREATE_NEW never overwrites any collision.
+            // The source journal's exclusive owner lock covers all readers
+            // and writers; this is not an authoritative artwork file.
+            FileChannel.open(path.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE).use { channel ->
+                serialize(Channels.newOutputStream(channel))
+                channel.force(true)
+            }
         }
     }
 }
