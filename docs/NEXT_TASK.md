@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 29단계 이후
+
+- #59 검증 후 병합 main 확인 대기; #72–75 순차 CI. #75 shared vector scratch within mixed render: native46 회귀+2 실제 probes PASS, 4096 specs/101303 records 40회 두 번 exact. Scratch 543→60, 전체 cold p95 340.91→153.61 /234.12→155.64, far p95 340.91→77.83 /175.16→61.40ms.
+- 다음 canonical bitmap 전체 native transfer 대신 정확한 256×256 crop transfer 검증(원본 AA/apron 유지, SRC premul byte equality, seed도 가능하면 검증); dense cold/large layer profiling, mixed identity/atomic edits, Studio 연결/실기기. 기존 제품 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 28단계 이후
 
 - #74 spatial candidate metadata/실제 layer reach proof로 unmasked/no clipping source의 canonical 조회 영역을 먼저 축소. 4096 specs/101303 actual records 40회 두 번 exact, tile renders 11783→809, region pixels 767M→8.51M. Far cold median 83.83→49.74/84.93→57.73ms, 전체 p95 452.56→295.90/190.55→193.12ms. Native 45회귀+2 probes PASS.

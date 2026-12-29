@@ -28,6 +28,7 @@ internal class MixedLargeViewport(
     private val viewportFirstAdmission:Boolean=true,
     private val tightVectorSources:Boolean=true,
     private val coverageVectorSources:Boolean=true,
+    private val shareVectorScratch:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -67,6 +68,8 @@ internal class MixedLargeViewport(
     internal var lastVectorSourceViewPixels=0L
         private set
     internal var lastVectorTilesRendered=0
+        private set
+    internal var lastVectorScratchAllocations=0
         private set
     init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
 
@@ -152,7 +155,7 @@ internal class MixedLargeViewport(
             }
             checkCurrent()
             lastSourcesRendered=0; lastSourcesSkipped=0;lastVectorSourcePixels=0
-            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0
+            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0;lastVectorScratchAllocations=0
             val occupied=if(skipEmptySources) {
                 val relevant=HashSet<Long>()
                 ordered.forEach { layer ->
@@ -179,12 +182,14 @@ internal class MixedLargeViewport(
                 try { NativeRasterPixels.write(b,pixels); return b }
                 catch(t:Throwable) { b.recycle(); throw t }
             }
-            fun picture(source:Source):Bitmap=when(source) {
+            fun picture(source:Source,scratch:DiskVectorViewport.Scratch?):Bitmap=when(source) {
                 is Source.Raster -> rasterBitmap(source.layerId)
-                is Source.Vector -> viewport.render(source.layerId,left,top,width,height,
-                    raster.width,raster.height,isCurrent)
+                is Source.Vector -> if(scratch==null) viewport.render(source.layerId,left,top,width,height,
+                    raster.width,raster.height,isCurrent) else viewport.renderWithScratch(source.layerId,left,top,width,height,
+                    raster.width,raster.height,scratch,isCurrent)
             }
             val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+            val sharedScratch=if(shareVectorScratch) DiskVectorViewport.Scratch() else null
             var base:Bitmap?=null
             // A real, fully transparent base is NOT the same as no clipping base.
             var emptyBase=false
@@ -224,9 +229,11 @@ internal class MixedLargeViewport(
                         val y1=if(proof==null) top+height else minOf((top+height).toLong(),proof.bottom.toLong()+1).toInt()
                         if(x1<=x0 || y1<=y0) continue
                         lastVectorSourceViewPixels+=(x1-x0).toLong()*(y1-y0)
-                        val tight=viewport.renderTight(vectorSource.layerId,x0,y0,x1-x0,y1-y0,
-                            raster.width,raster.height,isCurrent)
+                        val tight=if(sharedScratch==null) viewport.renderTight(vectorSource.layerId,x0,y0,x1-x0,y1-y0,
+                            raster.width,raster.height,isCurrent) else viewport.renderTightWithScratch(vectorSource.layerId,x0,y0,x1-x0,y1-y0,
+                            raster.width,raster.height,sharedScratch,isCurrent)
                         lastVectorTilesRendered+=viewport.lastRenderedTiles
+                        lastVectorScratchAllocations+=viewport.lastScratchAllocations
                         if(tight==null) continue
                         try {
                             checkCurrent()
@@ -237,8 +244,8 @@ internal class MixedLargeViewport(
                         } finally { tight.bitmap.recycle() }
                         continue
                     }
-                    var own:Bitmap?=picture(layer.source)
-                    if(vectorSource!=null) { lastVectorSourcePixels+=width.toLong()*height;lastVectorSourceViewPixels+=width.toLong()*height;lastVectorTilesRendered+=viewport.lastRenderedTiles }
+                    var own:Bitmap?=picture(layer.source,sharedScratch)
+                    if(vectorSource!=null) { lastVectorSourcePixels+=width.toLong()*height;lastVectorSourceViewPixels+=width.toLong()*height;lastVectorTilesRendered+=viewport.lastRenderedTiles;lastVectorScratchAllocations+=viewport.lastScratchAllocations }
                     try {
                         checkCurrent()
                         layer.maskRasterId?.let { maskId ->
@@ -274,6 +281,7 @@ internal class MixedLargeViewport(
                 out
             } finally {
                 base?.recycle()
+                sharedScratch?.close()
                 if(!succeeded) out.recycle()
             }
         }
