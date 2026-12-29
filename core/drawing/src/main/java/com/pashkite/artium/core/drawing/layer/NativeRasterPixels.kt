@@ -51,13 +51,16 @@ internal object NativeRasterPixels {
         return true
     }
 
-    fun write(bitmap: Bitmap, pixels: IntArray, stride: Int = bitmap.width, offset: Int = 0, fast:Boolean=true) {
+    fun write(bitmap: Bitmap, pixels: IntArray, stride: Int = bitmap.width, offset: Int = 0, fast:Boolean=true,scratchBytes:ByteArray?=null) {
         require(bitmap.config == Bitmap.Config.ARGB_8888 && bitmap.isPremultiplied)
         require(offset >= 0 && stride >= bitmap.width &&
             offset.toLong() + (bitmap.height - 1L) * stride + bitmap.width <= pixels.size)
-        val bytes = ByteArray(bitmap.byteCount)
+        val bytes=scratchBytes?.also { require(it.size>=bitmap.byteCount) } ?: ByteArray(bitmap.byteCount)
+        // Every pixel byte is replaced, but uncommon padded rows must not
+        // inherit stale bytes from a previous bitmap.
+        if(scratchBytes!=null && bitmap.rowBytes!=bitmap.width*4) java.util.Arrays.fill(bytes,0,bitmap.byteCount,0.toByte())
         if(fast && packedWrite(bitmap,pixels,stride,offset,bytes,0,0,bitmap.width,bitmap.height)) {
-            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes));return
+            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes,0,bitmap.byteCount));return
         }
         val indices = order
         for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
@@ -68,7 +71,7 @@ internal object NativeRasterPixels {
             bytes[at + indices[2]] = (color ushr 8).toByte()
             bytes[at + indices[3]] = color.toByte()
         }
-        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes,0,bitmap.byteCount))
     }
 
     /** Seed a cropped premul tile inside a transparent canonical apron.

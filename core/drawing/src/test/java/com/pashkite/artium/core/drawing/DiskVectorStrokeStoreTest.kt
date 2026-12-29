@@ -2,6 +2,7 @@ package com.pashkite.artium.core.drawing
 
 import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
 import com.pashkite.artium.core.drawing.vector.VectorRecordCodec
+import com.pashkite.artium.core.drawing.layer.MixedOrdering as M
 import com.pashkite.artium.core.model.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -114,6 +115,48 @@ class DiskVectorStrokeStoreTest {
             DiskVectorStrokeStore.create(File(folder.root,"other.avdb")).use { other ->
                 assertTrue(runCatching { other.read("v",memo=earlier) }.isFailure)
             }
+        }
+    }
+
+    @Test fun coldPagePlanMatchesLegacyPagesAndRejectsStaleOrOverflow() {
+        val file=File(folder.root,"cold-plan.avdb")
+        val records=List(640) { i ->
+            record(i,230f+(i%31)*5,240f+(i%13)*5,if(i%7==0) "other" else "v")
+        }
+        DiskVectorStrokeStore.create(file,lineartOnly=true,compactPayload=true).use { s ->
+            records.chunked(128).forEach(s::append)
+            val box=DiskVectorStrokeStore.Box(250,250,320,280)
+            val expected=collect(s,"v",box)
+            assertTrue(expected.size>128)
+            assertNull(s.planColdPages("v",box,rowLimit=128))
+            val plan=checkNotNull(s.planColdPages("v",box))
+            assertEquals(expected.size,plan.size)
+            val memo=s.newDecodeMemo()
+            val all=mutableListOf<StrokeRecord>()
+            var token:DiskVectorStrokeStore.PageToken?=null
+            do {
+                val page=s.readPlanned(plan,token,memo,pageByteBudget=VectorRecordCodec.MAX_RAW)
+                assertTrue(page.records.size<=128)
+                all+=page.records;token=page.next
+            } while(token!=null)
+            assertEquals(expected,all)
+            assertEquals(expected.size,memo.decoded)
+            val empty=checkNotNull(s.planColdPages("empty",box))
+            assertEquals(0,empty.size);assertTrue(s.readPlanned(empty).records.isEmpty())
+            var calls=0
+            assertThrows(java.util.concurrent.CancellationException::class.java) {
+                s.planColdPages("v",box,{++calls<5})
+            }
+            val first=s.readPlanned(plan)
+            val otherBox=DiskVectorStrokeStore.Box(0,0,1024,1024)
+            val otherToken=checkNotNull(s.read("v",otherBox).next)
+            assertThrows(IllegalArgumentException::class.java) { s.readPlanned(plan,otherToken) }
+            DiskVectorStrokeStore.create(File(folder.root,"unrelated.avdb"),lineartOnly=true).use { other ->
+                assertThrows(IllegalArgumentException::class.java) { other.readPlanned(plan) }
+            }
+            s.append(listOf(record(1000,260f,260f)))
+            assertThrows(IllegalArgumentException::class.java) { s.readPlanned(plan,first.next) }
+            assertEquals(collect(s,"v",box).size,checkNotNull(s.planColdPages("v",box)).size)
         }
     }
 
@@ -266,6 +309,361 @@ class DiskVectorStrokeStoreTest {
                 assertEquals(listOf(b),collect(s,"v"))
                 assertFalse(s.redo())
             }
+        }
+    }
+
+    @Test fun viewportFirstMatchesLegacyAcrossReopenEditsAndLongCells() {
+        val file=File(folder.root,"viewport-index.avdb")
+        val ids=(0 until 220).map { "v$it" }.toSet()
+        val rows=List(200) { i->record(i,if(i%13==0) 250f else 5000f+i*30,250f,"v$i") }
+        val unknown=record(2000,0f,0f,"v201").copy(
+            renderedPoints=listOf(Vec2(-131_000f,-131_000f),Vec2(131_000f,131_000f)))
+        val box=DiskVectorStrokeStore.Box(240,240,270,270)
+        fun equal(s:DiskVectorStrokeStore) {
+            val expected=s.layersWithCandidates(ids,box,useViewportIndex=false)
+            assertEquals(expected,s.layersWithCandidates(ids,box))
+            assertTrue(s.lastViewportFirst)
+            assertTrue("v201" in expected.orEmpty())
+        }
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { s ->
+            assertTrue(s.viewportIndexed);s.append(rows+unknown);equal(s)
+            s.replace(rows[0].copy(layerId="v202"));equal(s)
+            assertTrue(s.undo());equal(s)
+            assertTrue(s.redo());equal(s)
+            s.remove(rows[13].strokeId);equal(s)
+            assertTrue(s.undo());equal(s)
+            assertTrue(runCatching { s.layersWithCandidates(ids,box) { false } }.exceptionOrNull()
+                is java.util.concurrent.CancellationException)
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { s ->
+            assertTrue(s.viewportIndexed);equal(s)
+        }
+        val legacy=File(folder.root,"legacy.avdb")
+        DiskVectorStrokeStore.create(legacy,lineartOnly=true,viewportIndex=false).use { s ->
+            s.append(rows+unknown);assertFalse(s.viewportIndexed)
+        }
+        DiskVectorStrokeStore.open(legacy,lineartOnly=true).use { s ->
+            assertFalse(s.viewportIndexed)
+            assertEquals(s.layersWithCandidates(ids,box,useViewportIndex=false),s.layersWithCandidates(ids,box))
+            assertFalse(s.lastViewportFirst)
+        }
+    }
+
+    @Test fun crowdedViewportIndexFallsBackWithoutDroppingCandidates() {
+        val file=File(folder.root,"crowded.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true).use { s ->
+            // One layer deliberately exceeds the raw-row admission cap; another
+            // matching layer must survive the fallback, along with empty IDs.
+            (0 until 16_400).chunked(256).forEach { batch ->
+                s.append(batch.map { record(it,20f,20f,"dense") })
+            }
+            s.append(listOf(record(20_000,21f,20f,"other")))
+            val ids=(0 until 150).map { "empty$it" }.toSet()+setOf("dense","other")
+            val box=DiskVectorStrokeStore.Box(0,0,100,100)
+            assertEquals(setOf("dense","other"),s.layersWithCandidates(ids,box))
+            assertFalse(s.lastViewportFirst)
+            val fallback=s.layerAdmission(ids,box,withBounds=true)!!
+            assertEquals(setOf("dense","other"),fallback.candidates)
+            assertTrue(fallback.paintedBounds.isEmpty())
+            assertFalse(s.lastViewportFirst)
+
+        }
+    }
+
+    @Test fun boundVectorReceiptAtomicallyFollowsEditHistoryAndReopenWithoutMigratingOldFile() {
+        val id=java.util.UUID.randomUUID()
+        val path=File(folder.root,"receipt.avdb")
+        val row=record(1,100f,120f)
+        val a=java.util.UUID.randomUUID();val b=java.util.UUID.randomUUID();val c=java.util.UUID.randomUUID()
+        val changed=java.util.UUID.randomUUID();val removed=java.util.UUID.randomUUID()
+        var final:DiskVectorStrokeStore.CommitReceipt?=null
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            val created=checkNotNull(store.commitReceipt())
+            assertEquals(0L,created.sequence)
+            assertFalse(store.undo(a));assertEquals(created,store.commitReceipt())
+            store.append(listOf(row),a)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1L,a),store.commitReceipt())
+            // Failed duplicate must roll back stroke history and durable receipt.
+            assertTrue(runCatching { store.append(listOf(row),b) }.isFailure)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1L,a),store.commitReceipt())
+            assertTrue(store.undo(b));assertEquals(DiskVectorStrokeStore.CommitReceipt(2L,b),store.commitReceipt())
+            assertTrue(store.redo(c));assertEquals(DiskVectorStrokeStore.CommitReceipt(3L,c),store.commitReceipt())
+            assertFalse(store.redo());assertEquals(DiskVectorStrokeStore.CommitReceipt(3L,c),store.commitReceipt())
+            store.replace(row.copy(style=row.style.copy(colorArgb=0xff224466)),changed)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(4L,changed),store.commitReceipt())
+            store.remove(row.strokeId,removed)
+            final=DiskVectorStrokeStore.CommitReceipt(5L,removed)
+            assertEquals(final,store.commitReceipt())
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            assertEquals(final,store.commitReceipt());assertTrue(collect(store,"v").isEmpty())
+            val previous=checkNotNull(store.commitReceipt())
+            assertTrue(runCatching { store.undo(previous.nonce) }.isFailure)
+            assertEquals(previous,store.commitReceipt())
+            assertTrue(store.undo());assertEquals(6L,store.commitReceipt()!!.sequence)
+            assertEquals(1,collect(store,"v").size)
+        }
+        // Simulate a prior bound edition in this test fixture only. Missing
+        // receipt is a legacy capability, never migrated on open.
+        android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE mixed_commit_receipt")
+            it.execSQL("PRAGMA application_id=1096173618") // 0x41564832, old AVH2
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            assertNull(store.commitReceipt())
+            assertTrue(runCatching { store.append(listOf(record(2,200f,220f)),a) }.isFailure)
+            store.append(listOf(record(2,200f,220f)))
+            assertNull(store.commitReceipt());assertEquals(2,collect(store,"v").size)
+        }
+        val missing=File(folder.root,"missing-receipt.avdb")
+        DiskVectorStrokeStore.create(missing,lineartOnly=true,historyEnabled=true,boundIdentity=id).close()
+        android.database.sqlite.SQLiteDatabase.openDatabase(missing.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE mixed_commit_receipt")
+        }
+        val missingBytes=missing.readBytes()
+        assertTrue(runCatching { DiskVectorStrokeStore.open(missing,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+        assertArrayEquals(missingBytes,missing.readBytes())
+        val corrupt=File(folder.root,"corrupt-receipt.avdb")
+        DiskVectorStrokeStore.create(corrupt,lineartOnly=true,historyEnabled=true,boundIdentity=id).close()
+        android.database.sqlite.SQLiteDatabase.openDatabase(corrupt.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE mixed_commit_receipt SET nonce='bad'")
+        }
+        val raw=corrupt.readBytes()
+        assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corrupt) }.isFailure)
+        assertTrue(runCatching { DiskVectorStrokeStore.open(corrupt,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+        assertArrayEquals(raw,corrupt.readBytes())
+    }
+
+
+    @Test fun avh4OrderedLinkIsAtomicRequiresProofAndChecksExactHistoryTarget() {
+        val path=File(folder.root,"ordered.avdb");val id=java.util.UUID.randomUUID()
+        fun open(create:Boolean=false)=if(create) DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,
+            boundIdentity=id,orderedReceipts=true) else DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,
+            boundIdentity=id,orderedReceipts=true)
+        val other=M.Receipt(1,java.util.UUID.randomUUID())
+        val row=record(1,100f,120f)
+        lateinit var final:DiskVectorStrokeStore.OrderedState
+        open(true).use { store ->
+            val initial=store.orderedState()
+            assertNull(initial.event);assertEquals(0L,initial.stamp.local.sequence)
+            assertTrue(runCatching { store.append(listOf(row)) }.isFailure)
+            assertEquals(initial,store.orderedState())
+            store.append(listOf(row),counterpart=other)
+            val first=store.orderedState()
+            assertEquals(first,store.committedOrderedState())
+            assertEquals(1L,first.event!!.link.ordinal);assertEquals(other,first.event.link.other)
+            assertEquals(0,first.event.kind)
+            assertTrue(runCatching { store.append(listOf(row),counterpart=other) }.isFailure)
+            assertEquals(first,store.orderedState());assertEquals(listOf(row),collect(store,"v"))
+            assertTrue(runCatching { store.undo(counterpart=other,expectedHistoryAction=first.event.historyAction+1) }.isFailure)
+            assertEquals(first,store.orderedState())
+            assertTrue(runCatching { store.undo(counterpart=other) }.isFailure)
+            assertEquals(first,store.orderedState())
+            val newer=M.Receipt(5,java.util.UUID.randomUUID())
+            assertEquals(first.event.historyAction,store.orderedHistoryTarget(false))
+            assertTrue(store.undo(counterpart=newer,expectedHistoryAction=first.event.historyAction))
+            val undone=store.orderedState()
+            assertEquals(undone,store.committedOrderedState())
+            assertEquals(6L,undone.event!!.link.ordinal);assertEquals(1,undone.event.kind)
+            assertTrue(collect(store,"v").isEmpty())
+            assertTrue(runCatching { store.redo(counterpart=other,expectedHistoryAction=first.event.historyAction) }.isFailure)
+            assertEquals(undone,store.orderedState())
+            assertTrue(store.redo(counterpart=newer,expectedHistoryAction=first.event.historyAction))
+            assertEquals(listOf(row),collect(store,"v"))
+            val changed=row.copy(style=row.style.copy(colorArgb=0xff778899))
+            store.replace(changed,counterpart=newer)
+            assertEquals(listOf(changed),collect(store,"v"))
+            store.remove(row.strokeId,counterpart=newer)
+            final=store.orderedState()
+            assertEquals(final,store.committedOrderedState())
+            assertEquals(9L,final.event!!.link.ordinal)
+            assertEquals(5L,final.stamp.local.sequence)
+            assertTrue(collect(store,"v").isEmpty())
+        }
+        val bytes=path.readBytes()
+        assertTrue(runCatching { DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+        assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(path) }.isFailure)
+        assertArrayEquals(bytes,path.readBytes())
+        assertEquals(id,DiskVectorStrokeStore.inspectBoundIdentity(path,requireReceipt=true,orderedReceipts=true))
+        open().use { store -> assertEquals(final,store.orderedState());assertTrue(collect(store,"v").isEmpty()) }
+        // Missing ordered link is not an AVH3 migration; read-only failure.
+        android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM mixed_ordered_link")
+        }
+        val corrupt=path.readBytes()
+        assertTrue(runCatching { open().close() }.isFailure)
+        assertArrayEquals(corrupt,path.readBytes())
+        val legacy=File(folder.root,"avh3.avdb")
+        DiskVectorStrokeStore.create(legacy,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            assertTrue(runCatching { store.append(listOf(row),counterpart=other) }.isFailure)
+            assertEquals(0L,store.commitReceipt()!!.sequence)
+            store.append(listOf(row))
+            assertEquals(1L,store.commitReceipt()!!.sequence)
+        }
+        assertTrue(runCatching { DiskVectorStrokeStore.open(legacy,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).close() }.isFailure)
+    }
+
+    @Test fun atp4Avh4ActualPairExactHistoryRecoveryAndLegacyRejection() {
+        val rasterPath=File(folder.root,"ordered-paint.atj")
+        val vectorPath=File(folder.root,"ordered-ink.avdb")
+        val rid=java.util.UUID.randomUUID();val vid=java.util.UUID.randomUUID()
+        fun raster(create:Boolean=false,fast:Boolean=true)=com.pashkite.artium.core.drawing.layer.SparseTileJournal.open(
+            rasterPath,40_000,40_000,premultiplied=true,boundIdentity=rid,createBound=create,receiptEnabled=true,
+            orderedReceipts=true,recoveryIndex=fast,recoveryIndexMinBytes=0)
+        fun vector(create:Boolean=false)=if(create) DiskVectorStrokeStore.create(vectorPath,lineartOnly=true,historyEnabled=true,
+            boundIdentity=vid,orderedReceipts=true) else DiskVectorStrokeStore.open(vectorPath,lineartOnly=true,historyEnabled=true,
+            boundIdentity=vid,orderedReceipts=true)
+        val key=com.pashkite.artium.core.drawing.layer.SparseTileJournal.Key(0,0,0)
+        fun tile(c:Int)=com.pashkite.artium.core.drawing.layer.SparseTileJournal.Edit(key,
+            IntArray(com.pashkite.artium.core.drawing.layer.SparseTileJournal.PIXELS){c})
+        val row=record(1,100f,120f)
+        var firstRasterOffset=0L
+        lateinit var olderRaster:ByteArray
+        raster(true).use { r -> vector(true).use { v ->
+            assertTrue(runCatching { r.commit(listOf(tile(-1)),counterpart=v.orderedState().stamp.local) }.isFailure)
+            r.addLayer("Paint")
+            assertNull(r.orderedHistoryTarget(false));assertFalse(r.canUndo)
+            assertEquals(0L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            assertTrue(runCatching { r.commit(listOf(tile(-1))) }.isFailure)
+            val oldVector=v.orderedState().stamp.local
+            r.commit(listOf(tile(-1)),counterpart=oldVector)
+            firstRasterOffset=r.orderedHistoryTarget(false)!!
+            assertEquals(firstRasterOffset,r.lastOrderedEvent()!!.historyOffset)
+            assertEquals(1L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            olderRaster=rasterPath.readBytes()
+            v.append(listOf(row),counterpart=r.orderedState().local)
+            assertEquals(2L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            val before=r.bytesOnDisk;val stamp=r.orderedState()
+            assertTrue(runCatching { r.undo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=firstRasterOffset+1) }.isFailure)
+            assertEquals(before,r.bytesOnDisk);assertEquals(stamp,r.orderedState())
+            assertTrue(r.undo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=firstRasterOffset))
+            assertEquals(3L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            assertNull(r.orderedHistoryTarget(false));assertFalse(r.canUndo)
+            assertEquals(1,r.lastOrderedEvent()!!.kind)
+            assertTrue(runCatching { r.redo(counterpart=oldVector,expectedHistoryOffset=firstRasterOffset) }.isFailure)
+            assertTrue(r.redo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=firstRasterOffset))
+            assertEquals(4L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            val result=IntArray(1);r.readRegion(0,0,0,1,1,result);assertEquals(-1,result[0])
+        } }
+        val prefix=rasterPath.readBytes()
+        val index=File(rasterPath.parentFile,rasterPath.name+".recovery-v1")
+        val indexBytes=index.readBytes()
+        assertTrue(runCatching { com.pashkite.artium.core.drawing.layer.SparseTileJournal.open(rasterPath,40_000,40_000,
+            premultiplied=true,boundIdentity=rid,receiptEnabled=true).close() }.isFailure)
+        assertArrayEquals(prefix,rasterPath.readBytes())
+        raster().use { r -> vector().use { v ->
+            assertEquals(prefix.size.toLong(),r.recoveredPrefixBytes)
+            assertEquals(4L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            assertEquals(firstRasterOffset,r.lastOrderedEvent()!!.historyOffset)
+            assertEquals(2,r.lastOrderedEvent()!!.kind)
+            v.undo(counterpart=r.orderedState().local,expectedHistoryAction=v.orderedHistoryTarget(false))
+            r.commit(listOf(tile(0xff123456.toInt())),counterpart=v.orderedState().stamp.local)
+            assertEquals(6L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            r.abandonRecoveryIndexWrite()
+        } }
+        assertArrayEquals(indexBytes,index.readBytes())
+        raster().use { r -> vector().use { v ->
+            assertEquals(prefix.size.toLong(),r.recoveredPrefixBytes)
+            assertEquals(6L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            val result=IntArray(1);r.readRegion(0,0,0,1,1,result);assertEquals(0xff123456.toInt(),result[0])
+            assertTrue(v.read("v").records.isEmpty())
+        } }
+        // A corrupted index falls back to full source validation.
+        index.writeBytes(byteArrayOf(1,2,3))
+        raster().use { r -> vector().use { v ->
+            assertEquals(0L,r.recoveredPrefixBytes)
+            assertEquals(6L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+        } }
+        // An older raster file with the newer vector receipt is not an ordered pair.
+        rasterPath.writeBytes(olderRaster)
+        raster(fast=false).use { r -> vector().use { v ->
+            assertTrue(runCatching { M.validatePair(r.orderedState(),v.orderedState().stamp) }.isFailure)
+        } }
+    }
+    @Test fun atp4BootstrapRecoveryIndexDoesNotExposeUndo() {
+        val path=File(folder.root,"bootstrap.atj");val id=java.util.UUID.randomUUID()
+        fun open(create:Boolean=false)=com.pashkite.artium.core.drawing.layer.SparseTileJournal.open(path,40000,40000,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,orderedReceipts=true,
+            recoveryIndex=true,recoveryIndexMinBytes=0)
+        open(true).use { r->r.addLayer("Paint");assertFalse(r.canUndo) }
+        open().use { r->
+            assertEquals(path.length(),r.recoveredPrefixBytes);assertFalse(r.canUndo)
+            assertNull(r.orderedState().link);assertEquals(1L,r.orderedState().local.sequence)
+            assertEquals(listOf("Paint"),r.layers().map { it.name })
+        }
+    }
+
+    @Test fun compactLineartModeIsExplicitAndRoundTripsRealPagesWithoutMigration() {
+        val path=File(folder.root,"compact.avdb");val legacy=File(folder.root,"legacy.avdb")
+        val rows=List(180){i->record(i,(i*13%800).toFloat(),(i*7%700).toFloat())}
+        DiskVectorStrokeStore.create(path,lineartOnly=true,compactPayload=true).use{s->
+            s.append(rows);assertEquals(rows,collect(s,"v"))
+        }
+        DiskVectorStrokeStore.create(legacy,lineartOnly=true).use{s->s.append(rows)}
+        val before=path.readBytes();val old=legacy.readBytes()
+        assertTrue(runCatching{DiskVectorStrokeStore.open(path,lineartOnly=true).close()}.isFailure)
+        assertTrue(runCatching{DiskVectorStrokeStore.open(legacy,lineartOnly=true,compactPayload=true).close()}.isFailure)
+        assertArrayEquals(before,path.readBytes());assertArrayEquals(old,legacy.readBytes())
+        assertTrue(runCatching{DiskVectorStrokeStore.create(File(folder.root,"bad.avdb"),
+            lineartOnly=true,historyEnabled=true,compactPayload=true).close()}.isFailure)
+        DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->
+            assertEquals(rows,collect(s,"v"))
+            val r=rows[0].copy(renderedPoints=listOf(Vec2(300f,200f),Vec2(301f,201f)))
+            s.replace(r);s.remove(rows[1].strokeId)
+            assertEquals(listOf(r)+rows.drop(2),collect(s,"v"))
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->assertEquals(179,collect(s,"v").size)}
+    }
+
+    @Test fun compactStoreRetainsLegacyFallbackWithoutChangingMode() {
+        val path=File(folder.root,"compact-mixed.avdb")
+        val first=record(1,10f,20f)
+        val points=List(2000){i->RawStylusPoint(20f+i*.25f,30f+i*.125f,i.toLong(),.75f,.2f,.4f,StylusToolType.STYLUS)}
+        val long=record(2,20f,30f).copy(rawPoints=points,renderedPoints=points.map{Vec2(it.x,it.y)},vectorWidths=emptyList())
+        assertNull(com.pashkite.artium.core.drawing.vector.CompactVectorRecordCodec.tryEncode(long))
+        DiskVectorStrokeStore.create(path,lineartOnly=true,compactPayload=true).use{s->
+            s.append(listOf(first,long));assertEquals(listOf(first,long),collect(s,"v"))
+        }
+        android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use{db->
+            db.rawQuery("SELECT payload FROM strokes ORDER BY seq",null).use{cur->
+                assertTrue(cur.moveToNext());assertEquals(0x41565232,java.nio.ByteBuffer.wrap(cur.getBlob(0)).int)
+                assertTrue(cur.moveToNext());assertEquals(0x41565231,java.nio.ByteBuffer.wrap(cur.getBlob(0)).int)
+                assertFalse(cur.moveToNext())
+            }
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->assertEquals(listOf(first,long),collect(s,"v"))}
+    }
+
+    @Test fun compactOrderedVectorHistoryRestoresExactRecordsAndRejectsWrongMode() {
+        val path=File(folder.root,"compact-ordered.avdb");val id=java.util.UUID.randomUUID()
+        val other=M.Receipt(1,java.util.UUID.randomUUID())
+        val row=record(3,44f,55f)
+        lateinit var stable:DiskVectorStrokeStore.OrderedState
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,
+            orderedReceipts=true,compactPayload=true).use{s->
+            s.append(listOf(row),counterpart=other)
+            val action=checkNotNull(s.orderedHistoryTarget(false))
+            assertEquals(listOf(row),collect(s,"v"))
+            assertTrue(s.undo(counterpart=other,expectedHistoryAction=action))
+            assertTrue(collect(s,"v").isEmpty())
+            assertTrue(s.redo(counterpart=other,expectedHistoryAction=action))
+            assertEquals(listOf(row),collect(s,"v"))
+            val changed=row.copy(style=row.style.copy(colorArgb=0xff445566))
+            s.replace(changed,counterpart=other)
+            s.remove(row.strokeId,counterpart=other)
+            assertTrue(collect(s,"v").isEmpty())
+            assertTrue(s.undo(counterpart=other,expectedHistoryAction=s.orderedHistoryTarget(false)))
+            assertEquals(listOf(changed),collect(s,"v"))
+            stable=s.orderedState();assertEquals(6L,stable.stamp.local.sequence)
+        }
+        val original=path.readBytes()
+        assertTrue(runCatching{DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).close()}.isFailure)
+        assertTrue(runCatching{DiskVectorStrokeStore.inspectOrderedState(path,id)}.isFailure)
+        assertArrayEquals(original,path.readBytes())
+        assertEquals(stable,DiskVectorStrokeStore.inspectOrderedState(path,id,compactPayload=true))
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,
+            orderedReceipts=true,compactPayload=true).use{s->
+            assertEquals(stable,s.orderedState());assertEquals(listOf(row.copy(style=row.style.copy(colorArgb=0xff445566))),collect(s,"v"))
         }
     }
 
