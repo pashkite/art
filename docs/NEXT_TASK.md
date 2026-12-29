@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 26단계 이후
+
+- #58 main CI 완전 성공, #59 main ancestry 연결·검증. #70–71 기존 Android 실제 parity·CI 모두 성공.
+- #72 새 private lineart store optional viewport-first covering index, 기존 store migration 없음. 101303 actual 24pt/4096 specs/2048 populated vector: admission p95 75.56→5.43ms; full cold p50 222.98→157.28ms, p95 298.59→301.80ms (tail 개선 없음), 40/40 exact. Native 43회귀+2 probes PASS, Android 대기.
+- 다음: visible vector source마다 투명 영역을 제외한 실제 tight raster crop/작은 합성으로 비용 절감. 마스크/클리핑 기존 전체 경로 fallback, 17 blend/경계/pan/undo 픽셀 정확 검증. 초기 밀집/실기기 목표 미충족, 일반 Studio 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 25단계 이후
 
 - #71 latest-only async mixed worker native 41회귀+2 actual probe PASS. 40K 4096 specs/2048 실제 globally populated vector layers/101303 distinct 24점 획, 120 rapid requests에서 119 stale 미전달, 마지막 pixel exact. submit p95 0.00556ms, final cold ready 897.86ms; 제출 시간과 실제 화면 갱신 지연을 구분. Ordinary Studio UI 미연동.

@@ -269,4 +269,56 @@ class DiskVectorStrokeStoreTest {
         }
     }
 
+    @Test fun viewportFirstMatchesLegacyAcrossReopenEditsAndLongCells() {
+        val file=File(folder.root,"viewport-index.avdb")
+        val ids=(0 until 220).map { "v$it" }.toSet()
+        val rows=List(200) { i->record(i,if(i%13==0) 250f else 5000f+i*30,250f,"v$i") }
+        val unknown=record(2000,0f,0f,"v201").copy(
+            renderedPoints=listOf(Vec2(-131_000f,-131_000f),Vec2(131_000f,131_000f)))
+        val box=DiskVectorStrokeStore.Box(240,240,270,270)
+        fun equal(s:DiskVectorStrokeStore) {
+            val expected=s.layersWithCandidates(ids,box,useViewportIndex=false)
+            assertEquals(expected,s.layersWithCandidates(ids,box))
+            assertTrue(s.lastViewportFirst)
+            assertTrue("v201" in expected.orEmpty())
+        }
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { s ->
+            assertTrue(s.viewportIndexed);s.append(rows+unknown);equal(s)
+            s.replace(rows[0].copy(layerId="v202"));equal(s)
+            assertTrue(s.undo());equal(s)
+            assertTrue(s.redo());equal(s)
+            s.remove(rows[13].strokeId);equal(s)
+            assertTrue(s.undo());equal(s)
+            assertTrue(runCatching { s.layersWithCandidates(ids,box) { false } }.exceptionOrNull()
+                is java.util.concurrent.CancellationException)
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { s ->
+            assertTrue(s.viewportIndexed);equal(s)
+        }
+        val legacy=File(folder.root,"legacy.avdb")
+        DiskVectorStrokeStore.create(legacy,lineartOnly=true,viewportIndex=false).use { s ->
+            s.append(rows+unknown);assertFalse(s.viewportIndexed)
+        }
+        DiskVectorStrokeStore.open(legacy,lineartOnly=true).use { s ->
+            assertFalse(s.viewportIndexed)
+            assertEquals(s.layersWithCandidates(ids,box,useViewportIndex=false),s.layersWithCandidates(ids,box))
+            assertFalse(s.lastViewportFirst)
+        }
+    }
+
+    @Test fun crowdedViewportIndexFallsBackWithoutDroppingCandidates() {
+        val file=File(folder.root,"crowded.avdb")
+        DiskVectorStrokeStore.create(file,lineartOnly=true).use { s ->
+            // One layer deliberately exceeds the raw-row admission cap; another
+            // matching layer must survive the fallback, along with empty IDs.
+            (0 until 16_400).chunked(256).forEach { batch ->
+                s.append(batch.map { record(it,20f,20f,"dense") })
+            }
+            s.append(listOf(record(20_000,21f,20f,"other")))
+            val ids=(0 until 150).map { "empty$it" }.toSet()+setOf("dense","other")
+            val box=DiskVectorStrokeStore.Box(0,0,100,100)
+            assertEquals(setOf("dense","other"),s.layersWithCandidates(ids,box))
+            assertFalse(s.lastViewportFirst)
+        }
+    }
 }
