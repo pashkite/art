@@ -259,6 +259,28 @@ class DeviceDiskVectorTest {
                         assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),
                             cachedPan.render(ordered,2,2,512,512).consume())
                         Log.i("ArtiumDeviceTest","mixed device: committed raster cache detached and pixelIdentical=true")
+                        val async=com.pashkite.artium.core.drawing.layer.AsyncMixedViewport(raster,vector)
+                        try {
+                            val mutable=ordered.toMutableList()
+                            val old=async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(mutable,0,0,512,512))
+                            val latest=async.submit(com.pashkite.artium.core.drawing.layer.AsyncMixedViewport.Query(mutable,2,2,512,512))
+                            mutable.clear()
+                            assertNull(async.poll(old))
+                            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+                            var result=async.poll(latest)
+                            while(result==null && System.nanoTime()<deadline) { Thread.sleep(2);result=async.poll(latest) }
+                            if(result is com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Failure) throw result.error
+                            assertTrue(result is com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Success)
+                            val b=(result as com.pashkite.artium.core.drawing.vector.LatestViewportWorker.Outcome.Success<Bitmap>).value
+                            assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),b.consume())
+                            assertNull(async.poll(latest))
+                            async.invalidateBeforeEdit()
+                            Log.i("ArtiumDeviceTest","mixed device: async latest detached request pixelIdentical=true")
+                        } finally {
+                            async.close()
+                            assertTrue(async.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS))
+                        }
+
 
 
 

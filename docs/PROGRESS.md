@@ -605,5 +605,9 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - cold 2–4 tiles만 exact grid union, metadata only 사전256 records/기존 raw budget 증명 뒤 단일 ordered decode, per-record reach/bounds 재사용. 초과 payload decode 없이 원래 per-tile pages fallback. schema/normal Studio 불변.
 - Native API35 40회귀+1 actual 100K/4.8M points cold probe PASS. 최종 분산 20/20 exact, p50 23.900→17.375/p95 34.929→28.697ms, dense 전20 fallback exact p95 325.200→319.600ms(노이즈 수준). 넓은 prototype dense p95 회귀 관찰 후 입장 상한 256으로 제한. 실제 Android parity 추가, CI 대기.
 
+## 2026-12-29 대형 캔버스 25단계: latest-only 혼합 viewport worker (ADR-0060)
+- UI submit/poll은 store lock 없이 최대4096 metadata snapshot 및 1 in-flight/1 pending/1 ready slot. CachedMixedViewport worker 소유, raster→vector lock 순서, edit 전 invalidate/commit 후 재submit 요구, close nonblocking/await background. 실제 Studio UI 미연동.
+- Native API35 41회귀 +2 실제 probes PASS. 40K 4096 명세, vector2048층 모두 populated/101303 distinct 24pt(2431272 points), raster2048 중 1 painted. 120 rapid pan→119 stale 미전달, 마지막 동기 reference와 exact premul; 최종 near dense view submit p95 .00556ms (max .428ms), final-ready 897.86ms. 별도 far-end p95 .01495ms/831.39ms. 큐 제출시간이지 물리적인 화면 갱신 10ms 아님. RNG stamp 실험 p95 악화로 폐기, actual Android worker parity 추가 CI 대기.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.

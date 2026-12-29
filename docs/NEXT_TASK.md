@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 25단계 이후
+
+- #71 latest-only async mixed worker native 41회귀+2 actual probe PASS. 40K 4096 specs/2048 실제 globally populated vector layers/101303 distinct 24점 획, 120 rapid requests에서 119 stale 미전달, 마지막 pixel exact. submit p95 0.00556ms, final cold ready 897.86ms; 제출 시간과 실제 화면 갱신 지연을 구분. Ordinary Studio UI 미연동.
+- RNG/원형 stamp 특수화는 exact이나 dense/distributed p95 회귀하여 폐기(ADR-0060). 다음: 대규모 layer cold admission을 SQL profiling으로 분리, grouped occupied raster/vector 후보 조회 또는 검증된 공간 인덱스/ bounded persistent canonical cache 검토. Mixed source identity/global history 및 실제 앱 연결, 물리용 검증 별도. 기존 제품 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 24단계 이후
 
 - #58 main 병합, CI 대기. #65 동일 SHA 재검증 전체 성공(최초 navigation race 및 lab launch timeout 기록 유지). #67 actual Device 성공, #68~70 CI 순차 확인.
