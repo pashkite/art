@@ -620,3 +620,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 28단계: conservative painted coverage로 vector source 조회 축소 (ADR-0063)
 - spatial-first metadata bounds + durable layer reach union, 모든 candidate raw rows 확인, unknown/overflow/legacy proof 없음→full fallback. Unmasked/no-clipping source만 view와 intersect 후 canonical render; changed ID old proof 삭제, history 및 cache revision 보존. 스키마/normal Studio 불변.
 - Native API35 45회귀+2 actual probes PASS. 4096 specs/101303 actual 24pt, 40 paired views 두 번 각각 exact. Tile renders 11783→809, attempted source region pixels 767295488→8509838. Far p50 83.83→49.74 / 84.93→57.73ms, far p95 452.56→382.88 / 190.55→119.25. 전체 p95 452.56→295.90 /190.55→193.12ms(반복에서 개선 없음). Dense 변동, physical 10ms/ordinary integration 미검증. Android parity 추가.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
