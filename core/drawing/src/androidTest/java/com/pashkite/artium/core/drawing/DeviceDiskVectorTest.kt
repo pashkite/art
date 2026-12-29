@@ -1232,4 +1232,39 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","bound mixed parallel cold opt-in reopened exact composite")
         } finally { path.deleteRecursively() }
     }
+
+    @Test fun deviceBoundVectorDerivedSnapshotReopenAndStaleReceipt() {
+        val dir=File(context.cacheDir,"vector-snapshot-"+UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val path=File(dir,"source.avdb");val cache=File(dir,"snapshot.vtc");val id=UUID.randomUUID()
+            val base=record()
+            val rows=List(180) { i->
+                val x=15f+(i%15)*30;val y=15f+(i/15)*30
+                val pts=listOf(Vec2(x,y),Vec2(x+52,y+40),Vec2(x+67,y+55))
+                base.copy(strokeId="snapshot-$i",layerId="v",
+                    rawPoints=pts.mapIndexed {j,p->RawStylusPoint(p.x,p.y,j*10L,.5f,.3f,.6f,StylusToolType.STYLUS)},
+                    renderedPoints=pts)
+            }
+            lateinit var expected:IntArray
+            DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+                s.append(rows)
+                val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=cache)
+                expected=v.render("v",0,0,512,512,1024,1024).consume()
+                assertTrue(v.persistCurrentTiles())
+            }
+            DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+                val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=cache)
+                assertArrayEquals(expected,v.render("v",0,0,512,512,1024,1024).consume())
+                assertEquals(4,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+                s.append(listOf(rows.first().copy(strokeId="new-snapshot-receipt")))
+            }
+            DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+                val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=cache)
+                val fresh=DiskVectorViewport(s,cacheTiles=0)
+                assertArrayEquals(fresh.render("v",0,0,512,512,1024,1024).consume(),v.render("v",0,0,512,512,1024,1024).consume())
+                assertEquals(0,v.lastRestoredSnapshotTiles);assertTrue(v.lastRenderedTiles>0)
+            }
+            Log.i("ArtiumDeviceTest","bound vector derived tile snapshot exact reopen and stale receipt rejected")
+        } finally { dir.deleteRecursively() }
+    }
 }

@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -174,6 +174,55 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheWeight-=weight(victim,checkNotNull(cache.remove(victim)))
         }
     }
+    private var snapshotAttempted=false
+    internal var lastRestoredSnapshotTiles=0
+        private set
+    private fun snapshotStamp():VectorTileSnapshot.Stamp? {
+        val id=store.boundIdentity ?: return null
+        val receipt=store.commitReceipt() ?: return null
+        val abi=java.security.MessageDigest.getInstance("SHA-256").digest(
+            ("artium-canonical-tile-abi-1|"+StrokeRasterizer.CURRENT_BRUSH_VERSION+"|"+
+                android.os.Build.VERSION.SDK_INT+"|"+android.os.Build.FINGERPRINT).toByteArray(Charsets.UTF_8))
+        return VectorTileSnapshot.Stamp(id,receipt.sequence,receipt.nonce,abi)
+    }
+
+    private fun restoreSnapshot(revision:Long,state:Long,isCurrent:()->Boolean) {
+        if(snapshotAttempted) return
+        val path=snapshotFile ?: return
+        if(cacheTiles==0) return
+        val stamp=snapshotStamp() ?: return
+        snapshotAttempted=true
+        val entries=try { VectorTileSnapshot.load(path,stamp,isCurrent) }
+        catch(cancel:java.util.concurrent.CancellationException) { snapshotAttempted=false;throw cancel }
+        catch(_:Exception) { return }
+        ensureCurrent(isCurrent)
+        for(entry in entries.takeLast(minOf(cacheTiles,VectorTileSnapshot.MAX_TILES))) {
+            val k=entry.key
+            val key=Key(k.layer,k.col,k.row,k.docW,k.docH)
+            val content=TilePixels(entry.pixels,entry.pixels.all { it==0 },compactCache)
+            publish(key,Tile(content,revision,state),cache[key])
+            lastRestoredSnapshotTiles++
+        }
+    }
+
+    /** Worker-owned derived snapshot. Never serialize stale revision tiles or
+     * overwrite source data. Failure of this optional cache cannot fail close. */
+    internal fun persistCurrentTiles():Boolean=synchronized(store) {
+        val path=snapshotFile ?: return@synchronized false
+        val stamp=snapshotStamp() ?: return@synchronized false
+        val revision=store.currentRevision();val state=store.currentRenderState()
+        val eligible=cache.entries.filter { (_,tile)->tile.revision==revision && tile.state==state }
+            .takeLast(minOf(cacheTiles,VectorTileSnapshot.MAX_TILES))
+        if(eligible.isEmpty()) return@synchronized false
+        try {
+            val entries=eligible.map { (key,tile)->
+                VectorTileSnapshot.Entry(VectorTileSnapshot.Key(key.layer,key.col,key.row,key.docW,key.docH),tile.content.fullPixels())
+            }
+            VectorTileSnapshot.save(path,stamp,entries)
+            true
+        } catch(_:Exception) { false }
+    }
+
     internal var lastReplayedTiles=0
         private set
     private var cacheRevision=-1L
@@ -644,6 +693,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheRevision=revision
             cacheState=store.currentRenderState()
         }
+        restoreSnapshot(revision,cacheState,isCurrent)
         lastRenderedTiles=0;lastParallelTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0

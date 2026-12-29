@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: exact vector tile snapshot
+
+- ADR-0102 Native108 PASS, bound optional 16 previously drawn tiles 100K actual reopen 3회 전체 4.46–4.80s→~30ms, 첫 21–26ms/기타 .56–6.96ms. Save 48ms/4.19MB. 기본 OFF.
+- 다음: per-tile checksum + checked lazy index, first restore requested tiles만 읽기. 새로운 cold 영역과 physical S펜 및 main 순차 검증 별도.
+
+
 ## 2026-12-29 최신 인계: bounded cold tile parallel
 
 - ADR-0101 2 helper private opt-in, 100K actual dense cold p95 2.68→1.37–1.45s, exact pixels. 기존 10ms 물리 목표와 별개.

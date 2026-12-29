@@ -703,4 +703,35 @@ class DiskVectorViewportTest {
             assertEquals(180,fast.lastPrefetchedRecords);assertEquals(4,fast.lastParallelTiles)
         }
     }
+
+    @Test fun boundVectorSnapshotReopenRestoresExactTilesAndInvalidatesOnMutation() {
+        val path=File(dir.root,"snapshot-source.avdb");val snapshot=File(dir.root,"snapshot.vtc")
+        val id=java.util.UUID.randomUUID()
+        val records=List(320) {i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*27
+            stroke("snapshot-$i",listOf(Vec2(x,y),Vec2(x+61,y+42),Vec2(x+75,y+58)),
+                0x90224466,listOf(BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER,BrushType.ROUND_BRUSH)[i%4],12f)
+        }
+        fun read(v:DiskVectorViewport)=v.render("v",0,0,512,512,1024,1024).let { b->
+            try { IntArray(512*512).also {NativeRasterPixels.read(b,it,512)} } finally { b.recycle() }
+        }
+        lateinit var expected:IntArray
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            s.append(records)
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            expected=read(v);assertEquals(4,v.lastRenderedTiles);assertTrue(v.persistCurrentTiles())
+        }
+        val cacheBytes=snapshot.readBytes()
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            assertArrayEquals(expected,read(v));assertEquals(4,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+            s.append(listOf(stroke("changed",listOf(Vec2(0f,0f),Vec2(400f,400f)),0xffff0000)))
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            assertArrayEquals(read(fresh),read(v));assertEquals(0,v.lastRestoredSnapshotTiles);assertTrue(v.lastRenderedTiles>0)
+            assertArrayEquals(cacheBytes,snapshot.readBytes())
+        }
+    }
 }

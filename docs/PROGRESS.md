@@ -771,3 +771,8 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 선택형(기본 OFF) 두 helper 독립 scratch, owner SQL 순차·raw page 1MiB·queue 1개/worker, 취소·join 및 canonical order publish. bound mixed opt-in 연결. 기존 warm/history/normal Studio 불변.
 - 실제 10K distinct 24pt/1K hotspot cold 12 frames×3 exact p95 478–547→193–223ms, 100K/10K hotspot 8 frames×2 exact p95 2683–2693→1367–1452ms. owner alloc만 측정(총 RSS 아님), 실제 S펜 10ms 미검증.
 - 최종 native API35 105 regression tests PASS, prefetch union/late cancel/warm reuse/bound mixed reopen pixel exact, AndroidTest 직접 compile PASS.
+
+## 2026-12-29 exact durable vector tile snapshot (ADR-0102)
+- 선택형 bound UUID·durable receipt·renderer ABI/SDK·SHA256, 최대32 canonical tile, stale/foreign/corrupt 거부, healthy close 저장. Native108 PASS; AndroidTest compile PASS.
+- 실제 100K 24pt/10K hotspot previously rendered 4 views(16 tiles) 3회 reopen, exact pixels, full baseline 4.46–4.80s→29.89–30.25ms. 첫 복원 21–26ms, 나머지 .56–6.96ms, save47.77ms/4.19MB. 물리 pen/미표시 영역 cold 아님.
+- 이전 #112 reverse 100K p95 2.54→1.53/2.73→1.35s 확인, 10K p95 first-order bias 명시. Adjacent union p95 inconsistent, full revert.
