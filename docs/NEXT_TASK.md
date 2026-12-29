@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 선택형 고엔트로피 저장 모드
+
+- ADR-0096 실제 60tx×3, dense p95 69–90→13–25ms, file +15.4%, decoded pixels exact, tight quota fallback byte exact. 기본 OFF, 제품 변경 아님.
+- 다음: bounded stage workspace reuse와 2MiB 메모리 stage 선택의 latency/heap 실측; CI 및 #105 테스트 수명 수정 검증 순차 반영.
+
+
 ## 2026-12-29 최신 인계: stamp discovery
 
 - ADR-0095 native API35 23 tests PASS, 240 actual paint×3 exact, median 개선·누적 할당 11MB 감소. p95 일관 개선 아님.

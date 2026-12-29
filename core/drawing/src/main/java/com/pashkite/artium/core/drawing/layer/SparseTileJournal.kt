@@ -54,6 +54,7 @@ internal class SparseTileJournal private constructor(
     private val orderedReceipts:Boolean,
     private val deferTailRepair:Boolean,
     private val borrowEncodedPrefix:Boolean,
+    private val fastDenseStorage:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -310,6 +311,8 @@ internal class SparseTileJournal private constructor(
             orderedReceipts:Boolean=false,
             deferTailRepair:Boolean=false,
             borrowEncodedPrefix:Boolean=true,
+            // Explicit private opt-in: trade disk space for faster high-entropy tile saves.
+            fastDenseStorage:Boolean=false,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -354,7 +357,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair,borrowEncodedPrefix)
+                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair,borrowEncodedPrefix,fastDenseStorage)
                 try { journal.recover() } catch(t:Throwable) {
                     try { journal.releaseCodecWorkspaces() } catch(cleanup:Throwable) { t.addSuppressed(cleanup) }
                     throw t
@@ -1174,6 +1177,10 @@ internal class SparseTileJournal private constructor(
         val staged = LinkedHashMap<Key, Ref?>()
         val damage=ArrayList<TileDamage>(edits.size)
         val start = file.length()
+        // Do not choose a larger encoding if doing so could exhaust the quota.
+        // Bound the entire transaction (not just the current entry) first.
+        val denseAllowed = fastDenseStorage && start <= diskBudget - transactionHeaderBytes - TX_FOOTER -
+            edits.size.toLong() * (ENTRY_HEADER + MAX_ENCODED)
         val crc = CRC32()
         val temporary = TransactionStage(sourcePath.parentFile,if(memoryStage) MEMORY_STAGE_LIMIT else 0)
         var appendStarted = false
@@ -1191,7 +1198,7 @@ internal class SparseTileJournal private constructor(
                         // One detached canonical copy at most, built before disk publication.
                         // Avoid an immediate decompress+validate of the hottest new tile.
                         val copy=if(primeCommittedTile && key==edits.last().key) IntArray(PIXELS) else null
-                        encode(pixels,copy).also { if(copy!=null) primed=key to copy }
+                        encode(pixels,copy,denseAllowed).also { if(copy!=null) primed=key to copy }
                     }
                     val length = encoded?.length ?: 0
                     require(lengthOnDisk <= diskBudget - start - transactionHeaderBytes - TX_FOOTER - ENTRY_HEADER - length) { "Tile document disk budget exceeded" }
@@ -1342,13 +1349,50 @@ internal class SparseTileJournal private constructor(
         val raw=ByteArray(BYTES)
         val output=ByteArray(MAX_ENCODED)
         val deflater=Deflater(Deflater.BEST_SPEED)
-        override fun close()=deflater.end()
+        private var stored:Deflater?=null
+        private var sample:ByteArray?=null
+        fun fasterForHighEntropy():Deflater {
+            // Sample 8 dispersed contiguous chunks. A trial compressed prefix
+            // at least 85% of raw size suggests saving CPU may be worthwhile.
+            // This is a performance heuristic, never a correctness assumption.
+            // Reject sampled transparency/flat areas cheaply before invoking zlib.
+            // This mode targets opaque high-entropy tiles, not usual brush marks.
+            var changes=0
+            for(i in 0 until 8) {
+                val offset=((PIXELS-128)*i/7)*4
+                for(j in 0 until 512 step 16) {
+                    val k=offset+j
+                    if(raw[k]!=(-1).toByte()) return deflater
+                    if(raw[k+1]!=raw[k+5] || raw[k+2]!=raw[k+6] || raw[k+3]!=raw[k+7]) changes++
+                }
+            }
+            if(changes<230) return deflater
+            val input=sample ?: ByteArray(4096).also { sample=it }
+            for(i in 0 until 8) {
+                val offset=((PIXELS-128)*i/7)*4
+                raw.copyInto(input,i*512,offset,offset+512)
+            }
+            try {
+                deflater.setInput(input);deflater.finish()
+                var n=0
+                while(!deflater.finished() && n<output.size) {
+                    val written=deflater.deflate(output,n,output.size-n)
+                    check(written>0 || deflater.finished())
+                    n+=written
+                }
+                check(deflater.finished())
+                if(n*100>=input.size*85) return stored ?: Deflater(Deflater.NO_COMPRESSION).also { stored=it }
+                return deflater
+            } finally { deflater.reset() }
+        }
+        fun reset() { deflater.reset();stored?.reset() }
+        override fun close() { try { deflater.end() } finally { stored?.end() } }
     }
     private var encoder:TileEncoder?=null
 
     private data class EncodedTile(val bytes:ByteArray,val length:Int,val crc:Int)
 
-    private fun encode(pixels: IntArray, canonical:IntArray?=null): EncodedTile {
+    private fun encode(pixels: IntArray, canonical:IntArray?=null,denseAllowed:Boolean=false): EncodedTile {
         val scratch=if(reuseEncoder) encoder ?: TileEncoder().also { encoder=it } else TileEncoder()
         try {
             val raw=scratch.raw
@@ -1366,7 +1410,7 @@ internal class SparseTileJournal private constructor(
                 raw[at + 3] = value.toByte()
             }
             val crc = CRC32().apply { update(raw) }.value.toInt()
-            val deflater=scratch.deflater
+            val deflater=if(denseAllowed) scratch.fasterForHighEntropy() else scratch.deflater
             deflater.setInput(raw); deflater.finish()
             val out=scratch.output
             var n=0
@@ -1378,7 +1422,7 @@ internal class SparseTileJournal private constructor(
             check(deflater.finished())
             return EncodedTile(if(borrowEncodedPrefix) out else out.copyOf(n),n,crc)
         } finally {
-            if(reuseEncoder) scratch.deflater.reset() else scratch.close()
+            if(reuseEncoder) scratch.reset() else scratch.close()
         }
     }
 
