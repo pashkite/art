@@ -600,3 +600,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 23단계: native packed premul 전송 (ADR-0058)
 - 실제 channel byte offset 및 native byte order를 확인한 ARGB/ABGR row bulk IntBuffer 경로; 투명 apron/stride/offset/crop 및 premul 정확 유지. 미지원 layout/stride 기존 byte path fallback.
 - native API35 39회귀 +1 paired 100K 48점 실제 벡터 probe PASS. 동일 history cache dense p50 3.946→1.027/p95 7.092→1.714ms, 분산 p95 5.183→4.916ms (각 40/40 exact). 20회 uncached 개별 view dense p95 316.180→283.319ms, 분산 40.516→24.039ms (각 20/20 exact). 물리 입력/최초 cold/밀집 10ms 미검증 또는 미달, Android parity/CI 대기.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
