@@ -55,6 +55,7 @@ internal class SparseTileJournal private constructor(
     private val deferTailRepair:Boolean,
     private val borrowEncodedPrefix:Boolean,
     private val fastDenseStorage:Boolean,
+    private val reuseStageMemory:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -313,6 +314,7 @@ internal class SparseTileJournal private constructor(
             borrowEncodedPrefix:Boolean=true,
             // Explicit private opt-in: trade disk space for faster high-entropy tile saves.
             fastDenseStorage:Boolean=false,
+            reuseStageMemory:Boolean=true,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -357,7 +359,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair,borrowEncodedPrefix,fastDenseStorage)
+                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair,borrowEncodedPrefix,fastDenseStorage,reuseStageMemory)
                 try { journal.recover() } catch(t:Throwable) {
                     try { journal.releaseCodecWorkspaces() } catch(cleanup:Throwable) { t.addSuppressed(cleanup) }
                     throw t
@@ -1101,8 +1103,14 @@ internal class SparseTileJournal private constructor(
      * limit spills to the existing staged-file path. No extra fsync, no change
      * to publication, rollback, checksums, or caller pixel ownership.
      */
-    private class TransactionStage(private val parent:File,private val limit:Int):OutputStream() {
-        private var memory:ByteArrayOutputStream?=ByteArrayOutputStream(8192)
+    private class StageBuffer:ByteArrayOutputStream(8192) {
+        val capacity:Int get()=buf.size
+    }
+    private var stageMemory:StageBuffer?=null
+
+    private class TransactionStage(private val parent:File,private val limit:Int,
+                                   val buffer:StageBuffer):OutputStream() {
+        private var memory:ByteArrayOutputStream?=buffer
         private var temporary:File?=null
         private var output:OutputStream?=null
         private var finished=false
@@ -1182,7 +1190,12 @@ internal class SparseTileJournal private constructor(
         val denseAllowed = fastDenseStorage && start <= diskBudget - transactionHeaderBytes - TX_FOOTER -
             edits.size.toLong() * (ENTRY_HEADER + MAX_ENCODED)
         val crc = CRC32()
-        val temporary = TransactionStage(sourcePath.parentFile,if(memoryStage) MEMORY_STAGE_LIMIT else 0)
+        val buffer=if(memoryStage && reuseStageMemory) stageMemory ?: StageBuffer() else StageBuffer()
+        // Only the synchronized stage borrows this buffer. A failed/spilled
+        // transaction cannot publish retained bytes or leak its length.
+        buffer.reset()
+        stageMemory=null
+        val temporary = TransactionStage(sourcePath.parentFile,if(memoryStage) MEMORY_STAGE_LIMIT else 0,buffer)
         var appendStarted = false
         var primed:Pair<Key,IntArray>?=null
         try {
@@ -1236,7 +1249,12 @@ internal class SparseTileJournal private constructor(
             // No in-memory publication; remove the uncommitted suffix on ordinary write failures.
             if (appendStarted) rollback(start, t)
             throw t
-        } finally { temporary.discard() }
+        } finally {
+            try { temporary.discard() } finally {
+                buffer.reset()
+                if(memoryStage && reuseStageMemory && buffer.capacity<=MEMORY_STAGE_LIMIT) stageMemory=buffer
+            }
+        }
         recordEdit(start, staged)
         receipt=next;publishOrder(link,start,0)
         recoveryIndexDirty=true
@@ -1436,6 +1454,7 @@ internal class SparseTileJournal private constructor(
     }
     private var decoder:TileDecoder?=null
     private fun releaseCodecWorkspaces() {
+        stageMemory=null
         try { encoder?.close() } finally { encoder=null;try { decoder?.close() } finally { decoder=null } }
     }
 

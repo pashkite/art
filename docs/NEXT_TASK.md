@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: stage memory 재사용
+
+- ADR-0097 23 JVM tests PASS, 60 actual tx×3 exact, 누적 할당 19–22MB 감소. 1MiB 추가 retained/store, p50 변동.
+- 다음: opt-in dense mode 전용 <=2MiB stage 실측, spill/retention tradeoff, Android checkpoint 충돌 안전성 및 #105 harness CI 먼저 확인.
+
+
 ## 2026-12-29 최신 인계: 선택형 고엔트로피 저장 모드
 
 - ADR-0096 실제 60tx×3, dense p95 69–90→13–25ms, file +15.4%, decoded pixels exact, tight quota fallback byte exact. 기본 OFF, 제품 변경 아님.
