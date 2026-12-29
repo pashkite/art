@@ -37,4 +37,11 @@ class LargeCanvasSessionTest {
             assertFalse(s.layers().first().visible)
         }
     }
+
+    @Test fun existingEmptyCheckpointReservationIsNeverReinitializedOrDeleted() {
+        val empty=File(folder.root,"interrupted.atj").apply { createNewFile() }
+        assertThrows(IllegalArgumentException::class.java) { LargeCanvasSession.open(empty).close() }
+        assertThrows(IllegalArgumentException::class.java) { LargeCanvasSession.create(empty,512,512).close() }
+        assertTrue(empty.exists());assertEquals(0L,empty.length())
+    }
 }
