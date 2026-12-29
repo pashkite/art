@@ -54,7 +54,8 @@ internal object VectorViewportAdmission {
  */
 internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32,
                                   private val decodeMemoBytes: Int=4*1024*1024, private val replayAppends:Boolean=true,
-                                  private val reuseHistoryStates:Boolean=true) {
+                                  private val reuseHistoryStates:Boolean=true,
+                                  private val fastNativePixels:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class Tile(val pixels:IntArray,val revision:Long,val state:Long)
@@ -169,7 +170,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     if(box==null || box.overlaps(StrokeBounds(left.toFloat(),top.toFloat(),(left+w).toFloat(),(top+h).toFloat()))) {
                         val target=work ?: scratch.acquire(x1-x0,y1-y0).also {
                             if(seed!=null) NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
-                                scratch.transferBuffer(it.byteCount))
+                                scratch.transferBuffer(it.byteCount),fast=fastNativePixels)
                             work=it
                         }
                         // A canonical scratch still has its original origin/apron.
@@ -184,7 +185,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 token=page.next
             } while(token!=null)
             work?.let { bitmap ->
-                NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount))
+                NativeRasterPixels.read(bitmap,pixels,SIDE,left-x0,top-y0,w,h,scratch.transferBuffer(bitmap.byteCount),fast=fastNativePixels)
             } ?: seed?.copyInto(pixels)
         }
         ensureCurrent(isCurrent)
@@ -232,7 +233,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         ensureCurrent(isCurrent)
         lastDecodedRecords=memo.decoded; lastReusedRecords=memo.reused
         val out=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
-        try { NativeRasterPixels.write(out,pixels) } catch(t:Throwable) { out.recycle();throw t }
+        try { NativeRasterPixels.write(out,pixels,fast=fastNativePixels) } catch(t:Throwable) { out.recycle();throw t }
         out
     }
 }

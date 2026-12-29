@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 23단계 이후
+
+- #69 native byte order 확인 packed premul transfer, 39회귀+1 100K actual probe PASS. Same history-cache dense p95 7.09→1.71ms, distributed 5.18→4.92; cold canonical dense 316.18→283.32ms, distributed 40.52→24.04ms. 모든 40+20 각각 동일. Android parity 추가; 순차 CI/병합.
+- 다음 dense cold 후보 query/decode 중복·stamp 렌더 비용 줄이기, bounded group prefetch/streaming proof; memory budget 유지, 실제 100K+ 및 많은 populated layer, raster total/undo, mixed identity/atomic undo, async UI와 실기기. 일반 Studio 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 22단계 이후
 
 - #57 main CI 성공; #58 main 합류 재검증. #64·66 실제 Android pixel parity와 CI 통과. #65 실제 raster pixel parity 통과했지만 Lab launch timeout 및 release phone navigation 예외, 동일 SHA 재시도. #67 main ancestry 통합 후 재CI.

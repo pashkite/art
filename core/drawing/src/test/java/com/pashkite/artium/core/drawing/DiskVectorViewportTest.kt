@@ -392,4 +392,29 @@ class DiskVectorViewportTest {
             assertTrue(store.undo());assertEquals(b,store.currentRenderState())
         }
     }
+    @Test fun nativePackedTransfersEqualBytePathIncludingOddEdgeAndStride() {
+        val random=kotlin.random.Random(314)
+        val w=257;val h=191;val stride=w+7;val offset=3
+        val data=IntArray(offset+stride*h) {
+            val a=random.nextInt(256)
+            (a shl 24) or (random.nextInt(a+1) shl 16) or (random.nextInt(a+1) shl 8) or random.nextInt(a+1)
+        }
+        val a=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        try {
+            NativeRasterPixels.write(a,data,stride,offset,fast=false)
+            NativeRasterPixels.write(b,data,stride,offset,fast=true)
+            fun bytes(bitmap:Bitmap)=ByteArray(bitmap.byteCount).also { bitmap.copyPixelsToBuffer(java.nio.ByteBuffer.wrap(it)) }
+            assertArrayEquals(bytes(a),bytes(b))
+            val expected=IntArray(101*87) { 0x12345678 }
+            val actual=expected.copyOf()
+            NativeRasterPixels.read(a,expected,101,9,12,91,87,fast=false)
+            NativeRasterPixels.read(b,actual,101,9,12,91,87,fast=true)
+            assertArrayEquals(expected,actual)
+            val seed=IntArray(110*90) { data[it] }
+            NativeRasterPixels.seedCrop(a,seed,110,8,19,101,90,ByteArray(a.byteCount),fast=false)
+            NativeRasterPixels.seedCrop(b,seed,110,8,19,101,90,ByteArray(b.byteCount),fast=true)
+            assertArrayEquals(bytes(a),bytes(b))
+        } finally { a.recycle();b.recycle() }
+    }
 }
