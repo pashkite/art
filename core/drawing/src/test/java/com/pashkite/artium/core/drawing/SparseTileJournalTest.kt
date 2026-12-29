@@ -549,4 +549,34 @@ class SparseTileJournalTest {
         assertTrue(runCatching { index.save(path,foreign,header) { it.writeInt(5678) } }.isFailure)
         assertArrayEquals(stable,path.readBytes())
     }
+
+    @Test fun borrowedCompressedPrefixIsExactAcrossSpilledStagesAndLateRejection() {
+        val random=java.util.Random(1432)
+        val dense=List(7) { i->Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){random.nextInt() or 0xff000000.toInt()}) }
+        val sparse=List(7) { i-> Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){n->if(n%113==i) 0x80402010.toInt() else 0}) }
+        for (reuse in listOf(false,true)) {
+            val a=File(folder.root,"prefix-$reuse-a.atj");val b=File(folder.root,"prefix-$reuse-b.atj")
+            fun open(path:File,borrow:Boolean)=SparseTileJournal.open(path,40_000,40_000,
+                premultiplied=true,reuseEncoder=reuse,borrowEncodedPrefix=borrow)
+            open(a,false).use { baseline -> open(b,true).use { fast ->
+                for(r in listOf(baseline,fast)) {
+                    r.commit(dense)
+                    val before=r.bytesOnDisk
+                    val invalid=Edit(Key(0,7,0),IntArray(SparseTileJournal.PIXELS){0x10203040})
+                    assertThrows(IllegalArgumentException::class.java) { r.commit(dense+invalid) }
+                    assertEquals(before,r.bytesOnDisk)
+                    r.commit(sparse)
+                    assertTrue(r.undo());assertTrue(r.redo())
+                }
+                assertArrayEquals(a.readBytes(),b.readBytes())
+            } }
+            open(b,true).use { recovered->
+                for(e in sparse) {
+                    val out=IntArray(SparseTileJournal.PIXELS)
+                    recovered.readRegion(0,e.key.col*256,0,256,256,out)
+                    assertArrayEquals(e.argb,out)
+                }
+            }
+        }
+    }
 }

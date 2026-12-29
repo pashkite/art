@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 압축 prefix 복사 제거
+
+- ADR-0093: 실제 60 tx 3회 byte-identical 31.88MB, cumulative alloc 약 32–35MB 감소, dense p95 여전히 66–91ms. JVM 21 tests PASS; Android pending.
+- 다음: exact stamp bounds-only discovery, dense cold compositor, checkpoint Android hard-link 제약 검토; 기존 Studio 한도 불변.
+
+
 ## 2026-12-29 최신 인계: 대형 캔버스 53단계 이후
 
 - ADR-0088 optional verified ARI1 recovery index, native78 distinct PASS, direct AndroidTest compile. 10K reopen p50 1689→20ms, 100K 16611→187ms (exact 256 active tiles); actual appended-tail 256 tx 17.88s→254ms. First/invalid cache full validation unchanged. Buffered SHA actual brush pairs exact.

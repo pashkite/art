@@ -972,4 +972,35 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","AMB4 ordered worker actual mixed pixels and preflight-before-tail-repair")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceBorrowedRasterPrefixMatchesCopiedAcrossSpillAndReopen() {
+        val dir=File(context.cacheDir,"compressed-prefix-"+UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val a=File(dir,"copied.atj");val b=File(dir,"borrowed.atj");val rng=java.util.Random(1432)
+            val dense=List(7) { i->SparseTileJournal.Edit(SparseTileJournal.Key(0,i,0),
+                IntArray(SparseTileJournal.PIXELS){rng.nextInt() or 0xff000000.toInt()}) }
+            val sparse=List(7) { i->SparseTileJournal.Edit(SparseTileJournal.Key(0,i,0),
+                IntArray(SparseTileJournal.PIXELS){n->if(n%113==i) 0x80402010.toInt() else 0}) }
+            fun open(path:File,borrow:Boolean)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true,
+                borrowEncodedPrefix=borrow)
+            open(a,false).use { old->open(b,true).use { next->
+                for(r in listOf(old,next)) {
+                    r.commit(dense);val length=r.bytesOnDisk
+                    val bad=SparseTileJournal.Edit(SparseTileJournal.Key(0,7,0),IntArray(SparseTileJournal.PIXELS){0x10203040})
+                    assertTrue(runCatching { r.commit(dense+bad) }.isFailure)
+                    assertEquals(length,r.bytesOnDisk)
+                    r.commit(sparse);assertTrue(r.undo());assertTrue(r.redo())
+                }
+                assertArrayEquals(a.readBytes(),b.readBytes())
+            } }
+            open(b,true).use { r->
+                for(e in sparse) {
+                    val out=IntArray(SparseTileJournal.PIXELS)
+                    r.readRegion(0,e.key.col*256,0,256,256,out)
+                    assertArrayEquals(e.argb,out)
+                }
+            }
+            Log.i("ArtiumDeviceTest","raster borrowed compressed prefix spill and reopen byteIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

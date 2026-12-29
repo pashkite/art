@@ -233,3 +233,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - AMB4 is an opt-in isolated worker; global undo/redo and layout changes disabled. Host raster commit p95 remains above 10ms; no physical pen/display guarantee.
 
 - Direct full-tile brush path lowers cumulative allocation and median, but mixed-workload p95 varies; real Android and physical pen latency remain unverified.
+
+- ADR-0093: actual dense 7-tile synchronous durable transactions remain far above 10ms (p95 66–91ms); compressed prefix copy removal lowers cumulative allocation without changing bytes. Physical pen latency not measured.
