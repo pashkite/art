@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: checkpoint Android fail-closed
+
+- ADR-0099 JVM35 + native29 tests PASS(중복 포함), source/foreign/new checkpoint exact, 빈·invalid magic 거부. Android app-private runtime CI 확인 필요.
+- 다음: main CI 및 순차 병합 우선, dense cold viewport/전역 mixed history 설계. 일반 Studio cap·제품 배포 불변.
+
+
 ## 2026-12-29 최신 인계: 선택형 dense memory stage
 
 - ADR-0098 actual 60tx×3 exact, p95 8.89–14.10ms, 두 flag 기본 OFF. transient <2MiB, 1MiB 초과 retained 금지.

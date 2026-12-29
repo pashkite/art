@@ -243,3 +243,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0097: retained stage capacity <=1MiB/store (additional retained memory); cumulative alloc decreases ~19–22MB across 60 tx, p50 varies; dense CPU compression remains >10ms, actual S펜 separate.
 
 - ADR-0098: dual opt-in dense stage transient buffer <2MiB; actual paired p95 8.89–14.10ms but not always <=10ms, default disabled and no physical S펜 validation.
+
+- ADR-0099: exclusive checkpoint fallback on denied hard links uses invalid magic until full payload synced; interrupted destination may remain invalid and needs a new path, source unchanged. Android actual runtime CI pending; directory-entry power loss not guaranteed.
