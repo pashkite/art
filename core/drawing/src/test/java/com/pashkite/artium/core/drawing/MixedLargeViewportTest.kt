@@ -670,7 +670,7 @@ class MixedLargeViewportTest {
                 var layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(raster)),
                     MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1"),maskRasterId=mask,clipping=true))
                 val full=CachedMixedViewport(r,v,rememberDisjointFrames=false)
-                val fast=CachedMixedViewport(r,v)
+                val fast=CachedMixedViewport(r,v,reuseUnaffectedFrames=false)
                 val coords=listOf(0 to 0,4096 to 4096,8192 to 8192,39488 to 39488)
                 fun verify(i:Int,bg:Int=0):IntArray {
                     val (x,y)=coords[i]
@@ -698,6 +698,46 @@ class MixedLargeViewportTest {
                 // consumes the entire byte budget without retaining other data.
                 fast.render(layers,0,0,1024,1024,Color.WHITE).recycle()
                 assertEquals(1,fast.retainedFrameCount);assertEquals(4L*1024*1024,fast.retainedFrameBytes)
+            }
+        }
+    }
+
+    @Test fun disjointFramesRebindOnlyWithCompleteUnchangedRegionProof() {
+        SparseTileJournal.open(File(folder.root,"rebind.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val raster=r.addLayer("paint");val mask=r.addLayer("mask")
+            val tile=IntArray(SparseTileJournal.PIXELS) { 0xffaa8855.toInt() }
+            val key=SparseTileJournal.Key(raster,0,0)
+            r.commit(listOf(SparseTileJournal.Edit(key,tile)))
+            DiskVectorStrokeStore.create(File(folder.root,"rebind.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val row=stroke("rebind","v1",0xff443388,0).copy(renderedPoints=listOf(Vec2(80f,100f),Vec2(90f,110f)))
+                v.append(listOf(row))
+                var layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(raster)),
+                    MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v1")))
+                val cold=CachedMixedViewport(r,v,reuseOverlap=false)
+                val fast=CachedMixedViewport(r,v)
+                val coords=listOf(0,4096,8192,16384)
+                fun verify(i:Int):IntArray {
+                    val x=coords[i]
+                    val a=cold.render(layers,x,x,512,512);val b=fast.render(layers,x,x,512,512)
+                    return try { pixels(a).also { assertArrayEquals(it,pixels(b));assertTrue(fast.retainedFrameBytes<=4L*1024*1024) } }
+                    finally { a.recycle();b.recycle() }
+                }
+                val original=verify(0);for(i in 1..3) verify(i)
+                v.replace(row.copy(style=row.style.copy(colorArgb=0xffcc9933)))
+                verify(1);assertEquals(0,fast.lastRenderedPixels);assertEquals(4,fast.retainedFrameCount)
+                verify(2);assertTrue(fast.lastExactFrameHit)
+                assertFalse(original.contentEquals(verify(0)));assertTrue(fast.lastRenderedPixels in 1 until 512*512/4)
+                assertTrue(v.undo());verify(3);assertEquals(0,fast.lastRenderedPixels)
+                assertArrayEquals(original,verify(0));assertTrue(fast.lastRenderedPixels>0)
+                // Raster edit unrelated to cached remote frames.
+                r.commit(listOf(SparseTileJournal.Edit(key,IntArray(SparseTileJournal.PIXELS) {0xff112233.toInt()})))
+                verify(2);assertEquals(0,fast.lastRenderedPixels)
+                assertFalse(original.contentEquals(verify(0)))
+                assertTrue(r.undo());verify(1);assertEquals(0,fast.lastRenderedPixels)
+                assertArrayEquals(original,verify(0))
+                // A change to mask assignment/metadata is never a selective proof.
+                layers=listOf(layers[0].copy(maskRasterId=mask),layers[1])
+                verify(1);assertEquals(512*512,fast.lastRenderedPixels);assertEquals(1,fast.retainedFrameCount)
             }
         }
     }

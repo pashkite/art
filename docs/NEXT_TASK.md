@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 34단계 이후
+
+- ADR-0069: 영향 없는 frame revision proof rebind, 작은 dirty frame 이전 state 보존. Native51 + 실제 80 paired exact, 36 edits/27 unrelated hits 각; p95 remote 6.89~7.13ms, edited 35.18~49.13ms, 전체 cold 포함 개선 없음.
+- 다음: 동일 revision pair의 dirty proof를 render 범위 한 번만 계산해 최대 16 frame에서 재사용(UNKNOWN/expired/meta 동일 fallback, 정확성 동일); 또는 bound mixed store immutable identity 및 안전한 open. Global atomic history/normal Studio/실기기 미완, 기존 제품 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 33단계 이후
 
 - ADR-0068: 동일 상태 분리 frame LRU(기존 4MiB, 16 entries). Native50 + 실제 80 paired exact; 36/40 hits 두 번, warm revisit p95 22.18→1.14 /32.30→1.58ms. Cold/수정/물리 입력 별도.
