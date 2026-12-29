@@ -52,6 +52,7 @@ internal class SparseTileJournal private constructor(
     private val recoveryIndex:Boolean,
     private val recoveryIndexMinBytes:Long,
     private val orderedReceipts:Boolean,
+    private val deferTailRepair:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -110,6 +111,15 @@ internal class SparseTileJournal private constructor(
     private var receipt:CommitReceipt?=if(receiptEnabled) CommitReceipt(0,checkNotNull(boundIdentity)) else null
     internal data class OrderedEvent(val link:MixedOrdering.Link,val historyOffset:Long,val kind:Int)
     private var orderedEvent:OrderedEvent?=null
+    // While opening an ordered pair, a torn suffix is only noted. The
+    // coordinator accepts it after validating the counterpart and layout.
+    private var pendingTail:Pair<Long,Long>?=null
+    @Synchronized internal fun acceptRecoveredTail() {
+        ensureOpen();require(deferTailRepair)
+        val (end,original)=pendingTail ?: return
+        require(file.length()==original) { "Raster tail changed while validating pair" }
+        file.setLength(end);file.fd.sync();pendingTail=null
+    }
     private val orderedLink get()=orderedEvent?.link
     @Synchronized internal fun lastOrderedEvent():OrderedEvent? {
         ensureOpen();require(orderedReceipts);return orderedEvent
@@ -133,6 +143,7 @@ internal class SparseTileJournal private constructor(
     private fun isOrderedBootstrap(step:Step)=orderedReceipts && step is LayerStep &&
         step.offset==BOUND_HEADER_BYTES && step.id==0L && step.before==null
     private fun nextOrder(counterpart:MixedOrdering.Receipt?,bootstrap:Boolean=false):MixedOrdering.Link? {
+        check(pendingTail==null) { "Unaccepted raster recovery" }
         if(!orderedReceipts) { require(counterpart==null);return null }
         val r=checkNotNull(receipt)
         if(r.sequence==0L) {
@@ -296,6 +307,7 @@ internal class SparseTileJournal private constructor(
             recoveryIndex:Boolean=false,
             recoveryIndexMinBytes:Long=4L*1024*1024,
             orderedReceipts:Boolean=false,
+            deferTailRepair:Boolean=false,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -303,6 +315,7 @@ internal class SparseTileJournal private constructor(
             require(boundIdentity==null || premultiplied)
             require(!receiptEnabled || boundIdentity!=null)
             require(!orderedReceipts || receiptEnabled && boundIdentity!=null)
+            require(!deferTailRepair || orderedReceipts && !createBound)
             require(!recoveryIndex || receiptEnabled && boundIdentity!=null)
             require(recoveryIndexMinBytes>=0)
             require(diskBudget >= (if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES) + TX_HEADER + (if(receiptEnabled) RECEIPT_BYTES else 0L) + (if(orderedReceipts) ORDER_LINK_BYTES else 0L) + TX_FOOTER)
@@ -339,7 +352,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts)
+                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair)
                 try { journal.recover() } catch(t:Throwable) {
                     try { journal.releaseCodecWorkspaces() } catch(cleanup:Throwable) { t.addSuppressed(cleanup) }
                     throw t
@@ -426,7 +439,7 @@ internal class SparseTileJournal private constructor(
                         RasterRecoveryIndex.digest().also { shaRange(prefix,original,it) }.digest()
                     } catch(_:Exception) { null }
                     recoverFrom(prefix)
-                    if(before!=null && file.length()==original) try {
+                    if(before!=null && pendingTail==null && file.length()==original) try {
                         val after=RasterRecoveryIndex.digest()
                         shaRange(prefix,original,rolling,after)
                         if(before.contentEquals(after.digest())) rollingPrefix=rolling
@@ -443,7 +456,7 @@ internal class SparseTileJournal private constructor(
             RasterRecoveryIndex.digest().also { shaRange(0,original,it) }.digest()
         } catch(_:Exception) { null }
         recoverFrom(headerSize)
-        if(before!=null && file.length()==original) try {
+        if(before!=null && pendingTail==null && file.length()==original) try {
             val after=RasterRecoveryIndex.digest();val rolling=RasterRecoveryIndex.digest()
             shaRange(0,original,after,rolling)
             if(before.contentEquals(after.digest())) rollingPrefix=rolling
@@ -659,7 +672,7 @@ internal class SparseTileJournal private constructor(
 
     private fun saveRecoveryIndex() {
         val hash=rollingPrefix ?: return
-        if(recoveryPublicationPending || !recoveryIndexDirty || index.size>MAX_RECOVERY_TILES || file.length()<recoveryIndexMinBytes) return
+        if(pendingTail!=null || recoveryPublicationPending || !recoveryIndexDirty || index.size>MAX_RECOVERY_TILES || file.length()<recoveryIndexMinBytes) return
         val prefix=file.length()
         // The digest is over the known validated starting bytes + successfully
         // serialized append bytes, not a newly trusted copy of a damaged file.
@@ -776,8 +789,8 @@ internal class SparseTileJournal private constructor(
             start = end
         }
         if (start != size) {
-            file.setLength(start)
-            file.fd.sync()
+            if(deferTailRepair) pendingTail=start to size
+            else { file.setLength(start);file.fd.sync() }
         }
     }
 

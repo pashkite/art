@@ -229,3 +229,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - AVH4 is an isolated ordered receipt primitive only; mixed ATP4/AMB4, global history, layout ordering and physical pen latency are not verified. The extra SQLite metadata has measurable standalone cost.
 
 - ATP4/AVH4 ordered pair primitive is not a coordinated editor yet; no normal Studio migration or cross-store transactional guarantee. Physical pen latency still requires hardware.
+
+- AMB4 is an opt-in isolated worker; global undo/redo and layout changes disabled. Host raster commit p95 remains above 10ms; no physical pen/display guarantee.
