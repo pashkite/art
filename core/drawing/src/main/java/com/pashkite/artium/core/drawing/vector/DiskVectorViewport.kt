@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null,private val plannedColdPages:Boolean=parallelColdTiles) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -294,6 +294,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         private set
     internal var lastNativeReadBytes=0L
         private set
+    internal var lastPlannedTiles=0
+        private set
     internal var lastParallelTiles=0
         private set
     internal var lastRenderedTiles = 0
@@ -525,10 +527,14 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             if(prefetched!=null && seed==null) {
                 prefetched.forEach { paint(it.record,it.reach,it.bounds) }
             } else {
+                val plan=if(plannedColdPages && old==null && cursor==null)
+                    store.planColdPages(key.layer,candidates,isCurrent) else null
+                if(plan!=null) lastPlannedTiles++
                 var token: DiskVectorStrokeStore.PageToken?=cursor
                 do {
                     ensureCurrent(isCurrent)
-                    val page=store.read(key.layer,candidates,token,memo)
+                    val page=if(plan!=null) store.readPlanned(plan,token,memo)
+                    else store.read(key.layer,candidates,token,memo)
                     page.records.forEach { stroke ->
                         ensureCurrent(isCurrent)
                         val margin=VectorViewportAdmission.requireSupported(stroke)
@@ -668,17 +674,24 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 }
             })
             if(prefetched==null) {
+                val boxes=keys.mapIndexed { i,key ->
+                    val left=key.col*SIDE;val top=key.row*SIDE
+                    val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
+                    val m=margins[i]
+                    DiskVectorStrokeStore.Box(left-m,top-m,left+w+m,top+h+m)
+                }
+                val plans=if(plannedColdPages) keys.mapIndexed { i,key ->
+                    store.planColdPages(key.layer,boxes[i],isCurrent)
+                } else listOf(null,null)
+                lastPlannedTiles+=plans.count { it!=null }
                 val tokens=arrayOfNulls<DiskVectorStrokeStore.PageToken>(2)
                 val done=BooleanArray(2)
                 while(done.any { !it }) {
                     for(i in keys.indices) if(!done[i]) {
                         ensureCurrent(isCurrent)
-                        val key=keys[i]
-                        val left=key.col*SIDE;val top=key.row*SIDE
-                        val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
-                        val m=margins[i]
-                        val box=DiskVectorStrokeStore.Box(left-m,top-m,left+w+m,top+h+m)
-                        val page=store.read(key.layer,box,tokens[i],memo,pageByteBudget=1024*1024)
+                        val plan=plans[i]
+                        val page=if(plan!=null) store.readPlanned(plan,tokens[i],memo,pageByteBudget=1024*1024)
+                        else store.read(keys[i].layer,boxes[i],tokens[i],memo,pageByteBudget=1024*1024)
                         val batch=ColdBatchPage(page.records.map { stroke ->
                             ensureCurrent(isCurrent)
                             val reach=VectorViewportAdmission.requireSupported(stroke)
@@ -753,7 +766,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheState=store.currentRenderState()
         }
         restoreSnapshot(revision,cacheState,layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
-        lastRenderedTiles=0;lastParallelTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
+        lastRenderedTiles=0;lastParallelTiles=0;lastPlannedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)

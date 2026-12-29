@@ -118,6 +118,48 @@ class DiskVectorStrokeStoreTest {
         }
     }
 
+    @Test fun coldPagePlanMatchesLegacyPagesAndRejectsStaleOrOverflow() {
+        val file=File(folder.root,"cold-plan.avdb")
+        val records=List(640) { i ->
+            record(i,230f+(i%31)*5,240f+(i%13)*5,if(i%7==0) "other" else "v")
+        }
+        DiskVectorStrokeStore.create(file,lineartOnly=true,compactPayload=true).use { s ->
+            records.chunked(128).forEach(s::append)
+            val box=DiskVectorStrokeStore.Box(250,250,320,280)
+            val expected=collect(s,"v",box)
+            assertTrue(expected.size>128)
+            assertNull(s.planColdPages("v",box,rowLimit=128))
+            val plan=checkNotNull(s.planColdPages("v",box))
+            assertEquals(expected.size,plan.size)
+            val memo=s.newDecodeMemo()
+            val all=mutableListOf<StrokeRecord>()
+            var token:DiskVectorStrokeStore.PageToken?=null
+            do {
+                val page=s.readPlanned(plan,token,memo,pageByteBudget=VectorRecordCodec.MAX_RAW)
+                assertTrue(page.records.size<=128)
+                all+=page.records;token=page.next
+            } while(token!=null)
+            assertEquals(expected,all)
+            assertEquals(expected.size,memo.decoded)
+            val empty=checkNotNull(s.planColdPages("empty",box))
+            assertEquals(0,empty.size);assertTrue(s.readPlanned(empty).records.isEmpty())
+            var calls=0
+            assertThrows(java.util.concurrent.CancellationException::class.java) {
+                s.planColdPages("v",box,{++calls<5})
+            }
+            val first=s.readPlanned(plan)
+            val otherBox=DiskVectorStrokeStore.Box(0,0,1024,1024)
+            val otherToken=checkNotNull(s.read("v",otherBox).next)
+            assertThrows(IllegalArgumentException::class.java) { s.readPlanned(plan,otherToken) }
+            DiskVectorStrokeStore.create(File(folder.root,"unrelated.avdb"),lineartOnly=true).use { other ->
+                assertThrows(IllegalArgumentException::class.java) { other.readPlanned(plan) }
+            }
+            s.append(listOf(record(1000,260f,260f)))
+            assertThrows(IllegalArgumentException::class.java) { s.readPlanned(plan,first.next) }
+            assertEquals(collect(s,"v",box).size,checkNotNull(s.planColdPages("v",box)).size)
+        }
+    }
+
     @Test fun memoRetentionCapsEntryCountAcrossManyPages() {
         val file=File(folder.root,"memo-limit.avdb")
         DiskVectorStrokeStore.create(file).use { s ->

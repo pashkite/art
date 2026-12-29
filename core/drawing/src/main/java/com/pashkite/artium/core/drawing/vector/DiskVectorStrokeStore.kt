@@ -693,6 +693,87 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return records.mapValues { (layer,items)->ColdLayer(checkNotNull(margins[layer]),items) }
     }
 
+    /** Request-local metadata plan: collect at most 16K ordered sequence IDs
+     * and raw charges once, never payloads. A dense tile otherwise rebuilds
+     * and sorts the spatial candidate CTE for every 128-record page.
+     * A plan cannot cross a mutation, store session, layer, or query bounds. */
+    internal class ColdPagePlan internal constructor(
+        internal val session:String, internal val revision:Long, internal val layer:String, internal val box:Box,
+        private val sequences:LongArray, private val charges:IntArray, internal val size:Int,
+    ) {
+        internal fun indexAfter(after:Long):Int {
+            if(after==0L) return 0
+            val i=java.util.Arrays.binarySearch(sequences,0,size,after)
+            require(i>=0) { "Invalid vector plan token" }
+            return i+1
+        }
+        internal fun seq(i:Int):Long=sequences[i]
+        internal fun raw(i:Int):Int=charges[i]
+    }
+
+    @Synchronized internal fun planColdPages(layer:String,box:Box,isCurrent:()->Boolean={true},
+                                               rowLimit:Int=VIEWPORT_ROW_CAP):ColdPagePlan? {
+        require(lineartOnly && layer.isNotBlank() && rowLimit in 1..VIEWPORT_ROW_CAP)
+        if(requested(box)==null) return null
+        var sequences=LongArray(minOf(PAGE_LIMIT,rowLimit));var charges=IntArray(sequences.size)
+        var count=0
+        val query=candidateQuery(layer,box,0,withPayload=false)
+        fun current() { if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded cold page plan") }
+        current()
+        db.rawQuery(query.sql+" LIMIT "+(rowLimit+1),query.args).use { cursor ->
+            while(cursor.moveToNext()) {
+                current()
+                if(count==rowLimit) return null
+                val seq=cursor.getLong(0);val raw=cursor.getInt(1)
+                require(raw in 1..VectorRecordCodec.MAX_RAW && seq>0 && (count==0 || seq>sequences[count-1]))
+                if(count==sequences.size) {
+                    val capacity=minOf(rowLimit,sequences.size*2)
+                    sequences=sequences.copyOf(capacity);charges=charges.copyOf(capacity)
+                }
+                sequences[count]=seq;charges[count]=raw;count++
+            }
+        }
+        current()
+        return ColdPagePlan(session,revision,layer,box,sequences,charges,count)
+    }
+
+    /** Fetch only the admitted next IDs, sorted exactly in document order.
+     * Bound bytes before fetching blobs, check the stored raw charges and
+     * returned sequence IDs, and keep the legacy paging fallback on overflow. */
+    @Synchronized internal fun readPlanned(plan:ColdPagePlan,token:PageToken?=null,memo:DecodeMemo?=null,
+                                           pageByteBudget:Int=PAGE_BYTES):Page {
+        require(pageByteBudget in VectorRecordCodec.MAX_RAW..PAGE_BYTES)
+        require(plan.session==session && plan.revision==revision) { "Vector page plan is stale" }
+        if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
+        if(token!=null) require(token.session==session && token.revision==revision && token.layer==plan.layer && token.box==plan.box) {
+            "Vector page token is stale"
+        }
+        val first=plan.indexAfter(token?.after ?: 0)
+        var end=first;var bytes=0
+        while(end<plan.size && end-first<PAGE_LIMIT) {
+            val raw=plan.raw(end)
+            if(bytes+raw>pageByteBudget) break
+            bytes+=raw;end++
+        }
+        if(first==end) { check(first==plan.size);return Page(emptyList(),null) }
+        val marks=(first until end).joinToString(",") { "?" }
+        val args=(first until end).map { plan.seq(it).toString() }.toTypedArray()
+        val result=ArrayList<StrokeRecord>(end-first)
+        db.rawQuery("SELECT seq,raw,payload FROM strokes WHERE seq IN ($marks) ORDER BY seq",args).use { cursor ->
+            while(cursor.moveToNext()) {
+                val i=first+result.size
+                check(i<end && cursor.getLong(0)==plan.seq(i) && cursor.getInt(1)==plan.raw(i)) {
+                    "Vector plan metadata no longer matches its rows"
+                }
+                val seq=plan.seq(i);val raw=plan.raw(i)
+                result+=if(memo==null) decodeRecord(cursor.getBlob(2),raw)
+                    else memo.resolve(seq,raw) { decodeRecord(cursor.getBlob(2),raw) }
+            }
+        }
+        check(result.size==end-first)
+        return Page(result,if(end<plan.size) PageToken(session,revision,plan.layer,plan.box,plan.seq(end-1)) else null)
+    }
+
     /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
     @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null,
                            pageByteBudget:Int=PAGE_BYTES): Page {

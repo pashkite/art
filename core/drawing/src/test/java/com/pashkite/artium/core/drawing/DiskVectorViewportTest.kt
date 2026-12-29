@@ -687,6 +687,26 @@ class DiskVectorViewportTest {
         }
     }
 
+    @Test fun boundedColdPlansMatchLegacyDenseTilesWithAndWithoutParallelWorkers() {
+        val records=List(720) { i->
+            val x=15f+(i%20)*25;val y=15f+(i/20%18)*26
+            stroke("plan-$i",listOf(Vec2(x,y),Vec2(x+61,y+42),Vec2(x+75,y+58)),
+                0x90224466,listOf(BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER,BrushType.ROUND_BRUSH)[i%4],12f)
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"planned-dense.avdb"),lineartOnly=true,compactPayload=true).use { store->
+            records.chunked(128).forEach(store::append)
+            for(parallel in listOf(false,true)) {
+                val old=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=parallel,plannedColdPages=false)
+                val fast=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=parallel,plannedColdPages=true)
+                fun read(v:DiskVectorViewport)=v.render("v",0,0,512,512,1024,1024).let { b ->
+                    try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+                }
+                assertArrayEquals(read(old),read(fast))
+                assertEquals(0,old.lastPlannedTiles);assertEquals(4,fast.lastPlannedTiles)
+            }
+        }
+    }
+
     @Test fun parallelColdPairsAlsoMatchAdmittedPrefetchedUnion() {
         val records=List(180) { i->
             val x=30f+(i%15)*28;val y=30f+(i/15)*31

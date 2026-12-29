@@ -803,3 +803,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 optimized debug mixed lab 통합 및 resume test (ADR-0108)
 - 기존 debug path 유지, explicit optimized Intent 신규 별도 AMB5 + cold parallel/derived snapshot. 예상 mode 사전 reject, 실제 restored tile 수 표시. 기존 Android UI smoke 유지 + optimized actual touch/healthy close/cached reopen CI 추가.
 - Native123 PASS, AndroidTest 및 Activity 직접 compile/Python syntax PASS. 20K synthetic checkpoint 10K→20K deterministic resume, COUNT/quick_check, 4/4 exact. 실제 Android emulator UI 검증 대기.
+
+## 2026-12-29 dense cold metadata plan (ADR-0109)
+- Private opt-in: bounded per-tile sequence/raw plan, existing page byte and entry caps, overflow/stale/cancel checks, no file or normal Studio change. Direct native 101 tests + Android test compile PASS. 100K & 1M distinct ×24pt/10K hotspot, 8 paired exact frames each, COUNT & quick_check OK; isolated paging p95 115.67→57.68 / 147.16→86.73ms, full viewport p95 1434.48→1273.30 / 1386.52→1331.57ms. Earlier 10M compact standalone result recorded in ADR, not a plan benchmark. Android CI/device/release pending; physical latency not established.
