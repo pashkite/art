@@ -382,14 +382,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return result
     }
 
-    /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
-    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null): Page {
-        require(layer.isNotBlank())
-        if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
-        if(token!=null) require(token.session==session && token.revision==revision && token.layer==layer && token.box==box) {
-            "Vector page token is stale"
-        }
-        val after=token?.after ?: 0
+    private data class ReadQuery(val sql:String,val args:Array<String>)
+    private fun candidateQuery(layer:String,box:Box?,after:Long,withPayload:Boolean):ReadQuery {
+        val columns=if(withPayload) "s.seq,s.raw,s.payload" else "s.seq,s.raw"
         val cells=box?.let(::requested)
         val args=mutableListOf<String>()
         val prefix=if(cells!=null) {
@@ -398,20 +393,70 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             val placeholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
             cells.forEach { (level,x,y)->args+=listOf(level.toString(),x.toString(),y.toString()) }
             args+=layer; args+=after.toString()
-            "WITH requested(level,x,y) AS (VALUES $placeholders),candidate AS (SELECT DISTINCT c.seq FROM requested q CROSS JOIN cells c WHERE c.layer=? AND c.level=q.level AND c.x=q.x AND c.y=q.y AND c.seq>?) SELECT s.seq,s.raw,s.payload FROM candidate c CROSS JOIN strokes s WHERE s.seq=c.seq"
+            "WITH requested(level,x,y) AS (VALUES $placeholders),candidate AS (SELECT DISTINCT c.seq FROM requested q CROSS JOIN cells c WHERE c.layer=? AND c.level=q.level AND c.x=q.x AND c.y=q.y AND c.seq>?) SELECT $columns FROM candidate c CROSS JOIN strokes s WHERE s.seq=c.seq"
         } else {
             args+=layer; args+=after.toString()
-            "SELECT s.seq,s.raw,s.payload FROM strokes s WHERE s.layer=? AND s.seq>?"
+            "SELECT $columns FROM strokes s WHERE s.layer=? AND s.seq>?"
         }
         val filtered=if(box!=null) {
             args+=listOf(box.right.toString(), box.bottom.toString(),box.left.toString(),box.top.toString())
             " AND (s.l IS NULL OR (s.l<=? AND s.t<=? AND s.r>=? AND s.b>=?))"
         } else ""
+        return ReadQuery(prefix+filtered+" ORDER BY s.seq",args.toTypedArray())
+    }
+
+    /** Metadata-only admission first: no payload inflate until the complete
+     * contiguous union is proven to fit the existing raw budget and conservative
+     * 256-entry threshold (densely populated unions use regular paging).
+     * The two cursors run under the same store monitor/revision.
+     */
+    @Synchronized internal fun readColdUnion(layer:String,box:Box,budget:Int,isCurrent:()->Boolean):List<StrokeRecord>? {
+        require(layer.isNotBlank() && budget in 1..8*1024*1024)
+        require(lineartOnly)
+        var n=0
+        var bytes=0L
+        val meta=candidateQuery(layer,box,0,withPayload=false)
+        db.rawQuery(meta.sql+" LIMIT 257",meta.args).use { c ->
+            while(c.moveToNext()) {
+                if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded cold union")
+                val raw=c.getInt(1)
+                require(raw in 1..VectorRecordCodec.MAX_RAW)
+                bytes+=raw
+                if(++n>256 || bytes>budget) return null
+            }
+        }
+        val result=ArrayList<StrokeRecord>(n)
+        if(n==0) return result
+        val full=candidateQuery(layer,box,0,withPayload=true)
+        db.rawQuery(full.sql+" LIMIT 257",full.args).use { c ->
+            var decodedBytes=0L
+            while(c.moveToNext()) {
+                if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded cold union")
+                val raw=c.getInt(1)
+                require(raw in 1..VectorRecordCodec.MAX_RAW)
+                decodedBytes+=raw
+                check(result.size<n && decodedBytes<=budget)
+                result+=VectorRecordCodec.decode(c.getBlob(2),raw)
+            }
+            check(result.size==n && decodedBytes==bytes)
+        }
+        return result
+    }
+
+    /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
+    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null): Page {
+        require(layer.isNotBlank())
+        if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
+        if(token!=null) require(token.session==session && token.revision==revision && token.layer==layer && token.box==box) {
+            "Vector page token is stale"
+        }
+        val after=token?.after ?: 0
+        val query=candidateQuery(layer,box,after,withPayload=true)
         val records=ArrayList<StrokeRecord>(PAGE_LIMIT)
         var last=after
         var bytes=0
         var more=false
-        db.rawQuery(prefix+filtered+" ORDER BY s.seq LIMIT "+(PAGE_LIMIT+1),args.toTypedArray()).use { cursor ->
+        db.rawQuery(query.sql+" LIMIT "+(PAGE_LIMIT+1),query.args).use { cursor ->
             while(cursor.moveToNext()) {
                 val raw=cursor.getInt(1)
                 require(raw in 1..VectorRecordCodec.MAX_RAW)

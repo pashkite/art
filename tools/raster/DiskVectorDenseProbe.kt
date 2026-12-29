@@ -58,8 +58,8 @@ class DiskVectorDenseProbe {
             println("dense actual records=$count points=${count.toLong()*pointCount} hotspot=$dense 2048px-long=$long insertMs=${(System.nanoTime()-start)/1e6} dbBytes=${file.length()}")
             val memoBytes=System.getProperty("artium.vector.dense.memoBytes","4194304").toInt()
             println("decode memo raw budget=$memoBytes bytes")
-            val renderer=DiskVectorViewport(s,cacheTiles=32,decodeMemoBytes=memoBytes)
-            val noCache=DiskVectorViewport(s,cacheTiles=0,decodeMemoBytes=memoBytes)
+            val renderer=DiskVectorViewport(s,cacheTiles=32,decodeMemoBytes=memoBytes,prefetchColdTiles=false)
+            val noCache=DiskVectorViewport(s,cacheTiles=0,decodeMemoBytes=memoBytes,prefetchColdTiles=false)
             fun queryCount(x:Int,y:Int):Pair<Int,Double> {
                 val m=s.lineartMargin("lineart")
                 val box=DiskVectorStrokeStore.Box(x-m,y-m,x+512+m,y+512+m)

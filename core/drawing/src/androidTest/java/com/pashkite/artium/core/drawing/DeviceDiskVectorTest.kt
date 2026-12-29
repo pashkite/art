@@ -90,6 +90,14 @@ class DeviceDiskVectorTest {
                 } finally { direct.recycle() }
                 val cold=DiskVectorViewport(store,cacheTiles=0).render(r.layerId,0,0,512,512,40_000,40_000).consume()
                 assertTrue("cold indexed renderer produced no ink",cold.any { it ushr 24!=0 })
+                val grouped=DiskVectorViewport(store,cacheTiles=0)
+                assertArrayEquals(cold,grouped.render(r.layerId,0,0,512,512,40_000,40_000).consume())
+                assertEquals(1,grouped.lastPrefetchedRecords)
+                val tiny=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=1)
+                assertArrayEquals(cold,tiny.render(r.layerId,0,0,512,512,40_000,40_000).consume())
+                assertTrue(tiny.lastPrefetchFallback)
+                Log.i("ArtiumDeviceTest","vector device: bounded cold union and fallback pixelIdentical=true")
+
                 val cached=view.render(r.layerId,0,0,512,512,40_000,40_000).consume()
                 assertArrayEquals("dirty cache must match no-cache",cold,cached)
                 val second=r.copy(strokeId="second",style=r.style.copy(colorArgb=0x99446688,opacity=.7f))
