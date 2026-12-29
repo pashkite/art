@@ -612,3 +612,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 26단계: viewport-first 공간 index (ADR-0061)
 - 새 private lineart store optional cells(level,x,y,layer,seq) covering index; 기존 파일 open에서 정확한 정의만 확인 no migration. 128+ layer에 공간 우선 raw row cap16384, exact bounds/UNKNOWN 및 requested ID 필터, overflow 기존 layer-first EXISTS. 동일 transaction/schema.
 - Native API35 43 회귀+2 실제 probes PASS. 40K 4096 specs/2048 populated vector/101303 distinct 24점 기록, 40 paired views 후보 p95 75.56→5.43ms, 전체 cold p50 222.98→157.28ms p95 298.59→301.80ms, 40/40 exact. 첫 20회 후보 p95 80.07→6.23, 전체 p95 370.63→473.94(회귀), 디스크 +2.5%, write 시간 +1.7~2.4%. 전체 cold tail 개선 주장 안 함. Android 실제 parity 추가 CI 대기.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
