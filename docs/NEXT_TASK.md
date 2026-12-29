@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 32단계 이후
+
+- ADR-0067 compact exact vector cache, native49 회귀 + 실제 80 반복/20 fresh cold exact. Near 반복 median 513~536→13.52~14.62ms, 전체 p95 749~763→42.89~51.54. Cold 전체 p95 회귀, far 반복 median 일부 회귀, 실제 입력 10ms 미충족.
+- 다음: 동일 revision/layout/background의 disjoint viewport revisit에 기존 최대4MiB packed frame 예산 안의 bounded LRU 검증. 두 저장소 및 metadata 변경, undo, 취소 후 stale 금지, 실제 대규모 4개 분리 viewport 반복에서 cold/warm 분리. Mixed identity 및 global atomic history/ordinary Studio 통합 별도. 기존 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 31단계 이후
 
 - ADR-0066: clipping base/source exact offset crop, native48 회귀+2 실제 40 paired views 모두 exact. 4096 specs/100862 strokes, 전체 cold p95 429.44→201.21 /560.34→198.53ms, 타일 render7890→786.

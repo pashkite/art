@@ -257,6 +257,22 @@ class DeviceDiskVectorTest {
                             assertTrue(tightClip.lastMaskReadPixels<fullClip.lastMaskReadPixels)
                         }
                         Log.i("ArtiumDeviceTest","mixed device: tight clipping source and offset pixelIdentical=true")
+                        val compactRows=(0 until 48).map { i->stroke.copy(strokeId="compact-device-$i",layerId="compact-$i",
+                            renderedPoints=listOf(Vec2(10100f+i%7,10100f+i%9),Vec2(10108f+i%7,10106f+i%9))) }
+                        vector.append(compactRows)
+                        val compactLayers=compactRows.map { MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector(it.layerId)) }
+                        val fixedCache=MixedLargeViewport(raster,vector,compactVectorCache=false)
+                        val compactCache=MixedLargeViewport(raster,vector,compactVectorCache=true)
+                        repeat(2) {
+                            assertArrayEquals(fixedCache.render(compactLayers,9984,9984,512,512).consume(),
+                                compactCache.render(compactLayers,9984,9984,512,512).consume())
+                        }
+                        assertTrue(compactCache.retainedVectorTileCount>32)
+                        assertTrue(compactCache.retainedVectorTileWeight<=32L*256*256*4)
+                        assertEquals(0,compactCache.lastVectorTilesRendered)
+                        assertTrue(fixedCache.lastVectorTilesRendered>0)
+                        Log.i("ArtiumDeviceTest","mixed device: compact bounded vector cache pixelIdentical=true")
+
 
 
 
