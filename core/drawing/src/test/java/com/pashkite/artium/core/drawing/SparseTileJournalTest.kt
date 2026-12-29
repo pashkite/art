@@ -132,4 +132,35 @@ class SparseTileJournalTest {
             }
         }
     }
+    @Test fun committedCacheIsDetachedCanonicalAndBounded() {
+        val file=File(folder.root,"prime.atj")
+        val key=SparseTileJournal.Key(0,0,0)
+        val other=key.copy(col=1)
+        val input=IntArray(SparseTileJournal.PIXELS) { 0xff123456.toInt() }
+        input[0]=0x00123456
+        SparseTileJournal.open(file,1024,1024,cacheBytes=SparseTileJournal.BYTES.toLong(),premultiplied=true).use { s ->
+            s.commit(listOf(SparseTileJournal.Edit(key,input)))
+            assertEquals(SparseTileJournal.BYTES.toLong(),s.cachedPixelBytes)
+            input.fill(0)
+            val actual=IntArray(SparseTileJournal.PIXELS)
+            s.readRegion(0,0,0,256,256,actual)
+            assertEquals(0,actual[0]);assertEquals(0xff123456.toInt(),actual[1])
+            val failed=IntArray(SparseTileJournal.PIXELS) { 0x10203040 }
+            assertTrue(runCatching { s.commit(listOf(SparseTileJournal.Edit(key,failed))) }.isFailure)
+            s.readRegion(0,0,0,256,256,actual)
+            assertEquals(0xff123456.toInt(),actual[1])
+            s.commit(listOf(SparseTileJournal.Edit(other,actual)))
+            assertEquals(SparseTileJournal.BYTES.toLong(),s.cachedPixelBytes)
+            assertTrue(s.undo())
+            val restored=IntArray(SparseTileJournal.PIXELS)
+            s.readRegion(0,256,0,256,256,restored);assertTrue(restored.all { it==0 })
+            assertTrue(s.redo())
+            s.readRegion(0,256,0,256,256,restored);assertArrayEquals(actual,restored)
+        }
+        SparseTileJournal.open(file,1024,1024,premultiplied=true).use { s ->
+            val actual=IntArray(SparseTileJournal.PIXELS)
+            s.readRegion(0,256,0,256,256,actual)
+            assertEquals(0,actual[0]);assertEquals(0xff123456.toInt(),actual[1])
+        }
+    }
 }

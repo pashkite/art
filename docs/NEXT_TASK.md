@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 21단계 이후
+
+- #67 최종 비투명 tile one detached canonical copy, bounded 기존 LRU prime. native 37회귀+1 paired probe 2회 PASS, 120/120 exact씩. 전체 tile render p95 11.25→8.33 / 10.36→7.71ms; commit+render total p95 15.07→10.85 / 11.63→11.14ms로 10ms 이상. #66 12×12 actual damage p95 3.09ms, #64 vector append p95 8.00/8.06ms. #57 main 병합 확인 및 CI 대기. #58~67 순차 통합/검증.
+- 다음: 전체 tile commit+render p95, 밀집 cold vector/교체/undo·redo, 많은 actual distinct strokes·레이어 분산 workload. 비용 분리와 pixel exact 검증, mixed source identity/global history, async UI 및 실제 S펜, 일반 Studio 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 20단계 이후
 
 - #66 실제 old cache/transparent 근거 raster precise damage, native 36회귀 +1 probe PASS, 120/120 exact pixel. 12×12 실제 변경·256² durable tile 120 edits에서 전체 tile→정확 rect composite p95 10.15→3.09ms / p50 3.69→1.01ms; commit p95 2.69ms 별도. ADR-0054 전체 tile paint는 p95 14.27ms로 아직 10ms 미달. #64 vector append replay p95 8.00/8.06ms.

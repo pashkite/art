@@ -37,7 +37,7 @@ class MixedRasterEditProbe {
                 RawStylusPoint(p.x,p.y,j*8L,.7f,0f,0f,StylusToolType.STYLUS)
             },pts,style,isVector=true,createdAtMs=i.toLong())
         }
-        SparseTileJournal.open(File(folder.root,"raster.atj"),40_000,40_000,premultiplied=true).use { r ->
+        SparseTileJournal.open(File(folder.root,"raster.atj"),40_000,40_000,premultiplied=true,primeCommittedTile=false).use { r ->
             val layers=(0 until count/2).map { r.addLayer("raster-$it") }
             r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(layers[0],0,0),
                 IntArray(SparseTileJournal.PIXELS) { 0xffbbaa99.toInt() })))

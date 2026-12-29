@@ -37,6 +37,7 @@ internal class SparseTileJournal private constructor(
     private val cacheSlots: Int,
     private val diskBudget: Long,
     private val maxTiles: Int,
+    private val primeCommittedTile:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -132,6 +133,7 @@ internal class SparseTileJournal private constructor(
             diskBudget: Long = 8L shl 30,
             maxTiles: Int = 1_000_000,
             premultiplied: Boolean = false,
+            primeCommittedTile:Boolean=true,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -152,7 +154,7 @@ internal class SparseTileJournal private constructor(
                 f.seek(0)
                 require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles).also { it.recover() }
+                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile).also { it.recover() }
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -569,6 +571,7 @@ internal class SparseTileJournal private constructor(
         val crc = CRC32()
         val temporary = File.createTempFile("artium-tile-", ".stage", sourcePath.parentFile)
         var appendStarted = false
+        var primed:Pair<Key,IntArray>?=null
         try {
             require(start <= diskBudget - TX_HEADER - TX_FOOTER) { "Tile document disk budget exceeded" }
             var lengthOnDisk = 0L
@@ -578,7 +581,12 @@ internal class SparseTileJournal private constructor(
                     require(!staged.containsKey(key)) { "Duplicate tile edit" }
                     require(pixels == null || pixels.size == PIXELS)
                     damageOf(key,pixels)?.let(damage::add)
-                    val encoded = if (pixels == null || pixels.none { it ushr 24 != 0 }) null else encode(pixels)
+                    val encoded = if (pixels == null || pixels.none { it ushr 24 != 0 }) null else {
+                        // One detached canonical copy at most, built before disk publication.
+                        // Avoid an immediate decompress+validate of the hottest new tile.
+                        val copy=if(primeCommittedTile && key==edits.last().key) IntArray(PIXELS) else null
+                        encode(pixels,copy).also { if(copy!=null) primed=key to copy }
+                    }
                     val length = encoded?.first?.size ?: 0
                     require(lengthOnDisk <= diskBudget - start - TX_HEADER - TX_FOOTER - ENTRY_HEADER - length) { "Tile document disk budget exceeded" }
                     writeLong(stage, crc, key.layer)
@@ -626,6 +634,10 @@ internal class SparseTileJournal private constructor(
         } finally { temporary.delete() }
         recordEdit(start, staged)
         recordDirtyTiles(start,damage)
+        primed?.let { (key,pixels) ->
+            while(cache.size>=cacheSlots) cache.remove(cache.entries.iterator().next().key)
+            cache[key]=pixels
+        }
     }
 
     private fun readTile(key: Key): IntArray? {
@@ -714,10 +726,11 @@ internal class SparseTileJournal private constructor(
         }
     }
 
-    private fun encode(pixels: IntArray): Pair<ByteArray, Int> {
+    private fun encode(pixels: IntArray, canonical:IntArray?=null): Pair<ByteArray, Int> {
         val raw = ByteArray(BYTES)
         for (i in pixels.indices) {
             val value = if (pixels[i] ushr 24 == 0) 0 else pixels[i]
+            canonical?.set(i,value)
             if (premultiplied) {
                 val alpha = value ushr 24
                 require((value ushr 16 and 255) <= alpha && (value ushr 8 and 255) <= alpha && (value and 255) <= alpha) { "Invalid premultiplied pixel" }

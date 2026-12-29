@@ -204,6 +204,17 @@ class DeviceDiskVectorTest {
                             cachedPan.render(ordered,2,2,512,512).consume())
                         assertEquals(12,cachedPan.lastRenderedPixels)
                         Log.i("ArtiumDeviceTest","mixed device: exact raster mask damage pixelIdentical=true")
+                        val copy=IntArray(SparseTileJournal.PIXELS) { 0xff443322.toInt() }
+                        copy[0]=0x00112233
+                        raster.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(paintId,0,0),copy)))
+                        copy.fill(0)
+                        val observed=IntArray(2)
+                        raster.readRegion(paintId,0,0,2,1,observed)
+                        assertArrayEquals(intArrayOf(0,0xff443322.toInt()),observed)
+                        assertArrayEquals(MixedLargeViewport(raster,vector).render(ordered,2,2,512,512).consume(),
+                            cachedPan.render(ordered,2,2,512,512).consume())
+                        Log.i("ArtiumDeviceTest","mixed device: committed raster cache detached and pixelIdentical=true")
+
 
 
                     } finally { line.recycle(); color.recycle(); mask.recycle() }

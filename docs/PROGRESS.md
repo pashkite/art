@@ -589,5 +589,9 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 이전 내용이 cache 또는 존재하지 않는 투명 tile로 증명될 때만 실제 canonical pixel diff bounding rect를 commit journal에 기록. 미변경·alpha-zero는 empty, 기존 tile cache miss/undo·redo는 전체 tile, unknown/만료는 full fallback. 기존 파일 형식/Studio 한도 불변.
 - native API35 36 회귀 +1 probe PASS. 40K 1024 명세/8376 vector strokes, 120 실제 durable raster tile write 각 12×12 변경; 동일 512² viewport 비교 whole tile→exact rect p50 3.695→1.012ms p95 10.154→3.086ms, commit p95 2.695ms 별도. 120/120 exact premul, 31,440,000 pixels reused. Android actual mask 3×4 parity 추가 CI 대기. 전체 tile edit/밀집/Undo·Redo/물리 S펜 10ms 미검증.
 
+## 2026-12-29 대형 캔버스 21단계: 최근 committed raster tile LRU prime (ADR-0056)
+- 마지막 비투명 entry만 encode loop에서 detached canonical IntArray 최대256KiB 준비, sync/index/dirty 완료 뒤 기존 capacity LRU에 넣음. caller alias 없음, 오류/Undo·Redo/재열기 정상 경로, 디스크 스키마 불변.
+- native API35 37회귀+1 paired probe 2회 PASS. 40K 1024 실제 혼합 명세/8376 실제 24점 벡터 획/두 raster store, 120 whole tile stripe writes 교대 측정: render p95 11.253→8.333/10.362→7.708ms, commit+render total p95 15.065→10.848/11.626→11.135ms, 각각 120/120 exact premul. 두 total p95는 10ms 미달; physical S펜/밀집 cold/Undo 미검증. Android 실제 detach/parity 추가 CI 대기.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
