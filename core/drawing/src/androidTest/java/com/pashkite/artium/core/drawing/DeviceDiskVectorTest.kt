@@ -1343,4 +1343,27 @@ class DeviceDiskVectorTest {
         }finally{dir.deleteRecursively()}
     }
 
+    @Test fun deviceCompactOrderedBoundPairMatchesLegacyAndReopens() {
+        val root=File(context.cacheDir,"compact-ordered-"+UUID.randomUUID()).apply{mkdirs()}
+        try{
+            val legacy=File(root,"legacy.mixlab");val compact=File(root,"compact.mixlab")
+            val row=record().copy(strokeId="compact-bound",layerId="lineart")
+            val edit=SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){0xff557799.toInt()})
+            lateinit var expected:IntArray
+            BoundMixedDocument.create(legacy,40000,40000,ordered=true).use{a->
+              BoundMixedDocument.create(compact,40000,40000,ordered=true,compactVectorPayload=true,persistVectorTiles=true).use{b->
+                a.commitRaster(listOf(edit));b.commitRaster(listOf(edit))
+                a.appendVector(listOf(row));b.appendVector(listOf(row))
+                assertEquals(2L,b.orderedOrdinal())
+                expected=a.render(0,0,512,512).consume();assertArrayEquals(expected,b.render(0,0,512,512).consume())
+              }
+            }
+            assertEquals(0x414d4235,java.nio.ByteBuffer.wrap(File(compact,"binding.amb").readBytes()).int)
+            BoundMixedDocument.open(compact,persistVectorTiles=true).use{b->
+                assertEquals(2L,b.orderedOrdinal());assertArrayEquals(expected,b.render(0,0,512,512).consume())
+            }
+            Log.i("ArtiumDeviceTest","compact AMB5 ordered bound pair exact canonical composite reopen")
+        }finally{root.deleteRecursively()}
+    }
+
 }

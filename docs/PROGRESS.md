@@ -795,3 +795,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - Native119 및 추가 mixed fallback regression 통과, AndroidTest compile PASS. 대형 부하와 실제 Android CI 진행 중.
 - 실제 compact 500만 distinct×24점(1.2억 좌표), 40K no-history/10K hotspot, DB2,881,253,376B, insert384.99s, COUNT/quick_check, cold pair exact4/4 p95 2633.17→1552.63ms, host child peak629664KiB. 1000만 저장량 약5.76GB는 선형 추정; 더 큰 테스트 볼륨에서 실제 검증 예정.
 - 최종 stable tool-code/charge golden 및 mixed fallback 포함 Native120 PASS. 1000만 테스트용 workspace volume 실측 가능 공간 확인; 실기기 검증 아님.
+
+## 2026-12-29 신규 ordered bound compact vector 연결 (ADR-0107)
+- 명시 신규 AMB5/AVH5, 기존 ordered AMB4/AVH4 유지. Wrong mode read-only preflight, source/receipt exact, old 파일 migration 없음.
+- Native122 PASS (synthetic raster counterpart baseline1로 정정), direct AndroidTest compile PASS. 실제 100K 24pt ordered mixed 4+8 composite exact, COUNT/quick_check, ink DB110,821,376→65,335,296B. 128-record batch history128→67 (동일 64MiB conservative charge; 단일 획 max128 유지, bulk 보존량 차이). Global mixed undo/실기기 미검증.

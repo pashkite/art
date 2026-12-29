@@ -259,3 +259,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0105: 200만 distinct 24점 저장/밀집 4 frame 검증, 100만 bound history 검증. 1000만×24점/물리 S펜/전체 app·많은 레이어 테스트는 미충족, cold p95 여전히 초 단위.
 
 - ADR-0106: lossless compact mode는 새 standalone no-history lineart만, 기존 파일 기본형과 bound history 미적용. 실제 100K cold tail mixed; 39% 저장·87–88% 누적 owner allocation 감소는 실기기 RSS/펜 입력과 다름.
+
+- ADR-0107: 신규 AMB5 compact ordered의 대량 128-record batch는 보수적 charge로 actual 이력 67 vs 기존128; 동일 64MiB/128 actions 제한, 단일 획 max 설정 유지. Global mixed undo와 일반 Studio·실기기 미완료.

@@ -151,6 +151,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val BOUND_HISTORY_APP_ID = 0x41564832 // AVH2, old bound without receipt
         private const val BOUND_RECEIPT_APP_ID = 0x41564833 // AVH3, reject downgrade writers
         private const val BOUND_ORDERED_APP_ID = 0x41564834 // AVH4, atomic ordered link
+        private const val COMPACT_BOUND_ORDERED_APP_ID = 0x41564835 // AVH5, compact ordered vector payload
         private const val MIN_LEVEL = 8
         private const val MAX_LEVEL = 18
         private const val UNKNOWN = -1
@@ -162,7 +163,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_COORD = 131_072
         // Bounds remain integer and outward-rounded.
         fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false, viewportIndex:Boolean=lineartOnly, boundIdentity:UUID?=null,orderedReceipts:Boolean=false,compactPayload:Boolean=false): DiskVectorStrokeStore {
-            require(!compactPayload || lineartOnly && !historyEnabled && boundIdentity==null && !orderedReceipts)
+            require(!compactPayload || lineartOnly && ((!historyEnabled && boundIdentity==null && !orderedReceipts) ||
+                (historyEnabled && boundIdentity!=null && orderedReceipts)))
             require(boundIdentity==null || lineartOnly && historyEnabled)
             require(!orderedReceipts || boundIdentity!=null)
             require(!viewportIndex || lineartOnly)
@@ -182,7 +184,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     if(viewportIndex) db.execSQL(VIEWPORT_INDEX_SQL)
                     db.version=VERSION
                     if (lineartOnly) {
-                        db.execSQL("PRAGMA application_id=${if(compactPayload) COMPACT_LINEART_APP_ID else if(orderedReceipts) BOUND_ORDERED_APP_ID else if(boundIdentity!=null) BOUND_RECEIPT_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
+                        db.execSQL("PRAGMA application_id=${if(compactPayload && orderedReceipts) COMPACT_BOUND_ORDERED_APP_ID else if(compactPayload) COMPACT_LINEART_APP_ID else if(orderedReceipts) BOUND_ORDERED_APP_ID else if(boundIdentity!=null) BOUND_RECEIPT_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
                         db.execSQL("CREATE TABLE lineart_reach(layer TEXT PRIMARY KEY,margin INTEGER NOT NULL) WITHOUT ROWID")
                     }
                     if(historyEnabled) DiskVectorHistory.createSchema(db)
@@ -199,10 +201,11 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             } catch (t: Throwable) { db.close(); throw t }
         }
 
-        private fun readBoundIdentity(db:SQLiteDatabase,ordered:Boolean=false):UUID {
+        private fun readBoundIdentity(db:SQLiteDatabase,ordered:Boolean=false,compactPayload:Boolean=false):UUID {
+            require(!compactPayload || ordered)
             require(db.version==VERSION)
             val mode=db.rawQuery("PRAGMA application_id",null).use { require(it.moveToFirst());it.getInt(0) }
-            require(if(ordered) mode==BOUND_ORDERED_APP_ID else mode==BOUND_HISTORY_APP_ID || mode==BOUND_RECEIPT_APP_ID) { "Wrong bound vector mode" }
+            require(if(ordered) mode==(if(compactPayload) COMPACT_BOUND_ORDERED_APP_ID else BOUND_ORDERED_APP_ID) else mode==BOUND_HISTORY_APP_ID || mode==BOUND_RECEIPT_APP_ID) { "Wrong bound vector mode" }
             require((readBoundReceipt(db)!=null)==(mode!=BOUND_HISTORY_APP_ID)) { "Bound receipt format mismatch" }
             require(tablePresent(db,"mixed_ordered_link")==ordered) { "Bound ordered format mismatch" }
             if(ordered) readOrderedState(db)
@@ -251,36 +254,37 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 CommitReceipt(seq,nonce)
             }
 
-        internal fun inspectBoundIdentity(path:File,requireReceipt:Boolean=false,orderedReceipts:Boolean=false):UUID {
+        internal fun inspectBoundIdentity(path:File,requireReceipt:Boolean=false,orderedReceipts:Boolean=false,compactPayload:Boolean=false):UUID {
             require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
             return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use { db ->
-                val identity=readBoundIdentity(db,orderedReceipts)
+                val identity=readBoundIdentity(db,orderedReceipts,compactPayload)
                 require(!requireReceipt || readBoundReceipt(db)!=null) { "Bound vector receipt required" }
                 identity
             }
         }
-        internal fun inspectOrderedState(path:File,expectedIdentity:UUID):OrderedState {
+        internal fun inspectOrderedState(path:File,expectedIdentity:UUID,compactPayload:Boolean=false):OrderedState {
             require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
             return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use { db ->
-                require(readBoundIdentity(db,ordered=true)==expectedIdentity) { "Wrong ordered vector identity" }
+                require(readBoundIdentity(db,ordered=true,compactPayload=compactPayload)==expectedIdentity) { "Wrong ordered vector identity" }
                 readOrderedState(db)
             }
         }
 
         fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false,
                  boundIdentity:UUID?=null,orderedReceipts:Boolean=false,compactPayload:Boolean=false): DiskVectorStrokeStore {
-            require(!compactPayload || lineartOnly && !historyEnabled && boundIdentity==null && !orderedReceipts)
+            require(!compactPayload || lineartOnly && ((!historyEnabled && boundIdentity==null && !orderedReceipts) ||
+                (historyEnabled && boundIdentity!=null && orderedReceipts)))
             require(!orderedReceipts || boundIdentity!=null)
             require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && path.isFile && path.length() <= diskBudget)
             if(boundIdentity!=null) require(lineartOnly && historyEnabled && !java.nio.file.Files.isSymbolicLink(path.toPath()))
-            val expectedMode=when { compactPayload -> COMPACT_LINEART_APP_ID; orderedReceipts -> BOUND_ORDERED_APP_ID; boundIdentity!=null -> BOUND_HISTORY_APP_ID; historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }
+            val expectedMode=when { compactPayload && orderedReceipts -> COMPACT_BOUND_ORDERED_APP_ID; compactPayload -> COMPACT_LINEART_APP_ID; orderedReceipts -> BOUND_ORDERED_APP_ID; boundIdentity!=null -> BOUND_HISTORY_APP_ID; historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }
             fun verifyMode(candidate:SQLiteDatabase) {
                 require(candidate.version==VERSION) { "Unknown vector database version" }
                 val mode=candidate.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst());it.getInt(0) }
                 require(if(boundIdentity!=null && !orderedReceipts) mode==BOUND_HISTORY_APP_ID || mode==BOUND_RECEIPT_APP_ID else mode==expectedMode) { "Wrong vector store mode" }
                 if(boundIdentity!=null) {
-                    require(readBoundIdentity(candidate,orderedReceipts)==boundIdentity) { "Wrong bound vector identity" }
+                    require(readBoundIdentity(candidate,orderedReceipts,compactPayload)==boundIdentity) { "Wrong bound vector identity" }
                 }
             }
             // Opening the wrong mode read-write can itself change SQLite WAL

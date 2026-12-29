@@ -1058,4 +1058,37 @@ class MixedLargeViewportTest {
             val b=d.render(originX,originY,w,h);try {assertArrayEquals(expected,pixels(b))} finally { b.recycle() }
         }
     }
+    @Test fun compactAmb5OrderedMixedPairMatchesAmb4AndRejectsModeMismatchBeforeWrite() {
+        val legacy=File(folder.root,"amb4-reference.mixlab");val compact=File(folder.root,"amb5-compact.mixlab")
+        val raster=File(compact,"paint.atj");val vector=File(compact,"ink.avdb");val binding=File(compact,"binding.amb")
+        val row=stroke("compact-ordered-ink","lineart",0xff5544bb,0)
+        val edit=SparseTileJournal.Edit(SparseTileJournal.Key(0,155,155),IntArray(SparseTileJournal.PIXELS){0xff778899.toInt()})
+        lateinit var expected:IntArray
+        BoundMixedDocument.create(legacy,40000,40000,ordered=true).use {a->
+          BoundMixedDocument.create(compact,40000,40000,ordered=true,compactVectorPayload=true,persistVectorTiles=true).use {b->
+            a.commitRaster(listOf(edit));b.commitRaster(listOf(edit))
+            a.appendVector(listOf(row));b.appendVector(listOf(row));assertEquals(2L,b.orderedOrdinal())
+            assertTrue(runCatching{b.appendVector(listOf(row))}.isFailure);assertEquals(2L,b.orderedOrdinal())
+            val af=a.render(originX,originY,w,h);val bf=b.render(originX,originY,w,h)
+            try{expected=pixels(af);assertArrayEquals(expected,pixels(bf))}finally{af.recycle();bf.recycle()}
+          }
+        }
+        val stableBinding=binding.readBytes()
+        assertEquals(0x414d4235,java.nio.ByteBuffer.wrap(stableBinding).int)
+        assertEquals(0x414d4234,java.nio.ByteBuffer.wrap(File(legacy,"binding.amb").readBytes()).int)
+        val bad=stableBinding.clone()
+        java.nio.ByteBuffer.wrap(bad).putInt(0x414d4234)
+        java.nio.ByteBuffer.wrap(bad).putInt(bad.size-4,java.util.zip.CRC32().apply{update(bad,0,bad.size-4)}.value.toInt())
+        val rasterBefore=raster.readBytes();val vectorBefore=vector.readBytes()
+        binding.writeBytes(bad)
+        assertTrue(runCatching{BoundMixedDocument.open(compact).close()}.isFailure)
+        assertArrayEquals(rasterBefore,raster.readBytes());assertArrayEquals(vectorBefore,vector.readBytes())
+        assertArrayEquals(bad,binding.readBytes())
+        binding.writeBytes(stableBinding)
+        BoundMixedDocument.open(compact,persistVectorTiles=true).use {b->
+            assertEquals(2L,b.orderedOrdinal());val frame=b.render(originX,originY,w,h)
+            try{assertArrayEquals(expected,pixels(frame))}finally{frame.recycle()}
+        }
+    }
+
 }

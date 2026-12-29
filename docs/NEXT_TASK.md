@@ -393,3 +393,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 
 - ADR-0106: 별도 신규 ordered bound AMB5 vector compact app-id, 기존 AMB4/source 자동 변경 금지; ordered receipt preflight 및 undo/redo/reopen 정확성, history budget 비교 후 채택. 1000만 실제 24pt 및 물리 pen 10ms 별도.
 - Compact 1000만 실측: tools/raster/DiskVectorCompactScaleProbe.kt, count=10000000, artium.compact.dbGiB=8, samples=4; 충분한 workspace test volume(java.io.tmpdir)만 사용, quota/free-space guard 유지. 결과 COUNT/quick_check/pixel exact/host RSS와 실제 S펜 구분.
+
+- ADR-0107: AMB5/AVH5 Android runtime CI 및 ordered pair global history 설계 별도. 기존 format과 128/64MiB 이력 예산 불변; batch 보존량 tradeoff 명시.

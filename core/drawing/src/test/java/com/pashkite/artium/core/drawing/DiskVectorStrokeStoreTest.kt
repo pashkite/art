@@ -592,4 +592,37 @@ class DiskVectorStrokeStoreTest {
         DiskVectorStrokeStore.open(path,lineartOnly=true,compactPayload=true).use{s->assertEquals(listOf(first,long),collect(s,"v"))}
     }
 
+    @Test fun compactOrderedVectorHistoryRestoresExactRecordsAndRejectsWrongMode() {
+        val path=File(folder.root,"compact-ordered.avdb");val id=java.util.UUID.randomUUID()
+        val other=M.Receipt(1,java.util.UUID.randomUUID())
+        val row=record(3,44f,55f)
+        lateinit var stable:DiskVectorStrokeStore.OrderedState
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,
+            orderedReceipts=true,compactPayload=true).use{s->
+            s.append(listOf(row),counterpart=other)
+            val action=checkNotNull(s.orderedHistoryTarget(false))
+            assertEquals(listOf(row),collect(s,"v"))
+            assertTrue(s.undo(counterpart=other,expectedHistoryAction=action))
+            assertTrue(collect(s,"v").isEmpty())
+            assertTrue(s.redo(counterpart=other,expectedHistoryAction=action))
+            assertEquals(listOf(row),collect(s,"v"))
+            val changed=row.copy(style=row.style.copy(colorArgb=0xff445566))
+            s.replace(changed,counterpart=other)
+            s.remove(row.strokeId,counterpart=other)
+            assertTrue(collect(s,"v").isEmpty())
+            assertTrue(s.undo(counterpart=other,expectedHistoryAction=s.orderedHistoryTarget(false)))
+            assertEquals(listOf(changed),collect(s,"v"))
+            stable=s.orderedState();assertEquals(6L,stable.stamp.local.sequence)
+        }
+        val original=path.readBytes()
+        assertTrue(runCatching{DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).close()}.isFailure)
+        assertTrue(runCatching{DiskVectorStrokeStore.inspectOrderedState(path,id)}.isFailure)
+        assertArrayEquals(original,path.readBytes())
+        assertEquals(stable,DiskVectorStrokeStore.inspectOrderedState(path,id,compactPayload=true))
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id,
+            orderedReceipts=true,compactPayload=true).use{s->
+            assertEquals(stable,s.orderedState());assertEquals(listOf(row.copy(style=row.style.copy(colorArgb=0xff445566))),collect(s,"v"))
+        }
+    }
+
 }

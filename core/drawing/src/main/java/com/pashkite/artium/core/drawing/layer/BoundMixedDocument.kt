@@ -130,7 +130,8 @@ internal class BoundMixedDocument private constructor(
     private data class Binding(val documentId:UUID,val rasterId:UUID,val vectorId:UUID,val width:Int,val height:Int,val format:Int) {
         val receiptEnabled get()=format>=2
         val coordinated get()=format==3
-        val ordered get()=format==4
+        val ordered get()=format==4 || format==5
+        val compactVectorPayload get()=format==5
         val indexed get()=format>=3
         fun actionIdentity()=MixedActionIntentLog.Identity(documentId,rasterId,vectorId)
         init { require(setOf(documentId,rasterId,vectorId).size==3 && width in 1..65_536 && height in 1..65_536) }
@@ -141,6 +142,7 @@ internal class BoundMixedDocument private constructor(
         private const val RECEIPT_MAGIC=0x414d4232 // AMB2
         private const val INTENT_MAGIC=0x414d4233 // AMB3
         private const val ORDERED_MAGIC=0x414d4234 // AMB4
+        private const val COMPACT_ORDERED_MAGIC=0x414d4235 // AMB5, compact vector
         private fun receiptState(raster:SparseTileJournal,vector:DiskVectorStrokeStore):MixedActionIntentLog.State {
             val r=checkNotNull(raster.commitReceipt());val v=checkNotNull(vector.commitReceipt())
             return MixedActionIntentLog.State(MixedActionIntentLog.Receipt(r.sequence,r.nonce),
@@ -163,7 +165,7 @@ internal class BoundMixedDocument private constructor(
             }
             val buffer=ByteBuffer.wrap(bytes)
             val magic=buffer.int
-            val format=when(magic) { MAGIC->1;RECEIPT_MAGIC->2;INTENT_MAGIC->3;ORDERED_MAGIC->4;else->error("Wrong mixed binding version") }
+            val format=when(magic) { MAGIC->1;RECEIPT_MAGIC->2;INTENT_MAGIC->3;ORDERED_MAGIC->4;COMPACT_ORDERED_MAGIC->5;else->error("Wrong mixed binding version") }
             val binding=Binding(buffer.uuid(),buffer.uuid(),buffer.uuid(),buffer.int,buffer.int,format)
             require(buffer.int==CRC32().apply { update(bytes,0,BYTES-4) }.value.toInt()) { "Binding checksum" }
             return binding
@@ -171,17 +173,18 @@ internal class BoundMixedDocument private constructor(
         private fun publishBinding(path:File,binding:Binding) {
             require(path.createNewFile()) { "Binding already exists" }
             val buffer=ByteBuffer.allocate(BYTES)
-            buffer.putInt(when(binding.format) { 1->MAGIC;2->RECEIPT_MAGIC;3->INTENT_MAGIC;4->ORDERED_MAGIC;else->error("Wrong mixed binding format") });buffer.putUuid(binding.documentId);buffer.putUuid(binding.rasterId);buffer.putUuid(binding.vectorId)
+            buffer.putInt(when(binding.format) { 1->MAGIC;2->RECEIPT_MAGIC;3->INTENT_MAGIC;4->ORDERED_MAGIC;5->COMPACT_ORDERED_MAGIC;else->error("Wrong mixed binding format") });buffer.putUuid(binding.documentId);buffer.putUuid(binding.rasterId);buffer.putUuid(binding.vectorId)
             buffer.putInt(binding.width);buffer.putInt(binding.height)
             buffer.putInt(CRC32().apply { update(buffer.array(),0,BYTES-4) }.value.toInt())
             writeDocumentAtomically(path) { it.write(buffer.array()) }
         }
 
         /** Only a new caller-owned directory; binding published last. */
-        fun create(path:File,width:Int,height:Int,coordinated:Boolean=true,ordered:Boolean=false,parallelVectorColdTiles:Boolean=false,persistVectorTiles:Boolean=false):BoundMixedDocument {
+        fun create(path:File,width:Int,height:Int,coordinated:Boolean=true,ordered:Boolean=false,parallelVectorColdTiles:Boolean=false,persistVectorTiles:Boolean=false,compactVectorPayload:Boolean=false):BoundMixedDocument {
+            require(!compactVectorPayload || ordered)
             require(path.extension=="mixlab" && !path.exists() && !Files.isSymbolicLink(path.toPath()))
             require(path.absoluteFile.parentFile?.isDirectory==true)
-            val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height,if(ordered) 4 else if(coordinated) 3 else 2)
+            val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height,if(compactVectorPayload) 5 else if(ordered) 4 else if(coordinated) 3 else 2)
             require(path.mkdir()) { "Cannot reserve new mixed directory" }
             directory(path)
             var raster:SparseTileJournal?=null;var vector:DiskVectorStrokeStore?=null;var layout:MixedLayerLayoutFile?=null
@@ -191,7 +194,7 @@ internal class BoundMixedDocument private constructor(
                     boundIdentity=binding.rasterId,createBound=true,receiptEnabled=true,recoveryIndex=binding.indexed,orderedReceipts=binding.ordered)
                 raster=r
                 val paint=r.addLayer("채색")
-                val v=DiskVectorStrokeStore.create(fixed(path,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId,orderedReceipts=binding.ordered)
+                val v=DiskVectorStrokeStore.create(fixed(path,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId,orderedReceipts=binding.ordered,compactPayload=binding.compactVectorPayload)
                 vector=v
                 val l=MixedLayerLayoutFile.create(path,MixedLayerLayout(binding.documentId.toString(),width,height,entries=listOf(
                     MixedLayerLayout.Entry("paint","채색",rasterId=paint),
@@ -224,7 +227,7 @@ internal class BoundMixedDocument private constructor(
                 require(meta.documentId==binding.documentId.toString() && meta.width==binding.width && meta.height==binding.height)
                 val header=SparseTileJournal.inspectBoundHeader(paint)
                 require(header.identity==binding.rasterId && header.width==binding.width && header.height==binding.height && header.receiptEnabled==binding.receiptEnabled && header.orderedReceipts==binding.ordered)
-                val vectorBefore=if(binding.ordered) DiskVectorStrokeStore.inspectOrderedState(ink,binding.vectorId).stamp else null
+                val vectorBefore=if(binding.ordered) DiskVectorStrokeStore.inspectOrderedState(ink,binding.vectorId,compactPayload=binding.compactVectorPayload).stamp else null
                 if(!binding.ordered) require(DiskVectorStrokeStore.inspectBoundIdentity(ink,requireReceipt=binding.receiptEnabled)==binding.vectorId)
                 val actionPath=fixed(path,"actions.amj")
                 if(binding.coordinated) MixedActionIntentLog.preflight(actionPath,binding.actionIdentity())
@@ -233,7 +236,7 @@ internal class BoundMixedDocument private constructor(
                 raster=r
                 require(r.isManaged && meta.entries.flatMap { listOfNotNull(it.rasterId,it.maskRasterId) }.all(r::hasLayer))
                 if(binding.ordered) MixedOrdering.validatePair(r.orderedState(),checkNotNull(vectorBefore))
-                val v=DiskVectorStrokeStore.open(ink,lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId,orderedReceipts=binding.ordered)
+                val v=DiskVectorStrokeStore.open(ink,lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId,orderedReceipts=binding.ordered,compactPayload=binding.compactVectorPayload)
                 vector=v
                 if(binding.ordered) {
                     require(v.orderedState().stamp==vectorBefore) { "Ordered vector changed during preflight" }
