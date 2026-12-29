@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 20단계 이후
+
+- #66 실제 old cache/transparent 근거 raster precise damage, native 36회귀 +1 probe PASS, 120/120 exact pixel. 12×12 실제 변경·256² durable tile 120 edits에서 전체 tile→정확 rect composite p95 10.15→3.09ms / p50 3.69→1.01ms; commit p95 2.69ms 별도. ADR-0054 전체 tile paint는 p95 14.27ms로 아직 10ms 미달. #64 vector append replay p95 8.00/8.06ms.
+- 다음: 전체 tile edit·cache miss·undo/redo·dense cold p95 최적화 및 벤치마크. bounded committed tile cache copy 검토, allocation/GC/metadata admission, mixed source identity·global undo/atomic transaction, async UI/줌/회전/변형. 일반 Studio 및 제품 한도 불변, 실제 S펜 별도.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 19단계 이후
 
 - #65 raster dirty tile journal + mixed 국소 합성 local 35 tests +1 probe PASS, 120/120 exact 픽셀. 120 래스터 edit p95 27.39→14.27ms, p50 10.20→4.76ms, commit p95 5.42ms 별도. #64 vector append replay p95 8.00/8.06ms; actual Android·순차 병합 대기.

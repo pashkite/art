@@ -20,6 +20,7 @@ internal class CachedMixedViewport(
     private val reuseVectorEdits:Boolean=true,
     replayVectorAppends:Boolean=true,
     private val reuseRasterEdits:Boolean=true,
+    private val preciseRasterDamage:Boolean=true,
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
@@ -80,10 +81,12 @@ internal class CachedMixedViewport(
                 layer.maskRasterId?.let { ids+=it }
             }
             val side=SparseTileJournal.SIDE.toLong()
-            for(key in keys) {
+            for(damage in keys) {
+                val key=damage.key
                 if(key.layer !in ids) continue
                 val x=key.col*side;val y=key.row*side
-                include(x,y,x+side,y+side)
+                if(preciseRasterDamage) include(x+damage.left,y+damage.top,x+damage.right,y+damage.bottom)
+                else include(x,y,x+side,y+side)
             }
         }
         val changed=union ?: return DirtyPatch.None

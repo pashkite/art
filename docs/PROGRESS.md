@@ -584,3 +584,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 19단계: raster dirty tile 국소 혼합 합성 (ADR-0054)
 - 성공 commit 및 tile undo/redo에만 file length 경계와 최대32×128 key의 runtime journal; metadata 및 그 history/만료/비연속 길이는 full fallback. mixed visible source/mask raster key와 vector dirty bounds union <=25%만 합성하고 원격/숨은 변경은 원본 frame 유지. 디스크 형식 및 일반 Studio 불변.
 - native API35 35 회귀 +1 probe PASS. 실제 40K/1024 명세/8376 기존 24점 vector record, 120 실제 256² raster tile 수정: full→local p50 10.205→4.761ms, p95 27.385→14.270ms, 120/120 exact premul; 23,592,960 pixels reused, commit p95 5.417ms 별도. Android mask/undo pixel parity 추가, CI 대기. 물리 S펜/10ms 편집 목표 미검증·미충족.
+
+## 2026-12-29 대형 캔버스 20단계: raster 정확한 픽셀 변경 범위 (ADR-0055)
+- 이전 내용이 cache 또는 존재하지 않는 투명 tile로 증명될 때만 실제 canonical pixel diff bounding rect를 commit journal에 기록. 미변경·alpha-zero는 empty, 기존 tile cache miss/undo·redo는 전체 tile, unknown/만료는 full fallback. 기존 파일 형식/Studio 한도 불변.
+- native API35 36 회귀 +1 probe PASS. 40K 1024 명세/8376 vector strokes, 120 실제 durable raster tile write 각 12×12 변경; 동일 512² viewport 비교 whole tile→exact rect p50 3.695→1.012ms p95 10.154→3.086ms, commit p95 2.695ms 별도. 120/120 exact premul, 31,440,000 pixels reused. Android actual mask 3×4 parity 추가 CI 대기. 전체 tile edit/밀집/Undo·Redo/물리 S펜 10ms 미검증.
