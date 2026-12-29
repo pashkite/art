@@ -637,3 +637,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 비영 packed extent만 저장, alpha 범위 별도, full seed 복원 및 공유 crop scratch 분리. 8MiB 추정 weight/4096 entries, history alias 이중 산정. Native49 회귀 통과.
 - 40K/4096 specs/101352 actual 24pt strokes (1000 hotspot layers) 40 paired 반복 이동 두 번 80/80 exact. 전체 p95 749.12→51.54 /763.00→42.89ms, near p50 513.42→14.62 /536.18→13.52ms. Tiles21668→1794. Cold 20 paired exact, 전체 p95 751.44→835.99ms 회귀, far p95 73.22→51.02ms. Far 반복 median 여전히 일부 악화. Android parity 추가.
 - Canvas per-stroke save/restore 실험은 정확하나 한 반복 median 악화로 폐기, ADR 기록. 일반 Studio·실제 입력 검증 미완.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
