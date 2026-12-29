@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 선택형 dense memory stage
+
+- ADR-0098 actual 60tx×3 exact, p95 8.89–14.10ms, 두 flag 기본 OFF. transient <2MiB, 1MiB 초과 retained 금지.
+- 다음: 실제 Android 검증 및 순차 병합, checkpoint app-private hardlink 제약 안전 처리 및 dense cold viewport / global history. 일반 Studio cap 불변.
+
+
 ## 2026-12-29 최신 인계: stage memory 재사용
 
 - ADR-0097 23 JVM tests PASS, 60 actual tx×3 exact, 누적 할당 19–22MB 감소. 1MiB 추가 retained/store, p50 변동.

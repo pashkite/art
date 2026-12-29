@@ -645,4 +645,28 @@ class SparseTileJournalTest {
             r.readRegion(0,512,0,256,256,out);assertArrayEquals(dense[2].argb,out)
         }
     }
+
+    @Test fun optInDenseMemoryStageMatchesSpillAndRejectsInvalidInput() {
+        val random=java.util.Random(325)
+        val dense=List(7) { i->Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){random.nextInt() or 0xff000000.toInt()}) }
+        val a=File(folder.root,"dense-spill.atj");val b=File(folder.root,"dense-memory.atj")
+        fun open(path:File,fast:Boolean)=SparseTileJournal.open(path,40_000,40_000,
+            premultiplied=true,fastDenseStorage=true,denseMemoryStage=fast)
+        open(a,false).use { old->open(b,true).use { fast->
+            for(r in listOf(old,fast)) {
+                r.commit(dense)
+                val before=r.bytesOnDisk
+                assertThrows(IllegalArgumentException::class.java) { r.commit(dense+dense.first()) }
+                assertEquals(before,r.bytesOnDisk)
+                r.commit(listOf(Edit(Key(0,0,0),tile(-1))))
+                assertTrue(r.undo());assertTrue(r.redo())
+            }
+            assertArrayEquals(a.readBytes(),b.readBytes())
+        } }
+        open(b,true).use { r->
+            val out=IntArray(SparseTileJournal.PIXELS)
+            r.readRegion(0,0,0,256,256,out);assertArrayEquals(tile(-1),out)
+            r.readRegion(0,256,0,256,256,out);assertArrayEquals(dense[1].argb,out)
+        }
+    }
 }

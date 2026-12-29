@@ -241,3 +241,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0096: dense stored-zlib experimental opt-in only (default legacy encoder). Actual random-dense p95 12.56–24.80ms, file +15.4%; heuristic may inflate other patterns further. Quota worst-case guarded, physical S펜 and product integration unverified.
 
 - ADR-0097: retained stage capacity <=1MiB/store (additional retained memory); cumulative alloc decreases ~19–22MB across 60 tx, p50 varies; dense CPU compression remains >10ms, actual S펜 separate.
+
+- ADR-0098: dual opt-in dense stage transient buffer <2MiB; actual paired p95 8.89–14.10ms but not always <=10ms, default disabled and no physical S펜 validation.
