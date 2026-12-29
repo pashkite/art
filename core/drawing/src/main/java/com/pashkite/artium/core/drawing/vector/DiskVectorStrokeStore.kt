@@ -51,7 +51,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         (if(compactPayload) CompactVectorRecordCodec.tryEncode(record) else null) ?: VectorRecordCodec.encode(record)
     private fun decodeRecord(bytes:ByteArray,raw:Int,decoder:CompactVectorRecordCodec.Decoder?=null):StrokeRecord=
         if(compactPayload) decoder?.decode(bytes,raw) ?: CompactVectorRecordCodec.decode(bytes,raw) else VectorRecordCodec.decode(bytes,raw)
-    private fun pageDecoder(reuse:Boolean)=if(compactPayload && reuse) CompactVectorRecordCodec.Decoder() else null
+    private fun pageDecoder(reuse:Boolean,cacheStyles:Boolean)=if(compactPayload && reuse) CompactVectorRecordCodec.Decoder(cacheStyles) else null
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
     }
@@ -633,7 +633,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
      * 256-entry threshold (densely populated unions use regular paging).
      * The two cursors run under the same store monitor/revision.
      */
-    @Synchronized internal fun readColdUnion(layer:String,box:Box,budget:Int,reuseCompactDecoder:Boolean=true,isCurrent:()->Boolean):List<StrokeRecord>? {
+    @Synchronized internal fun readColdUnion(layer:String,box:Box,budget:Int,reuseCompactDecoder:Boolean=true,cacheCompactStyles:Boolean=true,isCurrent:()->Boolean):List<StrokeRecord>? {
         require(layer.isNotBlank() && budget in 1..8*1024*1024)
         require(lineartOnly)
         var n=0
@@ -651,7 +651,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val result=ArrayList<StrokeRecord>(n)
         if(n==0) return result
         val full=candidateQuery(layer,box,0,withPayload=true)
-        pageDecoder(reuseCompactDecoder).use { decoder ->
+        pageDecoder(reuseCompactDecoder,cacheCompactStyles).use { decoder ->
             db.rawQuery(full.sql+" LIMIT 257",full.args).use { c ->
                 var decodedBytes=0L
                 while(c.moveToNext()) {
@@ -673,7 +673,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     /** One complete spatial metadata scan across cold layers, then bounded
      * payload batches in sequence order. No partial result on overflow. */
     @Synchronized internal fun readMixedColdUnion(layers:Set<String>,box:Box,budget:Int,
-                                                    reuseCompactDecoder:Boolean=true,isCurrent:()->Boolean):Map<String,ColdLayer>? {
+                                                    reuseCompactDecoder:Boolean=true,cacheCompactStyles:Boolean=true,isCurrent:()->Boolean):Map<String,ColdLayer>? {
         require(lineartOnly && layers.size<=4096 && budget in 1..8*1024*1024)
         if(!viewportIndexed || layers.isEmpty()) return null
         val cells=requested(box) ?: return null
@@ -713,7 +713,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val records=LinkedHashMap<String,MutableList<StrokeRecord>>()
         val margins=HashMap<String,Int>()
         var count=0
-        pageDecoder(reuseCompactDecoder).use { decoder ->
+        pageDecoder(reuseCompactDecoder,cacheCompactStyles).use { decoder ->
             for(batch in found.keys.sorted().chunked(64)) {
                 current()
                 val marks=batch.joinToString(",") { "?" }
@@ -786,7 +786,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
      * Bound bytes before fetching blobs, check the stored raw charges and
      * returned sequence IDs, and keep the legacy paging fallback on overflow. */
     @Synchronized internal fun readPlanned(plan:ColdPagePlan,token:PageToken?=null,memo:DecodeMemo?=null,
-                                           pageByteBudget:Int=PAGE_BYTES,reuseCompactDecoder:Boolean=true):Page {
+                                           pageByteBudget:Int=PAGE_BYTES,reuseCompactDecoder:Boolean=true,cacheCompactStyles:Boolean=true):Page {
         require(pageByteBudget in VectorRecordCodec.MAX_RAW..PAGE_BYTES)
         require(plan.session==session && plan.revision==revision) { "Vector page plan is stale" }
         if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
@@ -804,7 +804,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val marks=(first until end).joinToString(",") { "?" }
         val args=(first until end).map { plan.seq(it).toString() }.toTypedArray()
         val result=ArrayList<StrokeRecord>(end-first)
-        pageDecoder(reuseCompactDecoder).use { decoder ->
+        pageDecoder(reuseCompactDecoder,cacheCompactStyles).use { decoder ->
             db.rawQuery("SELECT seq,raw,payload FROM strokes WHERE seq IN ($marks) ORDER BY seq",args).use { cursor ->
                 while(cursor.moveToNext()) {
                     val i=first+result.size
@@ -823,7 +823,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
     /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
     @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null,
-                           pageByteBudget:Int=PAGE_BYTES,reuseCompactDecoder:Boolean=true): Page {
+                           pageByteBudget:Int=PAGE_BYTES,reuseCompactDecoder:Boolean=true,cacheCompactStyles:Boolean=true): Page {
         require(pageByteBudget in VectorRecordCodec.MAX_RAW..PAGE_BYTES)
         require(layer.isNotBlank())
         if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
@@ -836,7 +836,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         var last=after
         var bytes=0
         var more=false
-        pageDecoder(reuseCompactDecoder).use { decoder ->
+        pageDecoder(reuseCompactDecoder,cacheCompactStyles).use { decoder ->
             db.rawQuery(query.sql+" LIMIT "+(PAGE_LIMIT+1),query.args).use { cursor ->
                 while(cursor.moveToNext()) {
                     val raw=cursor.getInt(1)

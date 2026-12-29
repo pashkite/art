@@ -170,13 +170,28 @@ internal object CompactVectorRecordCodec {
 
     /** Page/union-scoped scratch. Only immutable point/style values escape.
      * Lazily allocate native inflater and buffers on a compact cache miss. */
-    internal class Decoder:java.io.Closeable {
+    internal class Decoder(private val cacheStyles:Boolean=true):java.io.Closeable {
         private val owner=Thread.currentThread()
         private var closed=false
         private var inflater:Inflater?=null
         private var raw=ByteArray(0)
         private var crc:CRC32?=null
         private var telemetry:Telemetry?=null
+        // StrokeStyle and BrushTip contain only immutable values. Exact decoded
+        // JSON keys avoid equality conflation and never bypass UTF-8/CRC checks.
+        private var styles:MutableMap<String,StrokeStyle>?=null
+        internal fun style(value:String):StrokeStyle {
+            current()
+            val eligible=cacheStyles && value.length<=4096
+            if(eligible) styles?.get(value)?.let{return it}
+            val parsed=json.decodeFromString(StrokeStyle.serializer(),value)
+            if(eligible) {
+                val map=styles ?: HashMap<String,StrokeStyle>().also{styles=it}
+                // Admission only: at most 16 * 4096 UTF-16 chars retained.
+                if(map.size<16)map[value]=parsed
+            }
+            return parsed
+        }
         private fun current()=check(!closed && owner===Thread.currentThread())
         fun decode(packed:ByteArray,expectedCharge:Int):StrokeRecord {
             current();return decodeInternal(packed,expectedCharge,this)
@@ -202,7 +217,7 @@ internal object CompactVectorRecordCodec {
         }
         override fun close() {
             check(owner===Thread.currentThread())
-            if(!closed) {closed=true;inflater?.end();inflater=null;raw=ByteArray(0);telemetry=null;crc=null}
+            if(!closed) {closed=true;inflater?.end();inflater=null;raw=ByteArray(0);telemetry=null;crc=null;styles=null}
         }
     }
 
@@ -242,7 +257,8 @@ internal object CompactVectorRecordCodec {
         require((workspace?.checksum(raw,size) ?: CRC32().apply {update(raw,0,size)}.value.toInt())==expectedCrc) { "Compact vector checksum mismatch" }
         val input=DataInputStream(ByteArrayInputStream(raw,0,size))
         val id=input.text();val layer=input.text()
-        val style=json.decodeFromString(StrokeStyle.serializer(),input.text())
+        val styleJson=input.text()
+        val style=workspace?.style(styleJson) ?: json.decodeFromString(StrokeStyle.serializer(),styleJson)
         val created=input.readLong();val auto=input.flag();val vector=input.flag()
         val n=input.count(29)
         val columns=workspace?.columns(n)

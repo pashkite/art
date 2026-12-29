@@ -96,6 +96,28 @@ class CompactVectorRecordCodecTest {
         assertThrows(IllegalStateException::class.java){d.decode(p.bytes,p.rawBytes)}
     }
 
+    @Test fun repeatedImmutableStyleCacheDistinguishesExactContentAndKeepsBounds() {
+        CompactVectorRecordCodec.Decoder(true).use { fast->
+            CompactVectorRecordCodec.Decoder(false).use { old->
+                val base=record(0)
+                repeat(160){i->
+                    val style=if(i%3==0) base.style else base.style.copy(brushId="unique-$i",colorArgb=0xff000000L+i,
+                        tiltWidthInfluence=if(i%2==0) -0f else 0f,tip=BrushTip(flow=(i%10)/10f))
+                    val r=base.copy(strokeId="style-$i",style=style)
+                    val p=checkNotNull(CompactVectorRecordCodec.tryEncode(r))
+                    assertEquals(r,fast.decode(p.bytes,p.rawBytes));assertEquals(old.decode(p.bytes,p.rawBytes),fast.decode(p.bytes,p.rawBytes))
+                }
+                // Malformed style text must still be rejected after repeated hits.
+                val packed=checkNotNull(CompactVectorRecordCodec.tryEncode(base))
+                val body=raw(packed.bytes);val cursor=ByteBuffer.wrap(body)
+                repeat(2){val n=cursor.int;cursor.position(cursor.position()+n)}
+                assertTrue(cursor.int>0);body[cursor.position()]=0x7f
+                assertTrue(runCatching{fast.decode(stored(body),packed.rawBytes)}.isFailure)
+                assertEquals(base,fast.decode(packed.bytes,packed.rawBytes))
+            }
+        }
+    }
+
     private fun raw(p:ByteArray):ByteArray {
         val b=ByteBuffer.wrap(p);b.int;val flag=b.get().toInt();val size=b.int;b.int
         if(flag==0)return p.copyOfRange(VectorRecordCodec.HEADER,p.size)

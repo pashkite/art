@@ -818,3 +818,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 reuse compact decoder (ADR-0113)
 - Page/union-scoped native inflater/CRC and bounded wire/telemetry buffers, each decode checks exact active input and charge, no decoded result aliases or legacy format changes. Native108, AndroidTest compile and two actual 100K/1M A/B probes passed; all 8 paired frames each and SQL count/quick_check match. Owner allocations reduced ~24% full cold /26% isolated in both. 1M planned paging p95 94.77→79.40ms, 100K 80.68→90.47ms; do not claim universal speed improvement. Emulator CI pending.
+
+## 2026-12-29 exact immutable compact style reuse (ADR-0114)
+- Bounded 16-key page-local exact style JSON memo; CRC/UTF-8/charge always checked, style/brush tip immutable. Native109 and AndroidTest compile passed. Three actual A/B fixtures (100K repeated, 100K unique, 1M repeated) all 8 exact pixel frames each and SQL count/quick_check. Repeated 1M owner allocation -19% full cold/-19.9% isolated; 100K unique isolated +0.1%. No universal speed claim. CI pending.

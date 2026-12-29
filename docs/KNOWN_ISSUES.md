@@ -273,3 +273,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0112: encoder reuse improves cumulative owner allocation; 1M disk append latency slightly regressed in one paired run. Do not present as proven disk speed improvement or normal Studio/S Pen capacity.
 
 - ADR-0113: compact decoder reuse reduces cumulative allocation, 100K isolated decode time regressed but 1M improved in paired runs. Neither synthetic cold frame nor owner allocations prove physical 10ms, RSS or normal Studio 40K support.
+
+- ADR-0114: exact style cache only helps repeated styles, unique-color fixture shows no isolated allocation improvement and timing varied. Normal editor capacity and physical pen latency remain unverified.

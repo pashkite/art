@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null,private val plannedColdPages:Boolean=parallelColdTiles,private val sharedColdPairPages:Boolean=plannedColdPages,private val reuseCompactDecoder:Boolean=true) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false,private val snapshotFile:java.io.File?=null,private val plannedColdPages:Boolean=parallelColdTiles,private val sharedColdPairPages:Boolean=plannedColdPages,private val reuseCompactDecoder:Boolean=true,private val cacheCompactStyles:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -434,7 +434,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val cached=cache.keys.mapTo(HashSet()) { it.layer }
         val cold=ids.filterTo(HashSet()) { it !in cached }
         if(cold.size<256) return 0
-        val result=store.readMixedColdUnion(cold,box,decodeMemoBytes,reuseCompactDecoder,isCurrent) ?: return 0
+        val result=store.readMixedColdUnion(cold,box,decodeMemoBytes,reuseCompactDecoder,cacheCompactStyles,isCurrent) ?: return 0
         val prepared=result.mapValues { (_,layer)->
             layer.margin to layer.records.map {
                 ensureCurrent(isCurrent)
@@ -478,7 +478,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val margin=layerMargins.getOrPut(layer) { store.lineartMargin(layer) }
         val box=DiskVectorStrokeStore.Box(firstCol*SIDE-margin,firstRow*SIDE-margin,
             minOf(docW,(lastCol+1)*SIDE)+margin,minOf(docH,(lastRow+1)*SIDE)+margin)
-        val result=store.readColdUnion(layer,box,decodeMemoBytes,reuseCompactDecoder,isCurrent)
+        val result=store.readColdUnion(layer,box,decodeMemoBytes,reuseCompactDecoder,cacheCompactStyles,isCurrent)
             ?: run { lastPrefetchFallback=true;return null }
         return result.map {
             ensureCurrent(isCurrent)
@@ -535,8 +535,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                 var token: DiskVectorStrokeStore.PageToken?=cursor
                 do {
                     ensureCurrent(isCurrent)
-                    val page=if(plan!=null) store.readPlanned(plan,token,memo,reuseCompactDecoder=reuseCompactDecoder)
-                    else store.read(key.layer,candidates,token,memo,reuseCompactDecoder=reuseCompactDecoder)
+                    val page=if(plan!=null) store.readPlanned(plan,token,memo,reuseCompactDecoder=reuseCompactDecoder,cacheCompactStyles=cacheCompactStyles)
+                    else store.read(key.layer,candidates,token,memo,reuseCompactDecoder=reuseCompactDecoder,cacheCompactStyles=cacheCompactStyles)
                     page.records.forEach { stroke ->
                         ensureCurrent(isCurrent)
                         val margin=VectorViewportAdmission.requireSupported(stroke)
@@ -711,7 +711,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     var token:DiskVectorStrokeStore.PageToken?=null
                     do {
                         ensureCurrent(isCurrent)
-                        val page=store.readPlanned(shared,token,memo,pageByteBudget=1024*1024,reuseCompactDecoder=reuseCompactDecoder)
+                        val page=store.readPlanned(shared,token,memo,pageByteBudget=1024*1024,reuseCompactDecoder=reuseCompactDecoder,cacheCompactStyles=cacheCompactStyles)
                         val candidates=prepared(page)
                         // Same exact conservative painted-bound test as paint().
                         // Both workers see immutable references and document order;
@@ -731,8 +731,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                         for(i in keys.indices) if(!done[i]) {
                             ensureCurrent(isCurrent)
                             val plan=plans[i]
-                            val page=if(plan!=null) store.readPlanned(plan,tokens[i],memo,pageByteBudget=1024*1024,reuseCompactDecoder=reuseCompactDecoder)
-                            else store.read(keys[i].layer,boxes[i],tokens[i],memo,pageByteBudget=1024*1024,reuseCompactDecoder=reuseCompactDecoder)
+                            val page=if(plan!=null) store.readPlanned(plan,tokens[i],memo,pageByteBudget=1024*1024,reuseCompactDecoder=reuseCompactDecoder,cacheCompactStyles=cacheCompactStyles)
+                            else store.read(keys[i].layer,boxes[i],tokens[i],memo,pageByteBudget=1024*1024,reuseCompactDecoder=reuseCompactDecoder,cacheCompactStyles=cacheCompactStyles)
                             val batch=ColdBatchPage(prepared(page),page.next==null)
                             send(i,batch)
                             tokens[i]=page.next;done[i]=batch.done

@@ -407,3 +407,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 - ADR-0112: verify Android compact encoder byte marker and CI. Next test per-page owner-scoped compact decoder Inflater/CRC/raw and telemetry scratch reuse, strict bounds and independently owned decoded records. No physical latency claim.
 
 - ADR-0113: verify Android compact decoder mode parity marker and CI; continue profiling string/style parsing and CPU-heavy hot paint without relaxing exact output or limits. Retain physical S Pen verification gate.
+
+- ADR-0114: verify Android immutable compact style cache parity marker, then continue measuring input-ready frame vs expensive native cold paint and GPU/real-device gaps. Keep all existing format/capacity and physical-device gates.

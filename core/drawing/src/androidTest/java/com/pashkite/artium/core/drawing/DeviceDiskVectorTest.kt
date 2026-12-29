@@ -1201,22 +1201,27 @@ class DeviceDiskVectorTest {
                     val duplicate=rows.first().copy(strokeId="rollback")
                     assertTrue(runCatching { store.append(listOf(duplicate,rows.first()),preparedWrites=prepared,
                         reuseCompactEncoder=prepared) }.isFailure)
-                    fun collect(reuse:Boolean):List<StrokeRecord> {
+                    fun collect(reuse:Boolean,styles:Boolean):List<StrokeRecord> {
                         val result=ArrayList<StrokeRecord>();var token:DiskVectorStrokeStore.PageToken?=null
-                        do { val page=store.read("pair",token=token,reuseCompactDecoder=reuse);result+=page.records;token=page.next } while(token!=null)
+                        do { val page=store.read("pair",token=token,reuseCompactDecoder=reuse,cacheCompactStyles=styles);result+=page.records;token=page.next } while(token!=null)
                         return result
                     }
-                    assertEquals(rows,collect(false));assertEquals(rows,collect(true))
+                    assertEquals(rows,collect(false,false));assertEquals(rows,collect(true,false));assertEquals(rows,collect(true,true))
                 }
             }
             DiskVectorStrokeStore.open(a,lineartOnly=true,compactPayload=true).use { old ->
                 DiskVectorStrokeStore.open(b,lineartOnly=true,compactPayload=true).use { fast ->
                     assertArrayEquals(DiskVectorViewport(old,reuseCompactDecoder=false).render("pair",0,0,512,512,1024,1024).consume(),
                         DiskVectorViewport(fast,reuseCompactDecoder=true).render("pair",0,0,512,512,1024,1024).consume())
+                    assertArrayEquals(DiskVectorViewport(fast,reuseCompactDecoder=true,cacheCompactStyles=false)
+                        .render("pair",0,0,512,512,1024,1024).consume(),
+                        DiskVectorViewport(fast,reuseCompactDecoder=true,cacheCompactStyles=true)
+                        .render("pair",0,0,512,512,1024,1024).consume())
                 }
             }
             Log.i("ArtiumDeviceTest","prepared vector append and reused compact encoder exact records rollback reopen and canonical pixels")
             Log.i("ArtiumDeviceTest","compact page decoder reuse exact records and canonical pixels")
+            Log.i("ArtiumDeviceTest","bounded immutable compact style cache exact records and canonical pixels")
         } finally {
             for(file in listOf(a,b)) { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
         }
