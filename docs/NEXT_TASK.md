@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 27단계 이후
+
+- #73 vector source의 actual premul alpha extent crop. 4096 specs/101303 actual strokes 40 paired views exact, cumulative source bitmap pixels 767.3M→1.49M (RSS 아님), cold p95 329.63→255.48ms. Mask/clipping full fallback. Android parity 추가.
+- 다음: 공간 index scan에서 conservative stroke painted coverage를 얻어 빈 canonical tile 조회 자체를 줄이는 방식 검증. UNKNOWN/overflow/legacy/metadata 수정은 full fallback. 밀집 cold actual rasterization 및 일반 Studio/UI/물리 입력 남음. 기존 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 26단계 이후
 
 - #58 main CI 완전 성공, #59 main ancestry 연결·검증. #70–71 기존 Android 실제 parity·CI 모두 성공.
