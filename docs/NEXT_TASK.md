@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: stamp discovery
+
+- ADR-0095 native API35 23 tests PASS, 240 actual paint×3 exact, median 개선·누적 할당 11MB 감소. p95 일관 개선 아님.
+- 다음: 밀집 tile의 압축/저장 latency와 storage quota 비용을 동시에 측정, conservative 선택 검토. 정상 Studio cap/format 불변, S펜 실기기 별도.
+
+
 ## 2026-12-29 최신 인계: 압축 prefix 복사 제거
 
 - ADR-0093: 실제 60 tx 3회 byte-identical 31.88MB, cumulative alloc 약 32–35MB 감소, dense p95 여전히 66–91ms. JVM 21 tests PASS; Android pending.

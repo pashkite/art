@@ -741,3 +741,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 압축 tile prefix 복사 제거 (ADR-0093)
 - 동기 staging에서 재사용 압축 버퍼의 유효 범위만 write/CRC, persistent metadata/cache에 배열 escape 없음. JVM 21 tests PASS; dense 7-tile spill·late invalid·undo/redo·exact reopen.
 - 실제 60tx×3 paired, 각 31,881,345 byte exact. 누적 메모리 할당 약 32–35MB 감소; p50 0.86–1.01→0.74–0.93ms, p95 71.92–97.54→66.55–90.70ms. 실제 물리 펜 지연 아님. Android test CI 대기.
+
+## 2026-12-29 래스터 stamp discovery 중복 렌더 제거 (ADR-0095)
+- 기존 version1/2 footprint 생성·압력·기울기 근거 그대로, bounds callback 이후 discovery 전용 draw/grain/seed 생략. Native API35 23 tests PASS, 실제 240 brush edits×3 journal/reopen exact, p50 5.06–5.23→4.86–4.93ms, 누적 할당 11MB 감소. p95 변동 명시. Android 기기 CI 대기.

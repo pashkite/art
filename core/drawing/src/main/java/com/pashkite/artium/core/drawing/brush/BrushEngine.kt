@@ -726,7 +726,11 @@ object StrokeRasterizer {
          * canonical tile crops only. Caller must prove a maximum footprint.
          * Unbounded/default rendering and all legacy/sampling brushes are unchanged. */
         stampCenterBounds: android.graphics.RectF? = null,
+        /** Private tile admission only: enumerate the exact same footprints without painting. */
+        boundsOnly:Boolean=false,
     ) {
+        if(boundsOnly) require(onStampBounds!=null && damage==null && stampCenterBounds==null &&
+            stroke.style.tip==null && stroke.style.brushType !in setOf(BrushType.SMUDGE,BrushType.OIL_STYLE))
         if (stampCenterBounds != null) {
             require(stroke.style.brushVersion >= 2 && stroke.style.tip == null &&
                 !stroke.style.isEraser && !alphaLock && damage == null && onStampBounds == null &&
@@ -856,6 +860,8 @@ object StrokeRasterizer {
             val reach = 2f * max(fp.majorRadiusPx, fp.minorRadiusPx) + 4f
             damage?.include(target, transform != null, x, y, reach)
             onStampBounds?.invoke(x, y, reach)
+            // Position/footprint do not depend on paint RNG, grain or target.
+            if(boundsOnly) return
             val effectiveAlpha = (alpha * fp.opacityMultiplier).coerceIn(0.01f, 1f)
             val clampedAlpha = (effectiveAlpha * 255f).roundToInt().coerceIn(1, 255)
             when (stroke.style.brushType) {
@@ -946,7 +952,7 @@ object StrokeRasterizer {
             val width = if (stroke.vectorWidths.isNotEmpty()) stroke.vectorWidths[0] else {
                 pressureWidth(preset, stroke.style.sizePx, p)
             }
-            if (!legacy) rng = Random(stampSeed(seedBase, 0))
+            if (!legacy && !boundsOnly) rng = Random(stampSeed(seedBase, 0))
             val dotAlpha = if (legacy) stroke.style.opacity else pressureAlpha(preset, stroke.style.opacity, p)
             stamp(points[0].x, points[0].y, max(0.5f, width * 0.5f), dotAlpha, sampleTiltAt(0), sampleOrientationAt(0), p)
             return
@@ -954,7 +960,7 @@ object StrokeRasterizer {
 
         if (legacy) {
             for (i in segmentFrom.coerceAtLeast(0) until minOf(points.lastIndex, segmentTo)) {
-                rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
+                if(!boundsOnly) rng = Random(seedBase + 0x9E3779B97F4A7C15uL.toLong() * (i + 1))
                 val a = points[i]
                 val b = points[i + 1]
                 val dist = hypot(b.x - a.x, b.y - a.y)
@@ -1019,7 +1025,7 @@ object StrokeRasterizer {
                     // Modern lineart stamps neither sample neighbors nor share PRNG state.
                     if (visibleCenter(x,y)) {
                         val p = pA + (pB - pA) * t
-                        rng = Random(stampSeed(seedBase, stampIndex))
+                        if(!boundsOnly) rng = Random(stampSeed(seedBase, stampIndex))
                         stamp(
                             x = x, y = y,
                             radius = max(0.5f, (wA + (wB - wA) * t) * 0.5f),

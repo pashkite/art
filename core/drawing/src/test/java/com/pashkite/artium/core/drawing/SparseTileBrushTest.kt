@@ -167,4 +167,44 @@ class SparseTileBrushTest {
         } }
     }
 
+
+    @Test @org.robolectric.annotation.Config(sdk=[35])
+    fun boundsOnlyDiscoveryMatchesEverySupportedBrushAcrossVersionsAndEdges() {
+        val a=File(folder.root,"bounds-draw.atj");val b=File(folder.root,"bounds-only.atj")
+        val types=BrushType.entries.filter { it !in setOf(BrushType.SMUDGE,BrushType.OIL_STYLE) }
+        fun open(f:File)=SparseTileJournal.open(f,40_000,40_000,premultiplied=true)
+        open(a).use { old->open(b).use { next->
+            val slow=SparseTileBrushEngine(old,boundsOnlyDiscovery=false)
+            val fast=SparseTileBrushEngine(next,boundsOnlyDiscovery=true)
+            for(version in 1..2) for((i,type) in types.withIndex()) {
+                val x=if(i%3==0) 247f else if(i%3==1) 39_918f else 45f
+                val y=x
+                val original=stroke(type,x,y,"bounds-$version-$i")
+                val row=original.copy(rawPoints=listOf(
+                    RawStylusPoint(x,y,0,.2f,.35f,.8f,StylusToolType.STYLUS),
+                    RawStylusPoint(x+24,y+12,10,.9f,.8f,1.2f,StylusToolType.STYLUS)),
+                    style=original.style.copy(brushVersion=version,sizePx=18f),
+                    vectorWidths=if(i%2==0) listOf(8f,29f) else emptyList(),
+                    clipPolygon=if(i%2==0) listOf(Vec2(x-1,y-5),Vec2(x+40,y-5),Vec2(x+40,y+40),Vec2(x-1,y+40)) else emptyList())
+                assertEquals(slow.paint(0,row,seed=13,alphaLock=i%3==2),fast.paint(0,row,seed=13,alphaLock=i%3==2))
+                assertArrayEquals(a.readBytes(),b.readBytes())
+            }
+        } }
+        open(a).use { old->open(b).use { next->
+            for((x,y) in listOf(0 to 0,39_680 to 39_680)) {
+                val p=IntArray(320*320);val q=IntArray(p.size)
+                old.readRegion(0,x,y,320,320,p);next.readRegion(0,x,y,320,320,q);assertArrayEquals(p,q)
+            }
+        } }
+        val target=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+        try {
+            val row=stroke(BrushType.PENCIL,20f,20f).let { it.copy(style=it.style.copy(sizePx=30f)) }
+            val actual=mutableListOf<Triple<Float,Float,Float>>();val only=mutableListOf<Triple<Float,Float,Float>>()
+            StrokeRasterizer.renderStroke(target,row,onStampBounds={ x,y,r->actual+=Triple(x,y,r) })
+            target.eraseColor(0)
+            StrokeRasterizer.renderStroke(target,row,boundsOnly=true,onStampBounds={x,y,r->only+=Triple(x,y,r)})
+            assertEquals(actual,only);assertTrue(actual.isNotEmpty())
+            val pixels=IntArray(128*128);target.getPixels(pixels,0,128,0,0,128,128);assertTrue(pixels.all { it==0 })
+        } finally { target.recycle() }
+    }
 }
