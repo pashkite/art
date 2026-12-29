@@ -486,18 +486,23 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
      * Null means the grid budget cannot prove coverage; callers must fall back.
      * No payload decoding or retained per-layer cache, bounded binds per query.
      */
+    internal data class LayerAdmission(val candidates:Set<String>,val paintedBounds:Map<String,Box>)
     @Synchronized internal fun layersWithCandidates(
-        layers: Set<String>, box: Box, useViewportIndex:Boolean=true, isCurrent:()->Boolean={true},
-    ): Set<String>? {
+        layers:Set<String>,box:Box,useViewportIndex:Boolean=true,isCurrent:()->Boolean={true},
+    ):Set<String>? = layerAdmission(layers,box,useViewportIndex,false,isCurrent)?.candidates
+
+    @Synchronized internal fun layerAdmission(
+        layers:Set<String>,box:Box,useViewportIndex:Boolean=true,withBounds:Boolean=false,isCurrent:()->Boolean={true},
+    ):LayerAdmission? {
         require(lineartOnly && layers.size<=4096 && layers.none { it.isBlank() })
         lastViewportFirst=false
-        if(layers.isEmpty()) return emptySet()
+        if(layers.isEmpty()) return LayerAdmission(emptySet(),emptyMap())
         val cells=requested(box) ?: return null
         if(useViewportIndex && viewportIndexed && layers.size>=128) {
             // Bound the raw candidate rows, not just distinct matched layers.
             // Large cells may contain many unrelated/dense strokes; never turn
             // overflow into false negatives. Fall back to layer-first EXISTS.
-            val result=viewportFirstCandidates(layers,box,cells,isCurrent)
+            val result=viewportFirstCandidates(layers,box,cells,withBounds,isCurrent)
             if(result!=null) { lastViewportFirst=true;return result }
         }
         val cellPlaceholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
@@ -528,14 +533,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             }
         }
         if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
-        return result
+        return LayerAdmission(result,emptyMap())
     }
 
     internal var lastViewportFirst=false
         private set
 
-    private fun viewportFirstCandidates(layers:Set<String>,box:Box,cells:List<Triple<Int,Int,Int>>,
-                                        isCurrent:()->Boolean):Set<String>? {
+    private fun viewportFirstCandidates(layers:Set<String>,box:Box,cells:List<Triple<Int,Int,Int>>,withBounds:Boolean,
+                                        isCurrent:()->Boolean):LayerAdmission? {
         if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
         val placeholders=cells.joinToString(",") { "(CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER))" }
         val args=cells.flatMap { (level,x,y)->listOf(level.toString(),x.toString(),y.toString()) }.toTypedArray()
@@ -543,30 +548,46 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         // Exact centerline overlap after joining stroke ID, no payload columns.
         // SQL LIMIT is on raw rows before Kotlin filters, so even a pathological
         // crowded cell cannot grow the result or be mistaken for complete coverage.
+        val reachColumn=if(withBounds) ",lr.margin" else ""
+        val reachJoin=if(withBounds) "LEFT JOIN lineart_reach lr ON lr.layer=c.layer" else ""
         val sql="""
             WITH requested(level,x,y) AS (VALUES $placeholders)
-            SELECT c.layer,s.l,s.t,s.r,s.b
-            FROM requested q CROSS JOIN cells c INDEXED BY cells_viewport CROSS JOIN strokes s
+            SELECT c.layer,s.l,s.t,s.r,s.b$reachColumn
+            FROM requested q CROSS JOIN cells c INDEXED BY cells_viewport CROSS JOIN strokes s $reachJoin
             WHERE c.level=q.level AND c.x=q.x AND c.y=q.y AND s.seq=c.seq
             LIMIT ${VIEWPORT_ROW_CAP+1}
         """.trimIndent()
         val result=HashSet<String>()
+        val painted=HashMap<String,Box>()
+        val unknown=HashSet<String>()
         var rows=0
         db.rawQuery(sql,args).use { cursor ->
             while(cursor.moveToNext()) {
                 if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
                 if(++rows>VIEWPORT_ROW_CAP) return null
                 val layer=cursor.getString(0)
-                if(layer !in layers || layer in result) continue
-                if(cursor.isNull(1) || (cursor.getInt(1)<=box.right && cursor.getInt(2)<=box.bottom &&
-                            cursor.getInt(3)>=box.left && cursor.getInt(4)>=box.top)) {
+                if(layer !in layers || (!withBounds && layer in result)) continue
+                val bounds=if(cursor.isNull(1)) null else Box(cursor.getInt(1),cursor.getInt(2),cursor.getInt(3),cursor.getInt(4))
+                if(bounds==null || (bounds.left<=box.right && bounds.top<=box.bottom &&
+                            bounds.right>=box.left && bounds.bottom>=box.top)) {
                     result.add(layer)
-                    if(result.size==layers.size) return result
+                    if(!withBounds && result.size==layers.size) return LayerAdmission(result,emptyMap())
+                    if(withBounds && layer !in unknown) {
+                        val margin=if(cursor.isNull(5)) 0 else cursor.getInt(5)
+                        if(bounds==null || margin !in 1..VectorViewportAdmission.MARGIN) {
+                            unknown.add(layer);painted.remove(layer)
+                        } else {
+                            val rect=checkNotNull(inflated(bounds,margin))
+                            val old=painted[layer]
+                            painted[layer]=if(old==null) rect else Box(minOf(old.left,rect.left),minOf(old.top,rect.top),
+                                maxOf(old.right,rect.right),maxOf(old.bottom,rect.bottom))
+                        }
+                    }
                 }
             }
         }
         if(!isCurrent()) throw java.util.concurrent.CancellationException("Superseded vector admission")
-        return result
+        return LayerAdmission(result,painted)
     }
 
     /** Global existence only, not viewport coverage. Uses the existing layer/seq index. */

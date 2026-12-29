@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 28단계 이후
+
+- #74 spatial candidate metadata/실제 layer reach proof로 unmasked/no clipping source의 canonical 조회 영역을 먼저 축소. 4096 specs/101303 actual records 40회 두 번 exact, tile renders 11783→809, region pixels 767M→8.51M. Far cold median 83.83→49.74/84.93→57.73ms, 전체 p95 452.56→295.90/190.55→193.12ms. Native 45회귀+2 probes PASS.
+- 다음: 혼합 viewport의 source별 scratch bitmap/native transfer buffer 반복 할당 줄이기(동일 canonical clear/reuse, render scope 안에서만 공유·취소/예외 cleanup); dense cold 및 많은 레이어의 실제 측정 계속. 일반 Studio 한도/실물 검증 남음.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 27단계 이후
 
 - #73 vector source의 actual premul alpha extent crop. 4096 specs/101303 actual strokes 40 paired views exact, cumulative source bitmap pixels 767.3M→1.49M (RSS 아님), cold p95 329.63→255.48ms. Mask/clipping full fallback. Android parity 추가.

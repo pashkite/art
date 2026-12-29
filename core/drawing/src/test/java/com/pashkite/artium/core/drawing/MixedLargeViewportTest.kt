@@ -505,4 +505,46 @@ class MixedLargeViewportTest {
             }
         }
     }
+    @Test fun provenCoverageCropsManyLayersAndInvalidatesTouchedBounds() {
+        SparseTileJournal.open(File(folder.root,"coverage.atj"),40_000,40_000,premultiplied=true).use { r ->
+            val base=r.addLayer("paint");installRaster(r,base,0)
+            DiskVectorStrokeStore.create(File(folder.root,"coverage.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                val a=stroke("coverage-a","v0",0xff112244,0).copy(
+                    renderedPoints=listOf(Vec2(39_625f,39_720f),Vec2(39_630f,39_725f)))
+                val b=a.copy(strokeId="coverage-b",renderedPoints=listOf(Vec2(39_890f,39_905f),Vec2(39_895f,39_910f)))
+                val c=a.copy(strokeId="coverage-c",layerId="v1",
+                    renderedPoints=listOf(Vec2(39_650f,39_750f),Vec2(39_655f,39_755f)))
+                val remote=a.copy(strokeId="coverage-remote",layerId="v2",
+                    renderedPoints=listOf(Vec2(39_300f,39_400f),Vec2(39_310f,39_410f)))
+                v.append(listOf(a,b,c,remote))
+                val layers=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(base)))+
+                    (0 until 160).map { MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("v$it")) }
+                val full=MixedLargeViewport(r,v,coverageVectorSources=false)
+                val fast=MixedLargeViewport(r,v,cacheVectorAdmission=true)
+                fun verify(x:Int=originX,y:Int=originY):IntArray {
+                    val a=full.render(layers,x,y,w,h);val b=fast.render(layers,x,y,w,h)
+                    return try { pixels(a).also { assertArrayEquals(it,pixels(b)) } } finally { a.recycle();b.recycle() }
+                }
+                val result=v.layerAdmission((0 until 160).map { "v$it" }.toSet(),
+                    DiskVectorStrokeStore.Box(39_000,39_000,40_384,40_384),withBounds=true)!!
+                val bound=result.paintedBounds.getValue("v0")
+                assertTrue(bound.left<=39_625 && bound.right>=39_895)
+                assertTrue(bound.top<=39_720 && bound.bottom>=39_910)
+                val before=verify()
+                assertTrue(fast.lastVectorSourceViewPixels<full.lastVectorSourceViewPixels)
+                verify(originX+3,originY+5)
+                // New far endpoint must not use stale v1 coverage. The small
+                // changed-set layer-first refresh removes its old proof.
+                val moved=c.copy(renderedPoints=listOf(Vec2(39_875f,39_870f),Vec2(39_880f,39_875f)))
+                v.replace(moved)
+                assertFalse(before.contentEquals(verify()))
+                assertTrue(v.undo());assertArrayEquals(before,verify())
+                assertTrue(v.redo());verify()
+                // Forced fresh scan recovers exact new proof for v1.
+                val fresh=MixedLargeViewport(r,v)
+                val b1=full.render(layers,originX,originY,w,h);val b2=fresh.render(layers,originX,originY,w,h)
+                try { assertArrayEquals(pixels(b1),pixels(b2)) } finally { b1.recycle();b2.recycle() }
+            }
+        }
+    }
 }

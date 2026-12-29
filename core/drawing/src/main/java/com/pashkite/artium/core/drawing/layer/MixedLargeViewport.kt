@@ -27,6 +27,7 @@ internal class MixedLargeViewport(
     replayVectorAppends:Boolean=true,
     private val viewportFirstAdmission:Boolean=true,
     private val tightVectorSources:Boolean=true,
+    private val coverageVectorSources:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -63,10 +64,15 @@ internal class MixedLargeViewport(
         private set
     internal var lastVectorSourcePixels=0L
         private set
+    internal var lastVectorSourceViewPixels=0L
+        private set
+    internal var lastVectorTilesRendered=0
+        private set
     init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
 
     private data class Admission(
-        val revision:Long,val ids:Set<String>,val box:DiskVectorStrokeStore.Box,val candidates:Set<String>?,
+        val revision:Long,val ids:Set<String>,val box:DiskVectorStrokeStore.Box,
+        val withBounds:Boolean,val result:DiskVectorStrokeStore.LayerAdmission?,
     )
     private var lastAdmission:Admission?=null
 
@@ -78,36 +84,38 @@ internal class MixedLargeViewport(
             minOf(raster.height,((top+height-1)/side+1)*side)+margin)
     }
 
-    private fun admittedLayers(ordered:List<Layer>,box:DiskVectorStrokeStore.Box,isCurrent:()->Boolean):Set<String>? {
+    private fun admittedLayers(ordered:List<Layer>,box:DiskVectorStrokeStore.Box,isCurrent:()->Boolean):DiskVectorStrokeStore.LayerAdmission? {
         if(!skipEmptySources || !spatialVectorAdmission) return null
         if(!isCurrent()) throw CancellationException("Superseded mixed viewport")
         val ids=ordered.asSequence().filter { it.visible }
             .mapNotNull { (it.source as? Source.Vector)?.layerId }.toSet()
         val revision=vector.currentRevision()
+        val withBounds=coverageVectorSources && tightVectorSources && ordered.none { it.visible && it.clipping }
         val previous=lastAdmission?.takeIf {
-            cacheVectorAdmission && it.ids==ids &&
-                (it.box==box || (it.candidates!=null && it.box.left<=box.left && it.box.top<=box.top &&
+            cacheVectorAdmission && it.ids==ids && it.withBounds==withBounds &&
+                (it.box==box || (it.result!=null && it.box.left<=box.left && it.box.top<=box.top &&
                     it.box.right>=box.right && it.box.bottom>=box.bottom))
         }
         if(previous!=null) {
-            if(previous.revision==revision) return previous.candidates
+            if(previous.revision==revision) return previous.result
             // The store's bounded journal identifies every changed source layer.
             // Re-evaluate only those layers against the original conservative
             // union; an expired journal or unproven query falls back to all IDs.
-            val prior=previous.candidates
+            val prior=previous.result
             val edits=vector.dirtySince(previous.revision)
             if(prior!=null && edits!=null) {
                 val touched=edits.asSequence().map { it.layer }.filter { it in ids }.toSet()
-                val refreshed=vector.layersWithCandidates(touched,previous.box,useViewportIndex=viewportFirstAdmission,isCurrent=isCurrent)
+                val refreshed=vector.layerAdmission(touched,previous.box,useViewportIndex=viewportFirstAdmission,withBounds=withBounds,isCurrent=isCurrent)
                 if(refreshed!=null) {
-                    val result=(prior-touched)+refreshed
-                    lastAdmission=Admission(revision,ids,previous.box,result)
+                    val result=DiskVectorStrokeStore.LayerAdmission((prior.candidates-touched)+refreshed.candidates,
+                        (prior.paintedBounds-touched)+refreshed.paintedBounds)
+                    lastAdmission=Admission(revision,ids,previous.box,withBounds,result)
                     return result
                 }
             }
         }
-        val result=vector.layersWithCandidates(ids,box,useViewportIndex=viewportFirstAdmission,isCurrent=isCurrent)
-        if(cacheVectorAdmission) lastAdmission=Admission(revision,ids,box,result)
+        val result=vector.layerAdmission(ids,box,useViewportIndex=viewportFirstAdmission,withBounds=withBounds,isCurrent=isCurrent)
+        if(cacheVectorAdmission) lastAdmission=Admission(revision,ids,box,withBounds,result)
         return result
     }
 
@@ -144,6 +152,7 @@ internal class MixedLargeViewport(
             }
             checkCurrent()
             lastSourcesRendered=0; lastSourcesSkipped=0;lastVectorSourcePixels=0
+            lastVectorSourceViewPixels=0;lastVectorTilesRendered=0
             val occupied=if(skipEmptySources) {
                 val relevant=HashSet<Long>()
                 ordered.forEach { layer ->
@@ -154,7 +163,8 @@ internal class MixedLargeViewport(
             } else emptySet()
             // Include the entire canonical union and admitted maximum brush reach,
             // optionally reusing one conservative superset only on the same revision.
-            val vectorCandidates=admittedLayers(ordered,admissionBox(left,top,width,height),isCurrent)
+            val admission=admittedLayers(ordered,admissionBox(left,top,width,height),isCurrent)
+            val vectorCandidates=admission?.candidates
             val nonemptyVector=HashMap<String,Boolean>()
             fun emptySource(source:Source):Boolean=skipEmptySources && when(source) {
                 is Source.Raster -> source.layerId !in occupied
@@ -207,8 +217,17 @@ internal class MixedLargeViewport(
                     // The original full-source path is kept for all other cases.
                     val vectorSource=layer.source as? Source.Vector
                     if(tightVectorSources && vectorSource!=null && !needsBase && layer.maskRasterId==null) {
-                        val tight=viewport.renderTight(vectorSource.layerId,left,top,width,height,
-                            raster.width,raster.height,isCurrent) ?: continue
+                        val proof=admission?.paintedBounds?.get(vectorSource.layerId)
+                        val x0=if(proof==null) left else maxOf(left,proof.left)
+                        val y0=if(proof==null) top else maxOf(top,proof.top)
+                        val x1=if(proof==null) left+width else minOf((left+width).toLong(),proof.right.toLong()+1).toInt()
+                        val y1=if(proof==null) top+height else minOf((top+height).toLong(),proof.bottom.toLong()+1).toInt()
+                        if(x1<=x0 || y1<=y0) continue
+                        lastVectorSourceViewPixels+=(x1-x0).toLong()*(y1-y0)
+                        val tight=viewport.renderTight(vectorSource.layerId,x0,y0,x1-x0,y1-y0,
+                            raster.width,raster.height,isCurrent)
+                        lastVectorTilesRendered+=viewport.lastRenderedTiles
+                        if(tight==null) continue
                         try {
                             checkCurrent()
                             lastVectorSourcePixels+=tight.bitmap.width.toLong()*tight.bitmap.height
@@ -219,7 +238,7 @@ internal class MixedLargeViewport(
                         continue
                     }
                     var own:Bitmap?=picture(layer.source)
-                    if(vectorSource!=null) lastVectorSourcePixels+=width.toLong()*height
+                    if(vectorSource!=null) { lastVectorSourcePixels+=width.toLong()*height;lastVectorSourceViewPixels+=width.toLong()*height;lastVectorTilesRendered+=viewport.lastRenderedTiles }
                     try {
                         checkCurrent()
                         layer.maskRasterId?.let { maskId ->

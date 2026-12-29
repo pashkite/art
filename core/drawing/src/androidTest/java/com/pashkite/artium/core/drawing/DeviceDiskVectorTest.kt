@@ -216,6 +216,16 @@ class DeviceDiskVectorTest {
                             tightSource.render(simple,2,2,512,512).consume())
                         assertTrue(tightSource.lastVectorSourcePixels<fullSource.lastVectorSourcePixels)
                         Log.i("ArtiumDeviceTest","mixed device: exact tight vector crop pixelIdentical=true")
+                        val manySimple=simple+(0 until 150).map { MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("empty-crop-$it")) }
+                        val unbounded=MixedLargeViewport(raster,vector,coverageVectorSources=false)
+                        val bounded=MixedLargeViewport(raster,vector,cacheVectorAdmission=true)
+                        assertArrayEquals(unbounded.render(manySimple,2,2,512,512).consume(),
+                            bounded.render(manySimple,2,2,512,512).consume())
+                        assertTrue(bounded.lastVectorSourceViewPixels<unbounded.lastVectorSourceViewPixels)
+                        assertArrayEquals(unbounded.render(manySimple,4,4,512,512).consume(),
+                            bounded.render(manySimple,4,4,512,512).consume())
+                        Log.i("ArtiumDeviceTest","mixed device: conservative painted coverage pixelIdentical=true")
+
 
 
                         val offscreenBase=MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector("far-layer"))

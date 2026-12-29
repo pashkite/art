@@ -141,3 +141,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0061: 4096 specs/101303 actual records spatial admission p95 5.43ms이나 전체 cold p95 301.80ms; tail 개선 없음, 개별 source raster/composite 및 밀집 brush 비용 남음. 기존 store index 자동 migration 하지 않음.
 
 - ADR-0062: tight source bitmap crop preserves exact pixels; mask/clipping still full viewport; cumulative source output pixels are not peak memory. Full cold mixed p95 255.48ms remains above10ms, physical S Pen and ordinary Studio integration not verified.
+
+- ADR-0063: painted coverage 기반 tile render 수 11783→809 및 far cold median 일관 감소; 전체 cold p95는 반복에서 193.12ms, dense p95 개선 불확실. Mask/clipping full fallback, hardware input and product limits remain unverified.

@@ -319,6 +319,11 @@ class DiskVectorStrokeStoreTest {
             val box=DiskVectorStrokeStore.Box(0,0,100,100)
             assertEquals(setOf("dense","other"),s.layersWithCandidates(ids,box))
             assertFalse(s.lastViewportFirst)
+            val fallback=s.layerAdmission(ids,box,withBounds=true)!!
+            assertEquals(setOf("dense","other"),fallback.candidates)
+            assertTrue(fallback.paintedBounds.isEmpty())
+            assertFalse(s.lastViewportFirst)
+
         }
     }
 }
