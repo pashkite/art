@@ -1,0 +1,12 @@
+# ADR-0110: Share bounded page plans over adjacent cold tile pairs
+
+## Decision
+When the private parallel cold-page optimization is enabled and two canonical tiles are edge-adjacent in the same layer with equal proven margins, prepare the combined bounding-box metadata plan once. The prior sparse prefetch remains untouched. Decode each page once, compute each candidate's conservative painted bounds once, and distribute immutable references in document order to the existing two single-page worker queues. Use the same overlap predicate already checked by the canonical renderer; empty filtered pages still signal completion. Nonadjacent (row-wrap) tile pairs, plan overflow or unavailable grid proof use individual bounded plans/legacy pages. No cross-render payload retention, schema or durability change. One plan retains at most 192 KiB primitive element storage, and page byte/entry budgets are unchanged. Worker ownership, cancellation and cache publication remain unchanged.
+
+## Verification
+- Native JUnit 102 relevant tests PASS, Android test source direct compilation PASS. New 768×512 three-column pixel test proves the middle nonadjacent row-wrap pair remains individual (4 shared / 2 individual tiles); Android runtime CI required. Baseline and candidate both use parallel rendering with planned paging, only shared plan toggle differs.
+- 100K distinct 24-point records, 10K hotspot, 40K private lineart, DB 57,114,624 bytes tmpfs; eight alternating paired exact 512×512 frames, p50 1212.93→1201.37ms, p95 1401.07→1358.96ms, owner-thread cumulative allocation 229,664,776→194,911,440 bytes (~15% reduction).
+- 1M distinct ×24 samples, same fixed hotspot, 573,861,888 bytes on dedicated cloud volume; eight exact alternating paired frames, p50 1256.70→1171.30ms, p95 1440.78→1415.31ms, owner-thread cumulative allocation 251,696,512→212,952,304 bytes (~15% reduction). Exact SQL COUNT and quick_check passed for both. These are experimental host cold viewport measurements with small samples, not total thread/RSS memory or physical input/display latency.
+- Benefit is reduced duplicate decoding/allocation and modest whole-render improvement, not proof of 10ms cold view. Normal Studio limits, release entry point and existing files remain unchanged.
+
+Reproduce with `tools/raster/DiskVectorSharedColdPlanProbe.kt`, count 100000/1000000, samples 8, existing native harness. Use a sufficiently large isolated workspace volume.
