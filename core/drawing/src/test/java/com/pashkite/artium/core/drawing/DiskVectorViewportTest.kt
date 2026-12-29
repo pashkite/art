@@ -131,8 +131,8 @@ class DiskVectorViewportTest {
         DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
             val r=stroke("diagonal",listOf(Vec2(100f,100f),Vec2(410f,410f)),0xff112233,width=12f)
             store.append(listOf(r))
-            val fast=DiskVectorViewport(store,cacheTiles=0)
-            val slow=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=0)
+            val fast=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false)
+            val slow=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=0,prefetchColdTiles=false)
             fun read(view:DiskVectorViewport):IntArray {
                 val b=view.render("v",0,0,512,512,40_000,40_000)
                 return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } }
@@ -417,4 +417,433 @@ class DiskVectorViewportTest {
             assertArrayEquals(bytes(a),bytes(b))
         } finally { a.recycle();b.recycle() }
     }
+    @Test fun coldUnionPrefetchMatchesPagedTilesAndFallsBackOnBudget() {
+        DiskVectorStrokeStore.create(File(dir.root,"cold-union.avdb"),lineartOnly=true).use { store ->
+            val rows=List(250) { i ->
+                val p=Vec2(10f+i%20*25,10f+i/20*30)
+                stroke("cold-$i",listOf(p,Vec2(p.x+18,p.y+14)),0xff335577,width=5f)
+            } + listOf(stroke("long",listOf(Vec2(0f,255f),Vec2(800f,255f)),0xffbb3322,width=24f))
+            store.append(rows)
+            val standard=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0)
+            val tiny=DiskVectorViewport(store,cacheTiles=0,decodeMemoBytes=32)
+            fun draw(view:DiskVectorViewport):IntArray {
+                val b=view.render("v",0,0,512,512,40_000,40_000)
+                return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+            }
+            val expected=draw(standard)
+            assertArrayEquals(expected,draw(fast))
+            assertEquals(rows.size,fast.lastPrefetchedRecords)
+            assertFalse(fast.lastPrefetchFallback)
+            assertArrayEquals(expected,draw(tiny))
+            assertTrue(tiny.lastPrefetchFallback)
+            assertEquals(0,tiny.lastPrefetchedRecords)
+            val cached=DiskVectorViewport(store)
+            assertArrayEquals(expected,draw(cached))
+            assertTrue(cached.lastPrefetchedRecords>0)
+            assertArrayEquals(expected,draw(cached))
+            assertEquals(0,cached.lastPrefetchedRecords)
+            store.append(rows.take(20).mapIndexed { i,r -> r.copy(strokeId="overflow-$i") })
+            assertArrayEquals(draw(standard),draw(fast))
+            assertTrue(fast.lastPrefetchFallback)
+            assertEquals(0,fast.lastPrefetchedRecords)
+        }
+    }
+
+    @Test fun compactCacheRetainsSparseLayersWithinWeightBudgetAndReplaysExactPixels() {
+        DiskVectorStrokeStore.create(File(dir.root,"compact.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val rows=List(100) { i ->
+                stroke("compact-$i",listOf(Vec2(100f+i%5,120f+i%9),Vec2(108f+i%5,126f+i%9)),0xdd225588,width=5f)
+                    .copy(layerId="v$i")
+            }
+            rows.chunked(32).forEach(store::append)
+            val base=DiskVectorViewport(store,cacheTiles=4)
+            val fast=DiskVectorViewport(store,cacheTiles=4,compactCache=true)
+            fun verify(layer:String,x:Int=0,y:Int=0) {
+                val a=base.render(layer,x,y,256,256,1600,1600)
+                val b=fast.render(layer,x,y,256,256,1600,1600)
+                try {
+                    val ap=IntArray(256*256);val bp=IntArray(256*256)
+                    NativeRasterPixels.read(a,ap,256);NativeRasterPixels.read(b,bp,256)
+                    assertArrayEquals(ap,bp)
+                    assertTrue(fast.retainedTileWeight<=4L*256*256*4)
+                } finally { a.recycle();b.recycle() }
+            }
+            rows.forEach { verify(it.layerId) }
+            assertTrue(fast.retainedTileCount>80)
+            verify("v0");assertEquals(0,fast.lastRenderedTiles)
+            assertEquals(1,base.lastRenderedTiles)
+            store.append(listOf(rows[0].copy(strokeId="compact-new",renderedPoints=listOf(Vec2(170f,140f),Vec2(180f,145f)))))
+            verify("v0");assertTrue(fast.lastReplayedTiles>0)
+            assertTrue(store.undo());verify("v0");assertTrue(store.redo());verify("v0")
+            verify("v0",7,5)
+            store.append(listOf(rows[0].copy(strokeId="edge",layerId="edge",renderedPoints=listOf(Vec2(1597f,1598f),Vec2(1599f,1599f)))))
+            verify("edge",1344,1344)
+            // The crop spans the whole canonical tile; storage must detach
+            // from the borrowed IntArray before another layer reuses it.
+            store.append(listOf(
+                rows[0].copy(strokeId="full-a",layerId="full",renderedPoints=listOf(Vec2(0f,0f),Vec2(1f,1f))),
+                rows[0].copy(strokeId="full-b",layerId="full",renderedPoints=listOf(Vec2(254f,254f),Vec2(255f,255f)))))
+            verify("full");verify("v1");verify("empty");verify("full")
+        }
+    }
+
+    @Test fun integerSrcScratchCropMatchesNativePremulBytesIncludingEdgesAndReuse() {
+        val source=Bitmap.createBitmap(641,519,Bitmap.Config.ARGB_8888)
+        val rng=kotlin.random.Random(483)
+        val colors=IntArray(source.width*source.height) {
+            val a=rng.nextInt(256)
+            (a shl 24) or (rng.nextInt(a+1) shl 16) or (rng.nextInt(a+1) shl 8) or rng.nextInt(a+1)
+        }
+        try {
+            NativeRasterPixels.write(source,colors)
+            DiskVectorViewport.Scratch().use { scratch ->
+                for((x,y,w,h) in listOf(listOf(384,250,256,256),listOf(0,0,256,256),listOf(13,37,91,63),
+                    listOf(123,98,91,63),listOf(640,518,1,1),listOf(100,200,256,256))) {
+                    val old=IntArray(256*h)
+                    val cropped=old.copyOf()
+                    NativeRasterPixels.read(source,old,256,x,y,w,h)
+                    scratch.readCrop(source,cropped,x,y,w,h,true)
+                    assertArrayEquals(old,cropped)
+                    cropped.fill(0)
+                    scratch.readCrop(source,cropped,x,y,w,h,true,bucketed=true)
+                    assertArrayEquals(old,cropped)
+                }
+            }
+        } finally { source.recycle() }
+    }
+
+
+    @Test fun narrowColdTransferMatchesFullTileAcrossLineartStylesAndReplay() {
+        DiskVectorStrokeStore.create(File(dir.root,"tight-cold.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val styles=listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.INK_PEN,BrushType.MARKER)
+            val rows=styles.flatMapIndexed { i,type ->
+                listOf(
+                    stroke("small-$i",listOf(Vec2(64f+i,75f+i),Vec2(80f+i,90f+i)),0x99bb4499,type,8f).copy(layerId="v$i"),
+                    stroke("edge-$i",listOf(Vec2(511f,255f),Vec2(513f,260f)),0xcc112244,type,12f).copy(layerId="edge$i"),
+                    stroke("legacy-$i",listOf(Vec2(22f,25f),Vec2(30f,35f)),0x88224466,type,8f)
+                        .let { it.copy(layerId="legacy$i",style=it.style.copy(brushVersion=1)) })
+            }
+            store.append(rows)
+            val base=DiskVectorViewport(store,compactCache=true,tightColdTransfer=false)
+            val optimized=DiskVectorViewport(store,compactCache=true,tightColdTransfer=true)
+            DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                fun draw(view:DiskVectorViewport,scratch:DiskVectorViewport.Scratch,layer:String,x:Int,y:Int):IntArray {
+                    val b=view.renderWithScratch(layer,x,y,256,256,517,517,scratch){true}
+                    return try { IntArray(256*256).also { NativeRasterPixels.read(b,it,256) } } finally { b.recycle() }
+                }
+                var baseBytes=0L;var optBytes=0L
+                fun eq(layer:String,x:Int=0,y:Int=0):IntArray {
+                    val a=draw(base,bs,layer,x,y);baseBytes+=base.lastNativeReadBytes
+                    val b=draw(optimized,fs,layer,x,y);optBytes+=optimized.lastNativeReadBytes
+                    assertArrayEquals(a,b);return b
+                }
+                rows.forEach { row -> if(row.layerId.startsWith("edge")) eq(row.layerId,261,261) else eq(row.layerId) }
+                assertTrue(optBytes<baseBytes/2)
+                val first=eq("v0")
+                store.append(listOf(rows[0].copy(strokeId="seed-new",renderedPoints=listOf(Vec2(150f,160f),Vec2(180f,180f)))))
+                val modified=eq("v0");assertFalse(first.contentEquals(modified))
+                assertTrue(optimized.lastReplayedTiles>0)
+                assertTrue(store.undo());assertArrayEquals(first,eq("v0"))
+                assertTrue(store.redo());assertArrayEquals(modified,eq("v0"))
+            } }
+        }
+    }
+
+
+    @Test fun partialScratchClearKeepsAllOtherPixelsTransparentAndMatchesReplay() {
+        DiskVectorViewport.Scratch().use { scratch ->
+            val b=scratch.acquire(641,519,partial=true)
+            val paint=android.graphics.Paint().apply { color=0x994488cc.toInt() }
+            scratch.markWrite(70,80,90,110)
+            android.graphics.Canvas(b).drawRect(70f,80f,90f,110f,paint)
+            val next=scratch.acquire(641,519,partial=true)
+            assertSame(b,next)
+            val pixels=IntArray(641*519)
+            NativeRasterPixels.read(next,pixels,641)
+            assertTrue(pixels.all { it==0 })
+            assertEquals(600L,scratch.clearedPixels)
+            // A failed/aborted seed is treated as potentially writing all pixels.
+            scratch.markAll()
+            next.eraseColor(0x88442211.toInt())
+            NativeRasterPixels.read(scratch.acquire(641,519,partial=true),pixels,641)
+            assertTrue(pixels.all { it==0 })
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"scratch-clear.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val rows=List(80) { n ->
+                val x=20f+n%7*30;val y=30f+n%5*30
+                stroke("clear$n",listOf(Vec2(x,y),Vec2(x+7,y+9)),0x99553388,
+                    listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.MARKER,BrushType.INK_PEN)[n%4],8f).copy(layerId="v$n")
+            }
+            rows.chunked(32).forEach(store::append)
+            val base=DiskVectorViewport(store,compactCache=true,partialScratchClear=false)
+            val fast=DiskVectorViewport(store,compactCache=true,partialScratchClear=true)
+            DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                fun render(v:DiskVectorViewport,scratch:DiskVectorViewport.Scratch,id:String):IntArray {
+                    val b=v.renderWithScratch(id,0,0,256,256,40_000,40_000,scratch){true}
+                    return try { IntArray(256*256).also { NativeRasterPixels.read(b,it,256) } } finally { b.recycle() }
+                }
+                for(row in rows) assertArrayEquals(render(base,bs,row.layerId),render(fast,fs,row.layerId))
+                assertTrue(fs.clearedPixels<bs.clearedPixels/4)
+                val original=render(fast,fs,"v0")
+                store.append(listOf(rows[0].copy(strokeId="more",renderedPoints=listOf(Vec2(220f,220f),Vec2(230f,236f)))))
+                val changed=render(fast,fs,"v0")
+                assertArrayEquals(render(base,bs,"v0"),changed)
+                assertTrue(fast.lastReplayedTiles>0)
+                assertTrue(store.undo());assertArrayEquals(original,render(fast,fs,"v0"))
+                assertTrue(store.redo());assertArrayEquals(changed,render(fast,fs,"v0"))
+            } }
+        }
+    }
+
+
+    @Test fun sharedOutputBuffersClearGapsAndNeverAliasDetachedFrames() {
+        DiskVectorStrokeStore.create(File(dir.root,"output-buffers.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val rows=listOf(
+                stroke("left",listOf(Vec2(32f,48f),Vec2(50f,64f)),0x99553388,width=8f).copy(layerId="wide"),
+                stroke("right",listOf(Vec2(200f,230f),Vec2(290f,250f)),0xff225533,width=6f).copy(layerId="wide"),
+                stroke("small",listOf(Vec2(30f,30f),Vec2(42f,45f)),0xff112233,width=3f).copy(layerId="small"))
+            store.append(rows)
+            val base=DiskVectorViewport(store,compactCache=true,reuseOutputBuffers=false)
+            val fast=DiskVectorViewport(store,compactCache=true,reuseOutputBuffers=true)
+            fun pixels(b:Bitmap)=IntArray(b.width*b.height).also { NativeRasterPixels.read(b,it,b.width) }
+            DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                val retained=fast.renderWithScratch("wide",0,0,512,512,40_000,40_000,fs){true}
+                try {
+                    val before=pixels(retained)
+                    for(i in 0..11) {
+                        val id=listOf("wide","small","empty")[i%3]
+                        val w=if(i%2==0) 257 else 110
+                        val h=if(i%2==0) 299 else 103
+                        val a=base.renderWithScratch(id,0,0,w,h,40_000,40_000,bs){true}
+                        val b=fast.renderWithScratch(id,0,0,w,h,40_000,40_000,fs){true}
+                        try { assertArrayEquals(pixels(a),pixels(b)) } finally { a.recycle();b.recycle() }
+                        val t=base.renderTightWithScratch(id,0,0,w,h,40_000,40_000,bs){true}
+                        val u=fast.renderTightWithScratch(id,0,0,w,h,40_000,40_000,fs){true}
+                        try {
+                            assertEquals(t?.left,u?.left);assertEquals(t?.top,u?.top)
+                            if(t!=null && u!=null) {
+                                assertEquals(t.bitmap.width,u.bitmap.width);assertEquals(t.bitmap.height,u.bitmap.height)
+                                assertArrayEquals(pixels(t.bitmap),pixels(u.bitmap))
+                            } else assertTrue(t==null && u==null)
+                        } finally { t?.bitmap?.recycle();u?.bitmap?.recycle() }
+                    }
+                    assertArrayEquals(before,pixels(retained));assertTrue(before.any { it!=0 })
+                } finally { retained.recycle() }
+            } }
+        }
+    }
+
+    @Test fun skippingUnusedStampRngPreservesCanonicalTilesAcrossVersions() {
+        val records=(1..2).flatMap { version ->
+            listOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER).flatMapIndexed { i,type ->
+                List(12) { j->
+                    val x=245f+j*12+i*4;val y=240f+j*13
+                    stroke("rng-$version-$i-$j",listOf(Vec2(x,y),Vec2(x+40,y+22),Vec2(x+54,y+43)),
+                         0x90223344, type,7f+i).let { it.copy(style=it.style.copy(brushVersion=version)) }
+                }
+            }
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"rng.avdb"),lineartOnly=true).use { store->
+            store.append(records)
+            val slow=DiskVectorViewport(store,cacheTiles=0,skipUnusedStampRng=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0,skipUnusedStampRng=true)
+            for((x,y) in listOf(0 to 0,128 to 128,240 to 240)) {
+                fun read(v:DiskVectorViewport)=v.render("v",x,y,512,512,1024,1024).let { b->
+                    try { IntArray(512*512).also {NativeRasterPixels.read(b,it,512)} } finally { b.recycle() }
+                }
+                assertArrayEquals(read(slow),read(fast))
+            }
+        }
+    }
+
+    @Test fun privateColdPairsPreserveExactTilesAndCancellation() {
+        val records=List(360) { i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*26
+            stroke("pair-$i",listOf(Vec2(x,y),Vec2(x+61,y+42),Vec2(x+75,y+58)),
+                0x90224466,listOf(BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER,BrushType.ROUND_BRUSH)[i%4],12f)
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"parallel.avdb"),lineartOnly=true).use { store->
+            store.append(records)
+            for(compact in listOf(false,true)) {
+                val base=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,compactCache=compact)
+                val fast=DiskVectorViewport(store,cacheTiles=32,prefetchColdTiles=false,compactCache=compact,parallelColdTiles=true)
+                fun read(v:DiskVectorViewport,current:()->Boolean={true}):IntArray {
+                    val b=v.render("v",0,0,512,512,1024,1024,current)
+                    return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+                }
+                val owner=Thread.currentThread()
+                val expected=read(base)
+                assertArrayEquals(expected,read(fast){assertSame(owner,Thread.currentThread());true})
+                assertEquals(4,fast.lastParallelTiles)
+                assertArrayEquals(expected,read(fast));assertEquals(0,fast.lastParallelTiles);assertEquals(0,fast.lastRenderedTiles)
+                val cancelled=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=true)
+                var checks=0
+                assertThrows(java.util.concurrent.CancellationException::class.java) {
+                    read(cancelled) { assertSame(owner,Thread.currentThread());++checks<48 }
+                }
+                assertArrayEquals(expected,read(cancelled))
+            }
+        }
+    }
+
+    @Test fun parallelColdPairsAlsoMatchAdmittedPrefetchedUnion() {
+        val records=List(180) { i->
+            val x=30f+(i%15)*28;val y=30f+(i/15)*31
+            stroke("prefetch-par-$i",listOf(Vec2(x,y),Vec2(x+50,y+40)),0x80334455,BrushType.PENCIL,9f)
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"parallel-union.avdb"),lineartOnly=true).use { store->
+            store.append(records)
+            val old=DiskVectorViewport(store,cacheTiles=0,parallelColdTiles=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0,parallelColdTiles=true)
+            fun read(v:DiskVectorViewport)=v.render("v",0,0,512,512,1024,1024).let { b->
+                try { IntArray(512*512).also {NativeRasterPixels.read(b,it,512)} } finally { b.recycle() }
+            }
+            assertArrayEquals(read(old),read(fast))
+            assertEquals(180,fast.lastPrefetchedRecords);assertEquals(4,fast.lastParallelTiles)
+        }
+    }
+
+    @Test fun boundVectorSnapshotReopenRestoresExactTilesAndInvalidatesOnMutation() {
+        val path=File(dir.root,"snapshot-source.avdb");val snapshot=File(dir.root,"snapshot.vtc")
+        val id=java.util.UUID.randomUUID()
+        val records=List(320) {i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*27
+            stroke("snapshot-$i",listOf(Vec2(x,y),Vec2(x+61,y+42),Vec2(x+75,y+58)),
+                0x90224466,listOf(BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER,BrushType.ROUND_BRUSH)[i%4],12f)
+        }
+        fun read(v:DiskVectorViewport)=v.render("v",0,0,512,512,1024,1024).let { b->
+            try { IntArray(512*512).also {NativeRasterPixels.read(b,it,512)} } finally { b.recycle() }
+        }
+        lateinit var expected:IntArray
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            s.append(records)
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            expected=read(v);assertEquals(4,v.lastRenderedTiles);assertTrue(v.persistCurrentTiles())
+        }
+        val cacheBytes=snapshot.readBytes()
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            assertArrayEquals(expected,read(v));assertEquals(4,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+            s.append(listOf(stroke("changed",listOf(Vec2(0f,0f),Vec2(400f,400f)),0xffff0000)))
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            assertArrayEquals(read(fresh),read(v));assertEquals(0,v.lastRestoredSnapshotTiles);assertTrue(v.lastRenderedTiles>0)
+            assertArrayEquals(cacheBytes,snapshot.readBytes())
+        }
+    }
+
+    @Test fun lazyBoundSnapshotRestoresOnlyRequestedTilesAndFallsBackOnCorruptPayload() {
+        val path=File(dir.root,"lazy-source.avdb");val snapshot=File(dir.root,"lazy.vtc");val id=java.util.UUID.randomUUID()
+        val records=List(240) {i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*35
+            stroke("lazy-$i",listOf(Vec2(x,y),Vec2(x+61,y+42)),0x90224466,BrushType.INK_PEN,12f)
+        }
+        fun read(v:DiskVectorViewport,x:Int,y:Int,w:Int,h:Int)=v.render("v",x,y,w,h,1024,1024).let {b->
+            try {IntArray(w*h).also{NativeRasterPixels.read(b,it,w)}} finally { b.recycle() }
+        }
+        lateinit var expected:IntArray
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            s.append(records)
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            expected=read(v,0,0,512,512);assertTrue(v.persistCurrentTiles())
+        }
+        val cacheBefore=snapshot.readBytes()
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            read(v,0,0,256,256);assertEquals(1,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+            assertTrue(v.persistCurrentTiles());assertArrayEquals(cacheBefore,snapshot.readBytes()) // no rewrite on merely restored view
+            assertArrayEquals(expected,read(v,0,0,512,512));assertEquals(4,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+        }
+        java.io.RandomAccessFile(snapshot,"rw").use { f->f.seek(f.length()-100);val b=f.readByte();f.seek(f.length()-100);f.writeByte(b.toInt() xor 1)}
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            assertArrayEquals(expected,read(v,0,0,512,512));assertEquals(3,v.lastRestoredSnapshotTiles);assertEquals(1,v.lastRenderedTiles)
+        }
+    }
+    @Test fun lazySnapshotRetainsUnvisitedTilesAfterNewViewAndRefreshesIndex() {
+        val path=File(dir.root,"retain.avdb");val snapshot=File(dir.root,"retain.vtc");val id=java.util.UUID.randomUUID()
+        fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,2048,1024).let {b->
+            try {IntArray(256*256).also{NativeRasterPixels.read(b,it,256)}} finally {b.recycle()}
+        }
+        lateinit var old:IntArray
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            s.append(listOf(stroke("first",listOf(Vec2(12f,12f),Vec2(180f,180f)),0xff112233L),
+                stroke("second",listOf(Vec2(530f,12f),Vec2(730f,180f)),0xff332211L)))
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            old=read(v,0);read(v,512);assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            // Neither old tile was visited; add a new tile at the same receipt.
+            read(v,1024);assertEquals(1,v.lastRenderedTiles);assertTrue(v.persistCurrentTiles())
+            assertArrayEquals(old,read(v,0));assertEquals(0,v.lastRenderedTiles)
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            assertArrayEquals(old,read(v,0));read(v,512);read(v,1024)
+            assertEquals(3,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+        }
+    }
+
+    @Test fun boundSnapshotRetainsProvedUnchangedTilesAcrossLocalEditAndReopen() {
+        val source=File(dir.root,"edit-retain.avdb");val snapshot=File(dir.root,"edit-retain.vtc")
+        val id=java.util.UUID.randomUUID()
+        val positions=listOf(0,4096,8192,12288)
+        fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,16384,1024).let {b->
+            try {IntArray(256*256).also{NativeRasterPixels.read(b,it,256)}} finally {b.recycle()}
+        }
+        DiskVectorStrokeStore.create(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            s.append(positions.mapIndexed {i,x->stroke("original-$i",listOf(Vec2(x+16f,20f),Vec2(x+180f,180f)),0xff112233L)})
+            val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=snapshot)
+            positions.forEach { read(v,it) };assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=snapshot)
+            read(v,0);assertEquals(1,v.lastRestoredSnapshotTiles)
+            s.append(listOf(stroke("modified",listOf(Vec2(45f,20f),Vec2(180f,130f)),0xffff5500L)))
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            assertArrayEquals(read(fresh,4096),read(v,4096));assertEquals(0,v.lastRenderedTiles)
+            assertEquals(2,v.lastRestoredSnapshotTiles)
+            // Two unvisited far tiles and one visited far tile are provably unchanged.
+            // The dirty tile 0 was not rerendered and must NOT be persisted.
+            assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=snapshot)
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            positions.drop(1).forEach { x->
+                assertArrayEquals(read(fresh,x),read(v,x));assertEquals(0,v.lastRenderedTiles)
+            }
+            assertEquals(3,v.lastRestoredSnapshotTiles)
+            assertArrayEquals(read(fresh,0),read(v,0));assertEquals(1,v.lastRenderedTiles)
+        }
+    }
+
+    @Test fun boundSnapshotDoesNotCarryTilesAcrossExpiredDirtyProof() {
+        val source=File(dir.root,"expired.avdb");val snapshot=File(dir.root,"expired.vtc")
+        val id=java.util.UUID.randomUUID()
+        fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,8192,1024).let {b->
+            try {IntArray(256*256).also{NativeRasterPixels.read(b,it,256)}} finally {b.recycle()}
+        }
+        DiskVectorStrokeStore.create(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            s.append(listOf(stroke("first",listOf(Vec2(12f,12f),Vec2(180f,180f)),0xff112233L),
+                stroke("far",listOf(Vec2(4110f,12f),Vec2(4270f,180f)),0xff332211L)))
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            read(v,0);read(v,4096);assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            read(v,0);assertEquals(1,v.lastRestoredSnapshotTiles)
+            repeat(33){i->s.append(listOf(stroke("expire-$i",listOf(Vec2(15f,15f),Vec2(100f,100f)),0xff112233L)))}
+            // Runtime dirty-log retention is 32 edits; no proof of the far tile now.
+            assertFalse(v.persistCurrentTiles())
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            assertArrayEquals(read(fresh,4096),read(v,4096))
+            assertEquals(1,v.lastRestoredSnapshotTiles);assertEquals(1,v.lastRenderedTiles)
+        }
+    }
+
 }

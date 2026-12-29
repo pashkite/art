@@ -56,8 +56,8 @@ class DiskVectorPackedTransferProbe {
                 s.append((begin until minOf(count,begin+128)).map(::record))
             }
             println("dense actual records=$count points=${count.toLong()*pointCount} hotspot=$dense 2048px-long=$long insertMs=${(System.nanoTime()-start)/1e6} dbBytes=${file.length()}")
-            val baseline=DiskVectorViewport(s,cacheTiles=32,fastNativePixels=false)
-            val fast=DiskVectorViewport(s,cacheTiles=32,fastNativePixels=true)
+            val baseline=DiskVectorViewport(s,cacheTiles=32,fastNativePixels=false,prefetchColdTiles=false)
+            val fast=DiskVectorViewport(s,cacheTiles=32,fastNativePixels=true,prefetchColdTiles=false)
             fun stats(values:List<Double>,p:Double)=values.sorted()[(ceil(values.size*p).toInt()-1).coerceAtLeast(0)]
             fun pix(b:android.graphics.Bitmap):IntArray=try {
                 IntArray(512*512).also { NativeRasterPixels.read(b,it,512) }
@@ -96,8 +96,8 @@ class DiskVectorPackedTransferProbe {
                     assertTrue(fast.retainedTileCount<=32)
                     hits+=fast.lastHistoryTiles;rendered+=fast.lastRenderedTiles
                 }
-                val fullOld=DiskVectorViewport(s,cacheTiles=0,fastNativePixels=false)
-                val fullFast=DiskVectorViewport(s,cacheTiles=0,fastNativePixels=true)
+                val fullOld=DiskVectorViewport(s,cacheTiles=0,fastNativePixels=false,prefetchColdTiles=false)
+                val fullFast=DiskVectorViewport(s,cacheTiles=0,fastNativePixels=true,prefetchColdTiles=false)
                 val coldOld=ArrayList<Double>();val coldFast=ArrayList<Double>()
                 repeat(20) { i ->
                     fun measure(view:DiskVectorViewport,values:MutableList<Double>):IntArray {

@@ -15,17 +15,35 @@ import kotlin.math.floor
  * custom tips require cross-tile access to their inputs and are deliberately rejected for now.
  * This path is not yet selected by Studio: normal editor and .artium remain unchanged.
  */
-internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
+internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true,private val directFullTile:Boolean=true,private val boundsOnlyDiscovery:Boolean=true,private val skipUnusedStampRng:Boolean=true) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
-    private companion object { const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024 }
+    private companion object {
+        const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024
+        const val RETAINED_WORK_PIXELS=4*SparseTileJournal.PIXELS
+    }
+    // One exact-size workspace, confined to the store monitor. The renderer
+    // still creates/recycles native Bitmap as before; no retained native handle.
+    private class WorkArrays(val previous:IntArray,val after:IntArray) {
+        var transfer:ByteArray?=null
+        fun bytes(size:Int):ByteArray? {
+            if(size>RETAINED_WORK_PIXELS*4) return null
+            return transfer?.takeIf { it.size>=size } ?: ByteArray(size).also { transfer=it }
+        }
+    }
+    private var workArrays:WorkArrays?=null
+    private fun arrays(count:Int):WorkArrays {
+        if(!reuseWorkArrays || count>RETAINED_WORK_PIXELS) return WorkArrays(IntArray(count),IntArray(count))
+        return workArrays?.takeIf { it.previous.size==count }
+            ?: WorkArrays(IntArray(count),IntArray(count)).also { workArrays=it }
+    }
     init { require(store.premultiplied) { "Brush rendering requires a premultiplied tile journal" } }
 
     /**
      * Render one stroke as a transaction, touching only tiles reached by actual stamps. The
-     * discovery pass uses a tiny scratch canvas and the same generator as the rendering pass.
+     * discovery pass enumerates the same generator footprints on a tiny scratch target without drawing.
      * A stroke covering more than the per-transaction budget is refused atomically.
      */
-    fun paint(layer: Long, stroke: StrokeRecord, seed: Long = 0L, alphaLock: Boolean = false): Int = synchronized(store) {
+    fun paint(layer: Long, stroke: StrokeRecord, seed: Long = 0L, alphaLock: Boolean = false,operationId:java.util.UUID?=null,counterpart:MixedOrdering.Receipt?=null): Int = synchronized(store) {
         require(layer >= 0)
         require(stroke.style.tip == null && stroke.style.brushType !in setOf(BrushType.SMUDGE, BrushType.OIL_STYLE)) {
             "Brush needs cross-tile sampling or custom tip support"
@@ -41,7 +59,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
         val keys = linkedSetOf<SparseTileJournal.Key>()
         val scratch = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
-            StrokeRasterizer.renderStroke(scratch, stroke, prngSeed = seed, alphaLock = alphaLock, onStampBounds = { x, y, radius ->
+            StrokeRasterizer.renderStroke(scratch, stroke, prngSeed = seed, alphaLock = alphaLock, boundsOnly=boundsOnlyDiscovery,skipUnusedStampRng=skipUnusedStampRng,onStampBounds = { x, y, radius ->
                 require(x.isFinite() && y.isFinite() && radius.isFinite() && radius >= 0f)
                 val left = floor(x - radius).toInt().coerceAtLeast(0)
                 val top = floor(y - radius).toInt().coerceAtLeast(0)
@@ -67,18 +85,28 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
         val workW = workRight - workLeft
         val workH = workBottom - workTop
         require(workW.toLong() * workH <= MAX_STROKE_WORK_PIXELS) { "Stroke work region exceeds temporary pixel budget" }
-        val previous = IntArray(workW * workH)
-        store.readRegion(layer, workLeft, workTop, workW, workH, previous)
+        val workspace=arrays(workW*workH)
+        val previous=workspace.previous
+        store.readRegion(layer, workLeft, workTop, workW, workH, previous,fastFullTile=directFullTile)
         val bitmap = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
-        val after = IntArray(workW * workH)
+        val after=workspace.after
         try {
-            NativeRasterPixels.write(bitmap, previous)
+            val transfer=if(reuseWorkArrays && workspace===workArrays) workspace.bytes(bitmap.byteCount) else null
+            NativeRasterPixels.write(bitmap, previous,scratchBytes=transfer)
             StrokeRasterizer.renderStroke(bitmap, stroke, prngSeed = seed, alphaLock = alphaLock,
-                transform = if (workLeft == 0 && workTop == 0) null else Matrix().apply {
+                skipUnusedStampRng=skipUnusedStampRng,transform = if (workLeft == 0 && workTop == 0) null else Matrix().apply {
                     setTranslate(-workLeft.toFloat(), -workTop.toFloat())
                 })
-            NativeRasterPixels.read(bitmap, after, workW)
+            NativeRasterPixels.read(bitmap, after, workW,scratchBytes=transfer)
         } finally { bitmap.recycle() }
+        // A single complete tile already occupies a tightly packed workspace.
+        // Commit synchronously borrows its array and publishes only detached
+        // canonical data, so a redundant 256KiB copy is unnecessary.
+        if(directFullTile && keys.size==1 && workW==side && workH==side) {
+            if(previous.contentEquals(after)) return@synchronized 0
+            store.commit(listOf(SparseTileJournal.Edit(keys.single(),after)),operationId,counterpart)
+            return@synchronized 1
+        }
         val edits = keys.mapNotNull { key ->
             val left = key.col * side
             val top = key.row * side
@@ -99,7 +127,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal) {
                 SparseTileJournal.Edit(key, pixels)
             }
         }
-        store.commit(edits)
+        store.commit(edits,operationId,counterpart)
         edits.size
     }
 
