@@ -181,7 +181,7 @@ internal class BoundMixedDocument private constructor(
                 val meta=layout.snapshot()
                 require(meta.documentId==binding.documentId.toString() && meta.width==binding.width && meta.height==binding.height)
                 val header=SparseTileJournal.inspectBoundHeader(paint)
-                require(header.identity==binding.rasterId && header.width==binding.width && header.height==binding.height && header.receiptEnabled==binding.receiptEnabled)
+                require(header.identity==binding.rasterId && header.width==binding.width && header.height==binding.height && header.receiptEnabled==binding.receiptEnabled && !header.orderedReceipts)
                 require(DiskVectorStrokeStore.inspectBoundIdentity(ink,requireReceipt=binding.receiptEnabled)==binding.vectorId)
                 val actionPath=fixed(path,"actions.amj")
                 if(binding.coordinated) MixedActionIntentLog.preflight(actionPath,binding.actionIdentity())

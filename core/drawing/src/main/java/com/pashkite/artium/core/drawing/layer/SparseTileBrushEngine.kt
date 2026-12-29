@@ -43,7 +43,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
      * discovery pass uses a tiny scratch canvas and the same generator as the rendering pass.
      * A stroke covering more than the per-transaction budget is refused atomically.
      */
-    fun paint(layer: Long, stroke: StrokeRecord, seed: Long = 0L, alphaLock: Boolean = false,operationId:java.util.UUID?=null): Int = synchronized(store) {
+    fun paint(layer: Long, stroke: StrokeRecord, seed: Long = 0L, alphaLock: Boolean = false,operationId:java.util.UUID?=null,counterpart:MixedOrdering.Receipt?=null): Int = synchronized(store) {
         require(layer >= 0)
         require(stroke.style.tip == null && stroke.style.brushType !in setOf(BrushType.SMUDGE, BrushType.OIL_STYLE)) {
             "Brush needs cross-tile sampling or custom tip support"
@@ -119,7 +119,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
                 SparseTileJournal.Edit(key, pixels)
             }
         }
-        store.commit(edits,operationId)
+        store.commit(edits,operationId,counterpart)
         edits.size
     }
 

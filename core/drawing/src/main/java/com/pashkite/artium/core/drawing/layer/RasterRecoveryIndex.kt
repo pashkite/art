@@ -28,17 +28,18 @@ import java.util.UUID
 internal object RasterRecoveryIndex {
     private const val MAGIC=0x41524931 // ARI1
     private const val ATP3=0x41545033
+    private const val ATP4=0x41545034
     private const val HASH_BYTES=32
     private const val HEADER_BYTES=72L
     private const val MAX_FILE_BYTES=64L*1024*1024
-    data class Binding(val id:UUID,val width:Int,val height:Int)
+    data class Binding(val id:UUID,val width:Int,val height:Int,val orderedReceipts:Boolean=false)
     data class Header(val prefixBytes:Long,val prefixHash:ByteArray)
     data class Loaded<T>(val header:Header,val state:T)
 
     internal fun digest()=MessageDigest.getInstance("SHA-256")
     private fun regular(path:File)=Files.isRegularFile(path.toPath(),LinkOption.NOFOLLOW_LINKS)
     private fun readHeader(input:DataInputStream,binding:Binding):Header {
-        require(input.readInt()==MAGIC && input.readInt()==ATP3)
+        require(input.readInt()==MAGIC && input.readInt()==(if(binding.orderedReceipts) ATP4 else ATP3))
         require(UUID(input.readLong(),input.readLong())==binding.id)
         require(input.readInt()==binding.width && input.readInt()==binding.height)
         val bytes=input.readLong()
@@ -47,7 +48,7 @@ internal object RasterRecoveryIndex {
     }
     private fun writeHeader(out:DataOutputStream,binding:Binding,header:Header) {
         require(header.prefixBytes>=32 && header.prefixHash.size==HASH_BYTES)
-        out.writeInt(MAGIC);out.writeInt(ATP3)
+        out.writeInt(MAGIC);out.writeInt(if(binding.orderedReceipts) ATP4 else ATP3)
         out.writeLong(binding.id.mostSignificantBits);out.writeLong(binding.id.leastSignificantBits)
         out.writeInt(binding.width);out.writeInt(binding.height)
         out.writeLong(header.prefixBytes);out.write(header.prefixHash)

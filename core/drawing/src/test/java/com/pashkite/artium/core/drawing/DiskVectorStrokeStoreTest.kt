@@ -457,4 +457,95 @@ class DiskVectorStrokeStoreTest {
         }
         assertTrue(runCatching { DiskVectorStrokeStore.open(legacy,lineartOnly=true,historyEnabled=true,boundIdentity=id,orderedReceipts=true).close() }.isFailure)
     }
+
+    @Test fun atp4Avh4ActualPairExactHistoryRecoveryAndLegacyRejection() {
+        val rasterPath=File(folder.root,"ordered-paint.atj")
+        val vectorPath=File(folder.root,"ordered-ink.avdb")
+        val rid=java.util.UUID.randomUUID();val vid=java.util.UUID.randomUUID()
+        fun raster(create:Boolean=false,fast:Boolean=true)=com.pashkite.artium.core.drawing.layer.SparseTileJournal.open(
+            rasterPath,40_000,40_000,premultiplied=true,boundIdentity=rid,createBound=create,receiptEnabled=true,
+            orderedReceipts=true,recoveryIndex=fast,recoveryIndexMinBytes=0)
+        fun vector(create:Boolean=false)=if(create) DiskVectorStrokeStore.create(vectorPath,lineartOnly=true,historyEnabled=true,
+            boundIdentity=vid,orderedReceipts=true) else DiskVectorStrokeStore.open(vectorPath,lineartOnly=true,historyEnabled=true,
+            boundIdentity=vid,orderedReceipts=true)
+        val key=com.pashkite.artium.core.drawing.layer.SparseTileJournal.Key(0,0,0)
+        fun tile(c:Int)=com.pashkite.artium.core.drawing.layer.SparseTileJournal.Edit(key,
+            IntArray(com.pashkite.artium.core.drawing.layer.SparseTileJournal.PIXELS){c})
+        val row=record(1,100f,120f)
+        var firstRasterOffset=0L
+        lateinit var olderRaster:ByteArray
+        raster(true).use { r -> vector(true).use { v ->
+            assertTrue(runCatching { r.commit(listOf(tile(-1)),counterpart=v.orderedState().stamp.local) }.isFailure)
+            r.addLayer("Paint")
+            assertNull(r.orderedHistoryTarget(false));assertFalse(r.canUndo)
+            assertEquals(0L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            assertTrue(runCatching { r.commit(listOf(tile(-1))) }.isFailure)
+            val oldVector=v.orderedState().stamp.local
+            r.commit(listOf(tile(-1)),counterpart=oldVector)
+            firstRasterOffset=r.orderedHistoryTarget(false)!!
+            assertEquals(firstRasterOffset,r.lastOrderedEvent()!!.historyOffset)
+            assertEquals(1L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            olderRaster=rasterPath.readBytes()
+            v.append(listOf(row),counterpart=r.orderedState().local)
+            assertEquals(2L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            val before=r.bytesOnDisk;val stamp=r.orderedState()
+            assertTrue(runCatching { r.undo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=firstRasterOffset+1) }.isFailure)
+            assertEquals(before,r.bytesOnDisk);assertEquals(stamp,r.orderedState())
+            assertTrue(r.undo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=firstRasterOffset))
+            assertEquals(3L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            assertNull(r.orderedHistoryTarget(false));assertFalse(r.canUndo)
+            assertEquals(1,r.lastOrderedEvent()!!.kind)
+            assertTrue(runCatching { r.redo(counterpart=oldVector,expectedHistoryOffset=firstRasterOffset) }.isFailure)
+            assertTrue(r.redo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=firstRasterOffset))
+            assertEquals(4L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            val result=IntArray(1);r.readRegion(0,0,0,1,1,result);assertEquals(-1,result[0])
+        } }
+        val prefix=rasterPath.readBytes()
+        val index=File(rasterPath.parentFile,rasterPath.name+".recovery-v1")
+        val indexBytes=index.readBytes()
+        assertTrue(runCatching { com.pashkite.artium.core.drawing.layer.SparseTileJournal.open(rasterPath,40_000,40_000,
+            premultiplied=true,boundIdentity=rid,receiptEnabled=true).close() }.isFailure)
+        assertArrayEquals(prefix,rasterPath.readBytes())
+        raster().use { r -> vector().use { v ->
+            assertEquals(prefix.size.toLong(),r.recoveredPrefixBytes)
+            assertEquals(4L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            assertEquals(firstRasterOffset,r.lastOrderedEvent()!!.historyOffset)
+            assertEquals(2,r.lastOrderedEvent()!!.kind)
+            v.undo(counterpart=r.orderedState().local,expectedHistoryAction=v.orderedHistoryTarget(false))
+            r.commit(listOf(tile(0xff123456.toInt())),counterpart=v.orderedState().stamp.local)
+            assertEquals(6L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            r.abandonRecoveryIndexWrite()
+        } }
+        assertArrayEquals(indexBytes,index.readBytes())
+        raster().use { r -> vector().use { v ->
+            assertEquals(prefix.size.toLong(),r.recoveredPrefixBytes)
+            assertEquals(6L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+            val result=IntArray(1);r.readRegion(0,0,0,1,1,result);assertEquals(0xff123456.toInt(),result[0])
+            assertTrue(v.read("v").records.isEmpty())
+        } }
+        // A corrupted index falls back to full source validation.
+        index.writeBytes(byteArrayOf(1,2,3))
+        raster().use { r -> vector().use { v ->
+            assertEquals(0L,r.recoveredPrefixBytes)
+            assertEquals(6L,M.validatePair(r.orderedState(),v.orderedState().stamp))
+        } }
+        // An older raster file with the newer vector receipt is not an ordered pair.
+        rasterPath.writeBytes(olderRaster)
+        raster(fast=false).use { r -> vector().use { v ->
+            assertTrue(runCatching { M.validatePair(r.orderedState(),v.orderedState().stamp) }.isFailure)
+        } }
+    }
+    @Test fun atp4BootstrapRecoveryIndexDoesNotExposeUndo() {
+        val path=File(folder.root,"bootstrap.atj");val id=java.util.UUID.randomUUID()
+        fun open(create:Boolean=false)=com.pashkite.artium.core.drawing.layer.SparseTileJournal.open(path,40000,40000,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,orderedReceipts=true,
+            recoveryIndex=true,recoveryIndexMinBytes=0)
+        open(true).use { r->r.addLayer("Paint");assertFalse(r.canUndo) }
+        open().use { r->
+            assertEquals(path.length(),r.recoveredPrefixBytes);assertFalse(r.canUndo)
+            assertNull(r.orderedState().link);assertEquals(1L,r.orderedState().local.sequence)
+            assertEquals(listOf("Paint"),r.layers().map { it.name })
+        }
+    }
+
 }

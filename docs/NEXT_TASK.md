@@ -320,3 +320,6 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 
 ## Ordered single-owner mixed history experiment (ADR-0089)
 - Implement ATP4 atomic counterpart+history target, validate actual pair and compare AMB3/AMB4 edit latency before adopting. Add bounded global undo/redo separately. Keep AMB1–3, normal Studio and existing files untouched.
+
+## ATP4/AVH4 pairing (ADR-0090)
+- Opt-in AMB4 with actual pair proof and deferred torn-tail repair, no extra intent fsync. Compare real durable brush/vector edits against AMB3, and keep AMB3 default until validated. Global history and layout tracking are subsequent work.
