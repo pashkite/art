@@ -815,3 +815,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 reuse compact encoder (ADR-0112)
 - Append-scoped bounded wire/output buffers and reset zlib/CRC, independently owned final payload; legacy fallback and byte format unchanged. Native107 + Android test compile PASS; two paired100K and actual disk1M pairs exact SQL rows/index/BLOB, COUNT/quick_check plus 4 exact frames. 1M owner allocation -46.6%, append disk time +1.0%, adopt for allocation reduction not speed. Android CI pending.
+
+## 2026-12-29 reuse compact decoder (ADR-0113)
+- Page/union-scoped native inflater/CRC and bounded wire/telemetry buffers, each decode checks exact active input and charge, no decoded result aliases or legacy format changes. Native108, AndroidTest compile and two actual 100K/1M A/B probes passed; all 8 paired frames each and SQL count/quick_check match. Owner allocations reduced ~24% full cold /26% isolated in both. 1M planned paging p95 94.77→79.40ms, 100K 80.68→90.47ms; do not claim universal speed improvement. Emulator CI pending.

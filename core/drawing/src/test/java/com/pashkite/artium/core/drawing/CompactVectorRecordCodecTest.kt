@@ -64,6 +64,38 @@ class CompactVectorRecordCodecTest {
         assertThrows(IllegalStateException::class.java) { workspace.tryEncode(record(0)) }
     }
 
+    @Test fun reusableDecoderRetainsExactIndependentPointsAndRecoversAfterCorruption() {
+        val d=CompactVectorRecordCodec.Decoder()
+        val retained=ArrayList<Pair<StrokeRecord,StrokeRecord>>()
+        d.use { decoder->
+            repeat(240){i->
+                val base=record(i,count=listOf(1,24,96,300)[i%4],same=i%3==0)
+                val r=when(i%5){
+                    0->base.copy(renderedPoints=base.renderedPoints+List(17){Vec2(-0f,0f)},vectorWidths=emptyList())
+                    1->base.copy(rawPoints=emptyList(),renderedPoints=emptyList(),vectorWidths=emptyList())
+                    else->base
+                }
+                val p=checkNotNull(CompactVectorRecordCodec.tryEncode(r))
+                val encoded=if(i%2==0)p.bytes else stored(raw(p.bytes))
+                val actual=decoder.decode(encoded,p.rawBytes)
+                assertEquals(r,actual)
+                assertEquals(CompactVectorRecordCodec.decode(encoded,p.rawBytes),actual)
+                if(i%10==0)retained+=actual to r
+                for(b in listOf(encoded.copyOf(encoded.size-1),encoded+byteArrayOf(9),
+                    encoded.clone().apply{this[9]=(this[9].toInt() xor 1).toByte()})) {
+                    assertTrue(runCatching{decoder.decode(b,p.rawBytes)}.isFailure)
+                    assertEquals(r,decoder.decode(encoded,p.rawBytes))
+                }
+                assertTrue(runCatching{decoder.decode(encoded,p.rawBytes+1)}.isFailure)
+                val legacy=VectorRecordCodec.encode(r)
+                assertEquals(r,decoder.decode(legacy.bytes,legacy.rawBytes))
+            }
+        }
+        retained.forEach{(actual,expected)->assertEquals(expected,actual)}
+        val p=checkNotNull(CompactVectorRecordCodec.tryEncode(record(0)))
+        assertThrows(IllegalStateException::class.java){d.decode(p.bytes,p.rawBytes)}
+    }
+
     private fun raw(p:ByteArray):ByteArray {
         val b=ByteBuffer.wrap(p);b.int;val flag=b.get().toInt();val size=b.int;b.int
         if(flag==0)return p.copyOfRange(VectorRecordCodec.HEADER,p.size)

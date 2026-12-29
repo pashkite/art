@@ -168,7 +168,51 @@ internal object CompactVectorRecordCodec {
         return VectorRecordCodec.Packed(bytes,budget.toInt())
     }
 
-    fun decode(packed:ByteArray,expectedCharge:Int):StrokeRecord {
+    /** Page/union-scoped scratch. Only immutable point/style values escape.
+     * Lazily allocate native inflater and buffers on a compact cache miss. */
+    internal class Decoder:java.io.Closeable {
+        private val owner=Thread.currentThread()
+        private var closed=false
+        private var inflater:Inflater?=null
+        private var raw=ByteArray(0)
+        private var crc:CRC32?=null
+        private var telemetry:Telemetry?=null
+        private fun current()=check(!closed && owner===Thread.currentThread())
+        fun decode(packed:ByteArray,expectedCharge:Int):StrokeRecord {
+            current();return decodeInternal(packed,expectedCharge,this)
+        }
+        internal fun buffer(size:Int):ByteArray {
+            current();require(size in 1..MAX_RAW)
+            if(raw.size<size) raw=ByteArray(minOf(MAX_RAW,maxOf(size,raw.size*2)))
+            return raw
+        }
+        internal fun decompressor():Inflater {
+            current()
+            return (inflater ?: Inflater().also {inflater=it}).also {it.reset()}
+        }
+        internal fun checksum(bytes:ByteArray,size:Int):Int {
+            current()
+            return (crc ?: CRC32().also {crc=it}).let {it.reset();it.update(bytes,0,size);it.value.toInt()}
+        }
+        internal fun columns(size:Int):Telemetry {
+            current();require(size in 0..MAX_COUNT)
+            val old=telemetry
+            if(old!=null && old.xs.size>=size) return old
+            return Telemetry(minOf(MAX_COUNT,maxOf(size,(old?.xs?.size ?:0)*2))).also {telemetry=it}
+        }
+        override fun close() {
+            check(owner===Thread.currentThread())
+            if(!closed) {closed=true;inflater?.end();inflater=null;raw=ByteArray(0);telemetry=null;crc=null}
+        }
+    }
+
+    internal class Telemetry(size:Int) {
+        val xs=FloatArray(size);val ys=FloatArray(size);val ts=LongArray(size)
+        val pressure=FloatArray(size);val tilt=FloatArray(size);val orientation=FloatArray(size)
+    }
+
+    fun decode(packed:ByteArray,expectedCharge:Int):StrokeRecord=decodeInternal(packed,expectedCharge,null)
+    private fun decodeInternal(packed:ByteArray,expectedCharge:Int,workspace:Decoder?):StrokeRecord {
         require(packed.size in HEADER+1..HEADER+MAX_RAW && expectedCharge in 1..MAX_RAW)
         val header=ByteBuffer.wrap(packed);val magic=header.int
         if(magic==LEGACY_MAGIC)return VectorRecordCodec.decode(packed,expectedCharge)
@@ -177,29 +221,39 @@ internal object CompactVectorRecordCodec {
         require(size in 1..expectedCharge)
         val len=packed.size-HEADER
         val raw=when(flag){
-            0->{require(len==size);packed.copyOfRange(HEADER,packed.size)}
+            0->{
+                require(len==size)
+                if(workspace==null) packed.copyOfRange(HEADER,packed.size)
+                else workspace.buffer(size).also {packed.copyInto(it,0,HEADER,packed.size)}
+            }
             1->{
                 require(len<size)
-                val decoder=Inflater()
+                val decoder=workspace?.decompressor() ?: Inflater()
                 try {
-                    decoder.setInput(packed,HEADER,len);val output=ByteArray(size);var offset=0
+                    decoder.setInput(packed,HEADER,len);val output=workspace?.buffer(size) ?: ByteArray(size);var offset=0
                     while(offset<size && !decoder.finished()){
                         val got=decoder.inflate(output,offset,size-offset);require(got>0);offset+=got
                     }
                     require(offset==size && decoder.finished() && decoder.remaining==0);output
-                }finally{decoder.end()}
+                }finally{if(workspace==null) decoder.end()}
             }
             else->error("Unknown compact vector compression")
         }
-        require(CRC32().apply {update(raw)}.value.toInt()==expectedCrc) { "Compact vector checksum mismatch" }
-        val input=DataInputStream(ByteArrayInputStream(raw))
+        require((workspace?.checksum(raw,size) ?: CRC32().apply {update(raw,0,size)}.value.toInt())==expectedCrc) { "Compact vector checksum mismatch" }
+        val input=DataInputStream(ByteArrayInputStream(raw,0,size))
         val id=input.text();val layer=input.text()
         val style=json.decodeFromString(StrokeStyle.serializer(),input.text())
         val created=input.readLong();val auto=input.flag();val vector=input.flag()
         val n=input.count(29)
-        val xs=FloatArray(n){input.finite()};val ys=FloatArray(n){input.finite()}
-        val ts=LongArray(n){input.readLong()};val pressure=FloatArray(n){input.finite()}
-        val tilt=FloatArray(n){input.finite()};val orientation=FloatArray(n){input.finite()}
+        val columns=workspace?.columns(n)
+        val xs=columns?.xs ?: FloatArray(n);val ys=columns?.ys ?: FloatArray(n);val ts=columns?.ts ?: LongArray(n)
+        val pressure=columns?.pressure ?: FloatArray(n);val tilt=columns?.tilt ?: FloatArray(n);val orientation=columns?.orientation ?: FloatArray(n)
+        for(i in 0 until n)xs[i]=input.finite()
+        for(i in 0 until n)ys[i]=input.finite()
+        for(i in 0 until n)ts[i]=input.readLong()
+        for(i in 0 until n)pressure[i]=input.finite()
+        for(i in 0 until n)tilt[i]=input.finite()
+        for(i in 0 until n)orientation[i]=input.finite()
         val points=List(n){i->
             val flags=input.readUnsignedByte()
             require(flags and 0xc0==0)
@@ -207,7 +261,8 @@ internal object CompactVectorRecordCodec {
                 flags and 8!=0,flags and 16!=0,flags and 32!=0)
         }
         val rendered=if(input.flag())List(n){i->Vec2(xs[i],ys[i])} else {
-            val m=input.count(8);val rx=FloatArray(m){input.finite()}
+            val m=input.count(8);val rx=workspace?.columns(m)?.xs ?: FloatArray(m)
+            for(i in 0 until m)rx[i]=input.finite()
             List(m){i->Vec2(rx[i],input.finite())}
         }
         val widths=List(input.count(4)){input.finite()}

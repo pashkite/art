@@ -155,6 +155,12 @@ class DiskVectorStrokeStoreTest {
             records.chunked(128).forEach(s::append)
             val box=DiskVectorStrokeStore.Box(250,250,320,280)
             val expected=collect(s,"v",box)
+            fun collectMode(reuse:Boolean):List<StrokeRecord>{
+                val all=ArrayList<StrokeRecord>();var token:DiskVectorStrokeStore.PageToken?=null
+                do {val page=s.read("v",box,token,reuseCompactDecoder=reuse);all+=page.records;token=page.next}while(token!=null)
+                return all
+            }
+            assertEquals(expected,collectMode(false));assertEquals(expected,collectMode(true))
             assertTrue(expected.size>128)
             assertNull(s.planColdPages("v",box,rowLimit=128))
             val plan=checkNotNull(s.planColdPages("v",box))
@@ -168,6 +174,9 @@ class DiskVectorStrokeStoreTest {
                 all+=page.records;token=page.next
             } while(token!=null)
             assertEquals(expected,all)
+            val slow=ArrayList<StrokeRecord>();var slowToken:DiskVectorStrokeStore.PageToken?=null
+            do {val page=s.readPlanned(plan,slowToken,reuseCompactDecoder=false);slow+=page.records;slowToken=page.next}while(slowToken!=null)
+            assertEquals(expected,slow)
             assertEquals(expected.size,memo.decoded)
             val empty=checkNotNull(s.planColdPages("empty",box))
             assertEquals(0,empty.size);assertTrue(s.readPlanned(empty).records.isEmpty())
