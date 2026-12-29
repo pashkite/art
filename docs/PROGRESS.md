@@ -641,3 +641,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 33단계: 동일 상태 분리 viewport LRU (ADR-0068)
 - raster length/vector revision/layout/background 동일할 때만 exact frame hit. 기존 4MiB packed bytes/16 entries, 512² 네 장; 이전 프레임 동일 참조. 변경된 상태 다른 frame 미사용. Native50 회귀 PASS.
 - 실제 40K/4096 specs/101352 distinct24pt strokes, 4 disjoint viewport 40 paired requests 두 번 모두 exact 36 hits/40. Warm revisit p95 22.18→1.14 /32.30→1.58ms, pixels recomposed10485760→1048576. Cold first4 변동, 물리 입력 성능 주장 안 함. Android parity 추가.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
