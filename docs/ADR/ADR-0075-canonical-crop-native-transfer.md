@@ -1,0 +1,8 @@
+# ADR-0075 — Transfer only the canonical tile, not the full Skia apron
+Status: experimental.
+
+The canonical vector tile previously called copyPixelsToBuffer on the full 384-pixel-apron work bitmap even for a 256² tile. Keep the identical work surface and rendering origin. Draw the integer source rect into a reusable same-format ARGB_8888 crop bitmap with BlendMode.SRC, no filter or dither; then transfer only crop native bytes, never getPixels/setPixels. Reuse crop Paint/Canvas/rects, release crop bitmap at scratch close; old byte path available for A/B fallback. Record actual bitmap.byteCount at the transfer boundary, not estimated memory RSS. Seed replay still uses the original canonical work surface.
+
+Native API35 Skia/SQLite full suite 56 PASS, including random valid premultiplied source and odd size/edge/reuse exact bytes. Two clean 24-pair fresh-cache 40K / 4,096 specs / 101,352 distinct 24-point strokes: 48/48 exact pixels, same 13,003 rendered tiles and 20,740,212 vector-view pixels each. Actual native read traffic per 24 renders 22,356,688,896→3,376,939,008 bytes (84.9% less). Near cold p50 339.60→315.91 /314.84→277.17ms, p95 1,624.74→656.69 /1,586.83→614.51ms (includes initialization). Overall p95 466.42→477.30 (slight regression) /421.33→411.18; far p95 60.46→80.76 (regression) /49.67→47.17. Timing variable; no claim of 10ms physical pen latency, no normal Studio change. Real Android device random-premul regression added; pending CI.
+
+Next: prove safe narrow painted extent transfer for completely cold compact tiles, avoiding full 256² crop when only small canonical area painted. Preserve fallback for seed replay, unknown bounds and cancellation. Keep pixel exactness and bounded memory.

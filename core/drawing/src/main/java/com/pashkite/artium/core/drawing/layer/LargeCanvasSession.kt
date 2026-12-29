@@ -35,16 +35,14 @@ class LargeCanvasSession private constructor(private val store: SparseTileJourna
             require(path.extension == "atj") { "Use a private .atj file" }
             require(width in 1..65_536 && height in 1..65_536)
             path.absoluteFile.parentFile?.mkdirs()
-            require(path.createNewFile()) { "Cannot replace an existing document" }
             var journal: SparseTileJournal? = null
             try {
-                journal = SparseTileJournal.open(path, width, height, cacheBytes, diskBudget, premultiplied = true)
+                journal = SparseTileJournal.open(path, width, height, cacheBytes, diskBudget, premultiplied = true,createUnbound=true)
                 journal.addLayer("레이어 1")
                 return LargeCanvasSession(journal)
             } catch (t: Throwable) {
                 journal?.close()
-                // Preserve any initialized bytes for diagnosis/recovery; only clean an empty reservation.
-                if (path.length() == 0L) path.delete()
+                // Preserve failed reservations; never delete a path we might not own.
                 throw t
             }
         }

@@ -1,5 +1,69 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 53단계 (ADR-0088)
+
+ATP3/AMB3 검증된 prefix SHA+ARI1 sidecar, live/inactive ref/metadata/history/receipt 복원, 실제 tail 검증. Native78 distinct + direct AndroidTest compile, actual 10K/100K durable tx (256 active tile) exact reopen pairs. 100K 16.61→0.187초, 10K 1.69→0.020초; tail256 17.88→0.254초. Cache corrupt/mismatch full fallback, source 검증 유지. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 52단계 (ADR-0087)
+
+Packed ARGB alpha 검증, zero/opaque만 skip, partial 검증/CRC 보존. Native73, final journal12/direct AndroidTest compile PASS. 10K actual history 6 reopen pairs exact: p50 2.78→1.96/2.46→2.01s, max3.01→2.00/3.50→2.02s. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 51단계 (ADR-0086)
+
+래스터 recovery/cold read 256KiB raw+Inflater 재사용, 모든 과거 record CRC/alpha 검증 유지, cache IntArray detached. Native72, AndroidTest direct compile PASS. Actual 1,800/10,000/100,000 fsync raster tx, 256 active tiles, exact reopen. 100K 두 쌍 caller alloc 52.94→0.479GB(-99.1%), reopen 29.47~29.80→25.12~25.51s; linear replay 여전히 병목. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 50단계 (ADR-0085)
+
+작은 래스터 brush Java previous/after/transfer arrays 재사용 (4 tiles, 3MiB 유지, 더 큰 작업 transient). Targeted native71 PASS, 480 actual brush pairs journal bytes 및 reopen exact; caller allocation 570→297MB/240 (-47.8%), p95 9.75→9.31 /11.20→9.19ms. AMB3 repeat p95 raster 10.44~10.97ms, vector 6.78~7.44ms, 별도 실험. Direct AndroidTest compile PASS; Android CI 대기.
+
+## 2026-12-29 대형 캔버스 49단계 (ADR-0084)
+
+AMB3 신규 private pair, 하나의 store intent fsync→해당 store mutation receipt, 재실행 후 이전/커밋 판정, 추가 완료 fsync 없음. Native70 PASS, 480 실제 raster/vector 혼합 pairs exact, 각각 19,304 bytes action log. Raster p95 8.53~9.40→12.11~14.34ms, vector 4.11~5.17→5.93~6.33ms로 안정성 비용 발생. Android CI 대기, 글로벌 undo는 미완.
+
+## 2026-12-29 대형 캔버스 48단계 (ADR-0083)
+
+공유 native output byte scratch 재사용, bitmap detached, output IntArray 유지(재사용 실험은 hotspot 회귀로 폐기). Native65, 48 viewport paired exact/101352 distinct records. 24회 host allocation 898→882MB, near p50 254→242/217→213ms; p95 한 번 회귀, 한 번 개선. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 47단계 (ADR-0082)
+
+고정 래스터 encode scratch 재사용, zlib reset+close, compressed prefix detached. Native64, 480 brush pairs exact journal/reopen. Caller-thread allocation 726→560MB/240획(-22.9%), p95 16.67→11.56 /13.71→10.57ms (두 번째 p50 소폭 회귀, 물리 지연 아님). Android CI 대기.
+
+## 2026-12-29 대형 캔버스 46단계 (ADR-0081)
+
+작은 래스터 압축 transaction은 최대 1 MiB 메모리 staging, 큰 payload만 기존 temp file. 완전 journal bytes 동일 + 실패 rollback/undo/redo/reopen exact. Native63 PASS, 480 actual brush edit pair, p50 3.43→3.18 / 4.13→3.80ms, p95 10.06→9.16 / 15.18→14.17ms. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 45단계 (ADR-0080)
+
+ATP3의 durable op sequence/UUID를 CRC-covered header에 기록, 동일 edit footer/fsync로 복원. AMB2의 양쪽 bound mode preflight, ATP2/AVH2 기존 유지. Native62 PASS, ATP2/ATP3 480 paired actual fsync edit exact; p50 약0.80~0.82→0.82~0.85ms. #89 실제 rapid touch 4획 저장·이동·재열기 픽셀 일치, #90 AVH3 Android 검증 통과. ATP3 Android CI 대기.
+
+## 2026-12-29 대형 캔버스 44단계 (ADR-0079)
+
+혼합 작업 내역 복구 준비: 신규 bound AVH3 벡터 커밋에 durable UUID/sequence 같은 SQL transaction 기록. AVH2는 기존 유지, 잘못된 신규 receipt read-only 차단. Native60 PASS + 실제 240쌍×2 record exact, append p95 3.87~4.21ms(AVH2 2.70~3.54ms). Android CI 대기.
+
+## 2026-12-29 대형 캔버스 43단계 (ADR-0078)
+
+혼합 debug Lab 연속 입력: 최대 8획/32,768점 bounded queue, 개별 순차 durable 저장, 중간 render 취소/최종 frame, 대기 preview. Native59 PASS/Activity 컴파일, 실제 빠른 연속 터치 CI 추가 대기. #84/#85 실제 채색·선화·이동·재실행 SHA 동일 검증 완료.
+
+## 2026-12-29 대형 캔버스 42단계 (ADR-0077)
+
+공유 work surface 전체 clear 대신 직전 보수 brush damage 사각형만 clear. 24회 clear 50.53억→1,914만 픽셀(-99.62%), 48/48 exact/native58 PASS. Hotspot cold median 265~283→217~239ms, 전체 p95 382~419→353~375ms. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 41단계 (ADR-0076)
+
+보수적 실제 그려진 영역만 native 전달(unknown/seed/넓은 영역 full fallback). 24회 3.38GB→0.20GB, 기존 apron 대비 약99.1% 절감, 48/48 픽셀 동일/native57 PASS. Hotspot cold median 약307→252~254ms, 전체 p95 424~439→367~409ms. Android CI 대기.
+
+## 2026-12-29 대형 캔버스 40단계 (ADR-0075)
+
+벡터 타일 전체 apron native 복사 대신 정수 SRC crop. 실제 24회 native read 22.36GB→3.38GB(84.9% 절감), 48/48 exact, native56 PASS. Hotspot cold median 315~340→277~316ms, 전체 p95 일부 회귀/변동. Android device 검증 대기.
+
+## 2026-12-29 대형 캔버스 39단계 (ADR-0074)
+
+최초 화면 다수의 벡터 레이어 SQL payload 묶음 처리: 실제 10만 1,352획, 4,096명세 48/48 동일 픽셀. Near cold median 503~511→325~336ms, overall p95 745~845→457~636ms. Far tail/overall median 일부 회귀, 실제 S Pen 미측정. Native55 PASS, Android CI pending.
+
+## 2026-12-29 대형 캔버스 38단계 (ADR-0073)
+
+40K bound mixed debug-only Lab 연결: 실제 래스터 채색·벡터 선화, 캐시 재사용, 512² 이동·재열기. Native 54 테스트 PASS, debug Activity 독립 컴파일. 실제 Android 터치/픽셀/재시작 smoke 및 release manifest 차단 CI 추가(미실행). 일반 Studio/기존 한도 유지.
+
 ## 선화와 만화 (ADR-0037)
 
 유명 드로잉 앱과의 격차를 줄이는 3단계. 벡터 선을 골라 휘기, 굵기, 옮기기, 자르기, 잇기, 매끈하게, 색·브러시 바꾸기를 할 수 있다. 글자와 말풍선 6종은 넣은 뒤에도 내용, 글꼴, 세로쓰기, 외곽선, 꼬리를 고칠 수 있다. 한글 글꼴 5종을 앱에 넣었고 사용자의 글꼴 파일도 쓴다. 망점, 선, 격자, 모래, 집중선, 속도선 톤과 컷 나누기를 추가했다. 웹툰 탭의 컷과 말풍선도 고칠 수 있는 레이어로 들어간다. JVM 테스트와 lintDebug 통과. 기기 확인 대기.
@@ -613,5 +677,141 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 새 private lineart store optional cells(level,x,y,layer,seq) covering index; 기존 파일 open에서 정확한 정의만 확인 no migration. 128+ layer에 공간 우선 raw row cap16384, exact bounds/UNKNOWN 및 requested ID 필터, overflow 기존 layer-first EXISTS. 동일 transaction/schema.
 - Native API35 43 회귀+2 실제 probes PASS. 40K 4096 specs/2048 populated vector/101303 distinct 24점 기록, 40 paired views 후보 p95 75.56→5.43ms, 전체 cold p50 222.98→157.28ms p95 298.59→301.80ms, 40/40 exact. 첫 20회 후보 p95 80.07→6.23, 전체 p95 370.63→473.94(회귀), 디스크 +2.5%, write 시간 +1.7~2.4%. 전체 cold tail 개선 주장 안 함. Android 실제 parity 추가 CI 대기.
 
+## 2026-12-29 대형 캔버스 27단계: actual alpha extent vector source crop (ADR-0062)
+- immutable canonical tile alpha bounds lazy, exact state alias 공유. 비가림 base 불필요·mask 없는 vector source만 native premul union crop을 integer 위치에 합성; mask/clipping 기존 full fallback. Tile cache/파일/정규 Studio 한도 불변.
+- Native 44 회귀+1 probe PASS. Actual 40K 4096 specs/101303 distinct 24pt, 40 paired cold views 40/40 exact. 누적 vector source output bitmap pixels 767295488→1486417(99.81%, RSS 아님). p50 148.07→124.59, p95 329.63→255.48ms; near p95 249.58→183.25, far 329.63→255.48. Android parity 추가 CI 대기, 실제 입력·초기 10ms 미달.
+
+## 2026-12-29 대형 캔버스 28단계: conservative painted coverage로 vector source 조회 축소 (ADR-0063)
+- spatial-first metadata bounds + durable layer reach union, 모든 candidate raw rows 확인, unknown/overflow/legacy proof 없음→full fallback. Unmasked/no-clipping source만 view와 intersect 후 canonical render; changed ID old proof 삭제, history 및 cache revision 보존. 스키마/normal Studio 불변.
+- Native API35 45회귀+2 actual probes PASS. 4096 specs/101303 actual 24pt, 40 paired views 두 번 각각 exact. Tile renders 11783→809, attempted source region pixels 767295488→8509838. Far p50 83.83→49.74 / 84.93→57.73ms, far p95 452.56→382.88 / 190.55→119.25. 전체 p95 452.56→295.90 /190.55→193.12ms(반복에서 개선 없음). Dense 변동, physical 10ms/ordinary integration 미검증. Android parity 추가.
+
+## 2026-12-29 대형 캔버스 29단계: 혼합 source간 canonical scratch 공유 (ADR-0064)
+- mixed render 범위 1개 scratch bitmap/native byte buffer를 sequential vector source에 빌림. 매 tile clear, shape resize recycle, finally close; 기존 tile pixels/seed/AA/state/normal Studio 불변.
+- Native API35 46회귀+2 실제 probes PASS. 4096 specs/101303 distinct24pt 40 paired views 두 번 40/40 exact. Scratch bitmap create 543→60, 전체 cold p95 340.91→153.61/234.12→155.64ms; far p95 340.91→77.83/175.16→61.40ms. Android 실제 pixel isolation 추가 CI 대기. 물리 S펜·초기10ms 미충족.
+
+## 2026-12-29 대형 캔버스 30단계: 마스크 벡터 source의 정확한 crop (ADR-0065)
+- Clipping 없는 vector의 실제 alpha crop과 동일 원본 좌표 mask만 읽고 기존 DST_IN 및 blend/opacity 유지. Clipping full fallback. Native 47 회귀 통과.
+- 40K/4096 specs/101303 actual 24pt strokes 실제 alpha mask, 40 paired cold views 두 번 모두 exact. Mask 누적 read pixels 767295488→1486417(메모리 아님), 전체 p95 611.51→176.66 /635.69→181.37ms, far p95 611.51→66.33 /635.69→88.44. Android parity 추가. 이전 SRC crop transfer 실험 median 악화로 폐기.
+
+## 2026-12-29 대형 캔버스 31단계: 클리핑 base/source 정확한 오프셋 crop (ADR-0066)
+- Clipping base raw masked bitmap + integer document origin, zero-opacity/orphan/empty/absent base 기존 규칙 유지. Clipped source의 vector/raster viewport를 base와 intersect, DST_IN exact offset. Native 48 회귀 PASS.
+- 실제 40K/4096 specs/100862 distinct 24pt strokes (10 hotspot layers), mask/clipping 40 cold paired views 두 번 모두 exact. Canonical render 7890→786, mask 누적 pixel reads 467927040→11881837. 전체 cold p95 429.44→201.21 /560.34→198.53ms, far 429.44→64.14 /560.34→57.55ms. Android parity 추가. 일반 Studio/물리 입력 미검증.
+
+## 2026-12-29 대형 캔버스 32단계: 희소 canonical 타일 bounded compact cache (ADR-0067)
+- 비영 packed extent만 저장, alpha 범위 별도, full seed 복원 및 공유 crop scratch 분리. 8MiB 추정 weight/4096 entries, history alias 이중 산정. Native49 회귀 통과.
+- 40K/4096 specs/101352 actual 24pt strokes (1000 hotspot layers) 40 paired 반복 이동 두 번 80/80 exact. 전체 p95 749.12→51.54 /763.00→42.89ms, near p50 513.42→14.62 /536.18→13.52ms. Tiles21668→1794. Cold 20 paired exact, 전체 p95 751.44→835.99ms 회귀, far p95 73.22→51.02ms. Far 반복 median 여전히 일부 악화. Android parity 추가.
+- Canvas per-stroke save/restore 실험은 정확하나 한 반복 median 악화로 폐기, ADR 기록. 일반 Studio·실제 입력 검증 미완.
+
+## 2026-12-29 대형 캔버스 33단계: 동일 상태 분리 viewport LRU (ADR-0068)
+- raster length/vector revision/layout/background 동일할 때만 exact frame hit. 기존 4MiB packed bytes/16 entries, 512² 네 장; 이전 프레임 동일 참조. 변경된 상태 다른 frame 미사용. Native50 회귀 PASS.
+- 실제 40K/4096 specs/101352 distinct24pt strokes, 4 disjoint viewport 40 paired requests 두 번 모두 exact 36 hits/40. Warm revisit p95 22.18→1.14 /32.30→1.58ms, pixels recomposed10485760→1048576. Cold first4 변동, 물리 입력 성능 주장 안 함. Android parity 추가.
+
+## 2026-12-29 대형 캔버스 34단계: 변경과 무관한 frame 및 작은 dirty patch 재사용 (ADR-0069)
+- 동일 layout/background, 완전한 dirty proof만 rebind. 작은 영향 frame은 이전 revision 그대로 보존하고 재방문에 누적 proof patch; UNKNOWN/만료/큰 변경 폐기. Native51 회귀 PASS.
+- 실제 40K/4096 specs/101352 distinct24pt strokes, 36 실제 vector edits 뒤 40 paired requests 두 번 exact. Unaffected revisit p95 40.15→7.13 /41.93→6.89ms; edited view p95 65.65→49.13 /51.00→35.18ms. Recomposition10485760→1061176. 전체 cold 포함 p95 개선 없음, 물리 입력 10ms 미충족. Android parity 추가.
+
+## 2026-12-29 대형 캔버스 35단계: revision pair dirty proof render-local memo (ADR-0070)
+- 동일 layout/background 및 store pair 검증 이후 이전 revision pair별 dirty rectangles 한 번만 계산, viewport별 intersection. Unknown/expired/full fallback 유지. Native51 회귀 PASS.
+- 실제 40K/4096 specs/101352 distinct24pt, 36 edits/40 paired views 두 번 exact. Proof144→62, 같은 1,061,176 rendered pixels, unaffected p95 11.66→4.37 /7.09→3.54ms. Edited p95 46.04→30.95 /34.15→46.72ms(변동), cold 포함 p95 개선 없음. Android parity 추가.
+
+## 2026-12-29 대형 캔버스 36단계: private bound store UUID 신원 확인 (ADR-0071)
+- 신규 bound raster ATP2 UUID/CRC header와 vector AVH2 transactional UUID row. 기존 파일 migration 없음. 잘못된 mode/UUID와 누락/손상 파일 fail closed. Bound mixed render는 검증된 pair wrapper 전까지 차단.
+- 최초 native52 중1 실패(SQLite 잘못된 mode의 read-write open 시 WAL header 변경) 확인 후 read-only preflight로 수정, 52/52 PASS. 잘못된 파일 bytes 보존 및 exact reopen 검증. Android 실제 검증 추가. Global atomic edit/undo, paired checkpoint, UI 미완.
+
+## 2026-12-29 대형 캔버스 37단계: bound mixed document pair ownership (ADR-0072)
+- 신규 .mixlab exclusive directory, AMB1 64-byte UUID/dims/CRC manifest 마지막 발행. 기존 layout lock, 양쪽 read-only ID preflight 후 writable open, 정확한 pair만 mixed 렌더. 개별 raster/vector 편집·layout 변경 지원, global atomic undo 미완.
+- Native53 회귀 PASS. 같은 크기 foreign vector로 교체 + raster torn suffix에서 잘못된 pair 거부 전 바이트 변경 없음, 올바른 pair 복구 후 exact pixel reopen. 손상 manifest/누락/동시 owner/잘못된 source fail closed. Android 실제 테스트 추가.
+
+## Private AVH4 ordered receipt (ADR-0089)
+- Vector receipt + observed raster receipt + exact local action ID in one SQLite transaction. Explicit mode, no migration; rollback and wrong history ID fail closed. 80 native regressions passed; Android test source compiled.
+- Two 240-edit AVH3/AVH4 probes with synthetic fixed counterpart: identical records/receipts; p50 1.903→2.161 / 2.062→2.359ms, p95 4.07→4.95 / 5.19→7.46ms. No standalone speedup; future real paired editor can remove separate intent fsync.
+
+## Private ATP4 ordered pairing primitive (ADR-0090)
+- Native API35 83 tests passed. Raster exact counterpart/order + existing atomic receipt, explicit bootstrap and exact history target. AVH4 actual paired native regression includes recovery-index prefix/tail and corrupted-sidecar fallback, pixel and record parity; no cross-store atomic multi-edit or global undo.
+- Android index publication hard-link rejection verified via API36 logcat; fixed by exclusive CREATE_NEW with checksum verification and safe existing-cache atomic replacement. No source changes. Re-test pending.
+
+## Private AMB4 single-store mixed commit (ADR-0091)
+- Native 84 regressions PASS. Verified ordered pair, one target transaction without intent fsync, deferred repair until valid pair; actual Android test added. Existing AMB3 default retained; ordered layout/global history not implemented.
+- Two actual 240-edit paired probes, 40K, exact four visible frames and reopen. Raster p50 4.645→3.796 / 4.295→3.284ms, p95 17.018→13.531 / 12.937→12.809ms. Vector p50 2.351→2.253 / 2.322→2.159ms, p95 6.559→5.453 / 6.086→5.280ms. Cumulative allocation ~208→195MB; intent log 19304→0 bytes. First redundant SQL readback candidate regressed, corrected. Not physical pen latency.
+
+## Private direct full-tile brush workspace (ADR-0092)
+- Native 85 regression tests passed. Tightly packed single-tile workspace borrowed synchronously; cache remains detached, complete source bytes and reopen exact, no extra retained array.
+- Three actual 240 paired edits (187 single tile each). Single p50 3.057→2.948 / 3.165→2.890 / 3.354→3.009ms; p95 12.945→11.399 / 9.626→8.951 / 10.475→10.824ms. Overall p95 mixed, cumulative allocations consistently ~294→244MB; no physical latency claim.
+
+## 2026-12-29 압축 tile prefix 복사 제거 (ADR-0093)
+- 동기 staging에서 재사용 압축 버퍼의 유효 범위만 write/CRC, persistent metadata/cache에 배열 escape 없음. JVM 21 tests PASS; dense 7-tile spill·late invalid·undo/redo·exact reopen.
+- 실제 60tx×3 paired, 각 31,881,345 byte exact. 누적 메모리 할당 약 32–35MB 감소; p50 0.86–1.01→0.74–0.93ms, p95 71.92–97.54→66.55–90.70ms. 실제 물리 펜 지연 아님. Android test CI 대기.
+
+## 2026-12-29 래스터 stamp discovery 중복 렌더 제거 (ADR-0095)
+- 기존 version1/2 footprint 생성·압력·기울기 근거 그대로, bounds callback 이후 discovery 전용 draw/grain/seed 생략. Native API35 23 tests PASS, 실제 240 brush edits×3 journal/reopen exact, p50 5.06–5.23→4.86–4.93ms, 누적 할당 11MB 감소. p95 변동 명시. Android 기기 CI 대기.
+
+## 2026-12-29 고엔트로피 dense tile 빠른 저장 선택 모드 (ADR-0096)
+- 기본 OFF. quota worst-case 충분할 때만 opaque high entropy sample 판정 후 zlib stored block, 기존 CRC/fsync/codec 유지. JVM 22 tests PASS; quota fallback byte exact 및 lossless reopen.
+- 실제 60 tx×3 p95 68.95–89.74→12.56–24.80ms, cum allocation 24MB 내외 감소; 31.88→36.79MB 저장 +15.4%. 물리 pen 지연·Android CI·제품 적용 미검증.
+
+## 2026-12-29 bounded stage memory 재사용 (ADR-0097)
+- 동기 journal staging 전용 buffer 길이 reset, 1MiB 초과 capacity 보유 금지, close 해제, 기존 spill/CRC/fsync/rollback 불변. JVM23 tests PASS actual dense spill/late reject/shrink/reopen.
+- 실제 60 tx×3 journal/reopen exact 31.88MB, 누적 할당 19–22MB 감소, p95 72.47–80.56→69.87–73.34ms, p50 변동. Android CI 대기.
+
+## 2026-12-29 선택형 dense memory stage (ADR-0098)
+- fastDenseStorage와 denseMemoryStage 둘 다 ON, quota worst-case 및 5–7 tile/5개 이상 opaque varied sample 조건일 때 <2MiB transient buffer 한 번 예약. >1MiB 비보유, 기존 file spill/CRC/fsync/rollback 불변. JVM24 PASS.
+- 실제 60tx×3 dense storage 양쪽 ON exact 36.785MB, p95 12.69–20.35→8.89–14.10ms, 누적 할당 1.37–4.77MB 감소, p50 변동. 실제 S펜/Android CI 미검증.
+
+## 2026-12-29 Android checkpoint 하드링크 안전 fallback (ADR-0099)
+- CREATE_NEW no overwrite, staged payload sync→valid magic→sync, incomplete reservation 거부(빈 file 자동 초기화 금지), source 보존. JVM35 journal/managed/history PASS, native29 brush/session/journal PASS. Android app-private runtime 대기, 일반 Studio/format 불변.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
+
+## 2026-12-29 private deterministic stamp RNG skip (ADR-0100)
+- 기본 public render 및 Pencil/Texture grain seed exact, private vector/raster deterministic brush만 unused RNG skip. Native102 PASS.
+- 240 raster edits×3 exact journal/pixels cum allocation 11MB 감소; 10K actual 24pt/1000 hotspot cold 12 frames×3 exact p95 391–416→263–313ms, cum allocation 13MB 감소. 100K/10K hotspot 8 cold exact p50 1.739→1.666s, p95 2.567→2.568s (불변), cum allocation 69.6MB 감소. S펜·Android CI 미검증.
+
+## 2026-12-29 cold canonical vector tile 병렬 파이프라인 (ADR-0101)
+- 선택형(기본 OFF) 두 helper 독립 scratch, owner SQL 순차·raw page 1MiB·queue 1개/worker, 취소·join 및 canonical order publish. bound mixed opt-in 연결. 기존 warm/history/normal Studio 불변.
+- 실제 10K distinct 24pt/1K hotspot cold 12 frames×3 exact p95 478–547→193–223ms, 100K/10K hotspot 8 frames×2 exact p95 2683–2693→1367–1452ms. owner alloc만 측정(총 RSS 아님), 실제 S펜 10ms 미검증.
+- 최종 native API35 105 regression tests PASS, prefetch union/late cancel/warm reuse/bound mixed reopen pixel exact, AndroidTest 직접 compile PASS.
+
+## 2026-12-29 exact durable vector tile snapshot (ADR-0102)
+- 선택형 bound UUID·durable receipt·renderer ABI/SDK·SHA256, 최대32 canonical tile, stale/foreign/corrupt 거부, healthy close 저장. Native108 PASS; AndroidTest compile PASS.
+- 실제 100K 24pt/10K hotspot previously rendered 4 views(16 tiles) 3회 reopen, exact pixels, full baseline 4.46–4.80s→29.89–30.25ms. 첫 복원 21–26ms, 나머지 .56–6.96ms, save47.77ms/4.19MB. 물리 pen/미표시 영역 cold 아님.
+- 이전 #112 reverse 100K p95 2.54→1.53/2.73→1.35s 확인, 10K p95 first-order bias 명시. Adjacent union p95 inconsistent, full revert.
+
+## 2026-12-29 lazy exact derived vector tile snapshot (ADR-0103)
+- 선택형 v2 작은 체크섬 index + tile별 SHA256, 요청 영역만 읽기, payload 손상 tile만 재렌더, 미방문 tile 보존 및 새 sidecar index 갱신. Native API35 111 PASS; 실기기 미검증.
+- 최종 실제 100K 24pt/10K hotspot 3회 reopen: 첫 7.58/9.04/8.67ms, 총 24.43/29.87/29.47ms (cold 4.70/5.38/5.07s), 12개 view 모두 exact. 앞선 동시 compile run 첫 14.39/8.06/12.02ms였으므로 항상 10ms 미만이라고 주장하지 않음. 저장22.54ms/4,195,272B, AndroidTest 직접 compile PASS.
+
+## 2026-12-29 local edit 이후 정확한 derived tile 보존 (ADR-0104)
+- 기존 same-session dirty proof가 겹치지 않는 타일만 재사용 및 새 receipt sidecar 저장. 겹침/expired/corrupt/stale는 기존 fallback. 최대 128 MRU 후보 및 4 revision memo, 32 tile/8MiB cap 유지.
+- Native API35 113 PASS, direct AndroidTest compile PASS. 실제 100K distinct 24pt/10K hotspot, far append 1회 후 이전 4 view(16 tiles) 재개 exact 12/12. stale fallback 4.43–4.89s→22.62–27.25ms 전체, 최초 5.84–8.41ms, retag 32.45ms/4.19MB. 물리 스타일러스·새 영역 미검증.
+
+## 2026-12-29 실제 수백만 벡터 획 부하 검증 (ADR-0105)
+- Native API35, #115 소스: 40K 실제 24점 distinct 100만/200만, DB939.32MB/1880.38MB, count/quick_check 및 4/4 pixel parity. 200만 2만 hotspot cold p95 3831.15→2365.41ms. 밀집 최초 렌더 아직 10ms 미달.
+- Bound history 실제 100만+1 stroke, undo/redo 4.89/0.84ms, 3×4 재개 exact, first 5.98–8.43ms, 전체 view 4.70–10.22ms, host peak RSS 689580KiB. 실제 물리 S펜·전체 앱/비제한 history 아님.
+
+## 2026-12-29 선택형 무손실 compact vector payload (ADR-0106)
+- 새 standalone private AVL2/AVR2만 명시 선택; V1 legacy fallback, strict CRC/length/flags/UTF8/finite/count 검증, conservative rawBytes charge. 기존 DB·일반 Studio 변경 없음.
+- 100K distinct 24pt 3회 동일 source A/B, DB93,655,040→57,114,624B (39.0% 절감), append 약12–13% 개선, 8/8×3 pixel parity 및 10,075 queried records exact, DB count/quick_check. Owner-thread cumulative alloc 87–88% 감소; cold p95 mixed.
+- Native119 및 추가 mixed fallback regression 통과, AndroidTest compile PASS. 대형 부하와 실제 Android CI 진행 중.
+- 실제 compact 500만 distinct×24점(1.2억 좌표), 40K no-history/10K hotspot, DB2,881,253,376B, insert384.99s, COUNT/quick_check, cold pair exact4/4 p95 2633.17→1552.63ms, host child peak629664KiB. 1000만 저장량 약5.76GB는 선형 추정; 더 큰 테스트 볼륨에서 실제 검증 예정.
+- 최종 stable tool-code/charge golden 및 mixed fallback 포함 Native120 PASS. 1000만 테스트용 workspace volume 실측 가능 공간 확인; 실기기 검증 아님.
+
+## 2026-12-29 신규 ordered bound compact vector 연결 (ADR-0107)
+- 명시 신규 AMB5/AVH5, 기존 ordered AMB4/AVH4 유지. Wrong mode read-only preflight, source/receipt exact, old 파일 migration 없음.
+- Native122 PASS (synthetic raster counterpart baseline1로 정정), direct AndroidTest compile PASS. 실제 100K 24pt ordered mixed 4+8 composite exact, COUNT/quick_check, ink DB110,821,376→65,335,296B. 128-record batch history128→67 (동일 64MiB conservative charge; 단일 획 max128 유지, bulk 보존량 차이). Global mixed undo/실기기 미검증.
+
+## 2026-12-29 optimized debug mixed lab 통합 및 resume test (ADR-0108)
+- 기존 debug path 유지, explicit optimized Intent 신규 별도 AMB5 + cold parallel/derived snapshot. 예상 mode 사전 reject, 실제 restored tile 수 표시. 기존 Android UI smoke 유지 + optimized actual touch/healthy close/cached reopen CI 추가.
+- Native123 PASS, AndroidTest 및 Activity 직접 compile/Python syntax PASS. 20K synthetic checkpoint 10K→20K deterministic resume, COUNT/quick_check, 4/4 exact. 실제 Android emulator UI 검증 대기.
+
+## 2026-12-29 dense cold metadata plan (ADR-0109)
+- Private opt-in: bounded per-tile sequence/raw plan, existing page byte and entry caps, overflow/stale/cancel checks, no file or normal Studio change. Direct native 101 tests + Android test compile PASS. 100K & 1M distinct ×24pt/10K hotspot, 8 paired exact frames each, COUNT & quick_check OK; isolated paging p95 115.67→57.68 / 147.16→86.73ms, full viewport p95 1434.48→1273.30 / 1386.52→1331.57ms. Earlier 10M compact standalone result recorded in ADR, not a plan benchmark. Android CI/device/release pending; physical latency not established.
+
+## 2026-12-29 adjacent cold shared paging (ADR-0110)
+- Same layer/margin + edge-adjacent only, one bounded metadata plan and immutable decoded pages, exact crop overlap filters. Row wrap falls back. Native 102 tests and device test compile PASS; 100K+1M paired exact pixels/count/quick_check, owner allocations ~15% lower, full p95 1401→1359 / 1441→1415ms. Android CI pending.
+
+## 2026-12-29 vector prepared append (ADR-0111)
+- Per-batch reused SQLite INSERT statements only in private compact mode. Same outer transaction, row/receipt/history semantics. Native103 and direct Android source compile PASS. Two paired 100K repeats, 1M actual disk pair all exact SQL row/payload/index values and COUNT/quick_check/4 exact frames. 1M owner allocation -26.8%, disk append 155.0→152.9s; not physical input latency. Device and release CI pending.
+
+## 2026-12-29 reuse compact encoder (ADR-0112)
+- Append-scoped bounded wire/output buffers and reset zlib/CRC, independently owned final payload; legacy fallback and byte format unchanged. Native107 + Android test compile PASS; two paired100K and actual disk1M pairs exact SQL rows/index/BLOB, COUNT/quick_check plus 4 exact frames. 1M owner allocation -46.6%, append disk time +1.0%, adopt for allocation reduction not speed. Android CI pending.

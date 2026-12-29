@@ -1,0 +1,15 @@
+# ADR-0112: Reuse compact vector encoder scratch inside append batches
+
+## Context
+AVR2's compact record wire format is byte-exact, CRC checked and bounded. At large append counts the old path creates a fresh raw stream copy, raw-sized compression output, Deflater and CRC for each record. Reuse those resources at the batch's existing single-owner boundary without changing format or durability.
+
+## Decision
+Opt-in new compact stores use one append-scoped encoder. A bounded exact-size wire sink grows its capacity at most to MAX_RAW, resets its position and limit for every record, and verifies the emitted size. DataOutputStream retains the identical field layout. Deflater(BEST_SPEED) is reset per record, compresses exactly the current raw length into an independently bounded scratch array, and the final Packed is always separately allocated; checksum covers exactly the active bytes. CRC state resets per record. Unsupported shapes still use the same validated fallback codec. The resource belongs to one thread and is closed before the transaction ends, including exception/rollback paths. No scratch alias escapes into the store or history. Baseline option preserves the independently allocating implementation. No file, receipt, history, durability, budget or normal Studio change.
+
+## Verification
+- Direct native 107 relevant tests PASS, including varying raw/rendered length and flags, exact compressed wire bytes, retained prior output independence, oversized fallback, and closed-workspace guard. AndroidTest compile PASS; actual Android wire parity and rollback/pixel device test added, CI required.
+- 100K distinct ×24 points, fixed 10K hotspot, alternating paired writes both using prepared SQL. Both 57,114,624 byte databases; all 100,000 stroke rows including exact BLOBs and all 150,969 cell rows match. SQL COUNT/quick_check and 4 paired exact pixels PASS on two opposite order runs. First append total 6895.07→6622.91ms; p50 7.972→7.818, p95 12.809→12.354; owner cumulative allocations 584,619,688→310,756,768 bytes. Reverse total 7323.97→7070.53ms; p50 8.749→8.360, p95 14.152→13.256; owner allocations 608,065,640→344,192,368 bytes. 43–47% lower allocation, modest append improvement. Not RSS or total process memory.
+- 1M distinct ×24-point, 2×573,861,888 byte compact stores on dedicated cloud disk. Total append 144,830.75→146,343.94ms (+1.0%), batch p50 17.444→17.543ms, p95 25.869→26.387ms. Owner cumulative allocations 5,791,120,224→3,090,659,712 bytes (46.6% lower). Every 1,000,000 stroke row (including exact compressed BLOB) and 1,508,983 spatial cell rows equal, 4 paired exact pixel frames, COUNT/quick_check and JUnit PASS (433.28s total). Adopt as allocation-pressure reduction, not a proven disk-latency improvement; measured disk timing was slightly slower.
+- No physical S Pen/10ms claim. Normal app capacity remains unchanged.
+
+Reproduce `tools/raster/DiskVectorReusableEncoderProbe.kt`, count=100000, samples=4, reverse false/true; use dedicated disk for 1M paired stores.
