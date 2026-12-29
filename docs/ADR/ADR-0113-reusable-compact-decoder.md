@@ -1,0 +1,12 @@
+# ADR-0113: bounded page-scoped compact vector decoder
+
+## Decision
+Reuse bounded temporary decompression and telemetry buffers for a compact-only page or admitted cold union. The owner is the current synchronous store reader and `use` closes the native Inflater even on exceptions and cancellation. The inflater and CRC are initialized only on a compact decode, reset before use, and returned StrokeRecords own their point/style lists. Uncompressed data is copied into scratch only within the exact declared size. CRC and the input stream use the active range; trailing bytes, bad flags, insufficient input, charge mismatch and invalid points are still rejected. Legacy AVR1 data continues through the unchanged legacy codec. No change to database schema, packed bytes, receipts, history or limits.
+
+## Alternatives
+A store-global or thread-local inflater would complicate ownership/cancellation and retain resources, so use page/union lifetime. A/B switch disables only reuse and preserves the query/paint plan. Avoid claiming speed improvements when timings vary; cumulative owner allocations are not RSS or physical input latency.
+
+## Verification
+- Native API35 tests: 108 passed, including variable-length compressed and raw records, malformed-then-valid reset, retained decoded results, and legacy fallback. AndroidTest source compiled (not device runtime). Page tests compare ordinary and planned page modes against the same records.
+- 100K distinct 24-point records, 10K hotspot, 40K canvas: 8 paired cold views pixel-exact, SQLite COUNT/quick_check passed. Reused vs baseline cumulative owner allocations 201,859,200→153,620,928 bytes (23.9% lower); isolated planned paging 111,244,632→82,340,704 (26.0% lower). Full median 1268.13→1299.39 ms, p95 1613.49→1501.84 ms. Isolated median 71.98→74.48 ms, p95 80.68→90.47 ms. No proven speed improvement.
+- 1M distinct records on actual workspace disk (573,861,888 bytes, 139.0s initial population), 24 points/record and same 10K hotspot: 8 paired cold views pixel-exact, SQL COUNT and quick_check correct. Isolated planned page scan p50 73.12→63.19ms, p95 94.77→79.40ms, owner cumulative allocation 119,708,224→88,603,336 (~26.0% lower). Full cold p50 1305.59→1285.68ms, p95 1547.92→1519.65ms; allocation 220,463,792→167,900,920 (~23.8% lower). Allocation benefit replicated. Speed varies by fixture/host and dense cold rendering remains far above 10ms. Adopt compact-only reuse for memory pressure reduction; normal Studio and physical S Pen measurements remain unverified.
