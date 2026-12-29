@@ -1254,8 +1254,22 @@ class DeviceDiskVectorTest {
             }
             DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
                 val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=cache)
+                val expectedQuarter=IntArray(256*256){i->expected[(i/256)*512+i%256]}
+                assertArrayEquals(expectedQuarter,v.render("v",0,0,256,256,1024,1024).consume())
+                assertEquals(1,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+                val mtime=cache.lastModified()
+                assertTrue(v.persistCurrentTiles());assertEquals(mtime,cache.lastModified())
                 assertArrayEquals(expected,v.render("v",0,0,512,512,1024,1024).consume())
                 assertEquals(4,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+            }
+            java.io.RandomAccessFile(cache,"rw").use { file->
+                val offset=file.length()-100
+                file.seek(offset);val value=file.read();file.seek(offset);file.write(value xor 1)
+            }
+            DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+                val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=cache)
+                assertArrayEquals(expected,v.render("v",0,0,512,512,1024,1024).consume())
+                assertEquals(3,v.lastRestoredSnapshotTiles);assertEquals(1,v.lastRenderedTiles)
                 s.append(listOf(rows.first().copy(strokeId="new-snapshot-receipt")))
             }
             DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
@@ -1264,7 +1278,7 @@ class DeviceDiskVectorTest {
                 assertArrayEquals(fresh.render("v",0,0,512,512,1024,1024).consume(),v.render("v",0,0,512,512,1024,1024).consume())
                 assertEquals(0,v.lastRestoredSnapshotTiles);assertTrue(v.lastRenderedTiles>0)
             }
-            Log.i("ArtiumDeviceTest","bound vector derived tile snapshot exact reopen and stale receipt rejected")
+            Log.i("ArtiumDeviceTest","bound vector derived tile snapshot exact lazy reopen, corrupt tile fallback and stale receipt rejected")
         } finally { dir.deleteRecursively() }
     }
 }

@@ -251,3 +251,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0101: opt-in two cold vector workers reduce 100K/10K hotspot cold p95 to ~1.37–1.45s, still far above 10ms. Additional scratch and bounded pages; actual device memory/latency unverified, normal mode unchanged.
 
 - ADR-0102: derived exact receipt snapshot optional/default OFF, <=8MiB raw retained file. Already-painted 16 tiles loaded collectively, first restore 21–26ms, subsequent 0.56–6.96ms; unseen cold tiles and physical S펜 remain separate; hostile direct DB modification outside receipt proof.
+
+- ADR-0103: 선택형 derived snapshot v2는 요청 tile만 읽고 검증한다. 기존 v1은 원본 artwork 변경 없이 재생성된다. 미캐시 영역, 물리 S펜은 별도이며 32 tile 한도는 변하지 않는다.
