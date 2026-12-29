@@ -159,6 +159,7 @@ internal class MixedLargeViewport(
 
     /** The caller binds the intended stores; only layout dimensions and referenced raster IDs are known here. */
     internal fun persistVectorTiles()=viewport.persistCurrentTiles()
+    internal fun restoredVectorTiles()=viewport.lastRestoredSnapshotTiles
 
     fun render(layout:MixedLayerLayout,left:Int,top:Int,width:Int,height:Int,
                background:Int=0,isCurrent:()->Boolean={true}):Bitmap {

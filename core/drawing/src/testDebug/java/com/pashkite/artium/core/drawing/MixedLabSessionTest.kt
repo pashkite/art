@@ -94,4 +94,41 @@ class MixedLabSessionTest {
         }
     }
 
+    @Test fun optimizedDebugLabUsesOnlyNewCompactPairAndRestoresDerivedTiles() {
+        val path=File(folder.root,"optimized.mixlab");val original=File(folder.root,"legacy.mixlab")
+        fun sample(id:String,x:Float,y:Float,color:Long):StrokeRecord {
+            val pts=listOf(Vec2(x,y),Vec2(x+80,y+30))
+            return StrokeRecord(id,"ignored",pts.mapIndexed{i,p->RawStylusPoint(p.x,p.y,i*8L,1f,0f,0f,StylusToolType.STYLUS)},
+                pts,StrokeStyle("round",BrushType.ROUND_BRUSH,brushVersion=2,colorArgb=color,sizePx=8f),createdAtMs=0)
+        }
+        fun frame(s:MixedLabSession,x:Int):IntArray {
+            val b=s.render(x,0);return try{pixels(b)}finally{b.recycle()}
+        }
+        lateinit var expected:IntArray;lateinit var far:IntArray
+        MixedLabSession.open(original).use{a->
+          MixedLabSession.open(path,optimized=true).use{b->
+            for(s in listOf(a,b)){
+                s.append(MixedLabSession.Mode.RASTER,sample("paint",40f,50f,0xff1976d2))
+                s.append(MixedLabSession.Mode.VECTOR,sample("ink",220f,270f,0xff202124))
+                s.append(MixedLabSession.Mode.VECTOR,sample("far",590f,90f,0xff202124))
+            }
+            expected=frame(a,0);far=frame(a,512)
+            assertArrayEquals(expected,frame(b,0));assertArrayEquals(far,frame(b,512))
+          }
+        }
+        assertTrue(File(path,"vector.vtc").length()>0)
+        val oldBinding=File(original,"binding.amb").readBytes();val newBinding=File(path,"binding.amb").readBytes()
+        val oldVector=File(original,"ink.avdb").readBytes();val newVector=File(path,"ink.avdb").readBytes()
+        assertTrue(runCatching{MixedLabSession.open(original,optimized=true).close()}.isFailure)
+        assertTrue(runCatching{MixedLabSession.open(path).close()}.isFailure)
+        assertArrayEquals(oldBinding,File(original,"binding.amb").readBytes())
+        assertArrayEquals(newBinding,File(path,"binding.amb").readBytes())
+        assertArrayEquals(oldVector,File(original,"ink.avdb").readBytes())
+        assertArrayEquals(newVector,File(path,"ink.avdb").readBytes())
+        MixedLabSession.open(path,optimized=true).use{b->
+            assertArrayEquals(expected,frame(b,0));assertTrue(b.restoredVectorTiles()>0)
+            assertArrayEquals(far,frame(b,512))
+        }
+    }
+
 }

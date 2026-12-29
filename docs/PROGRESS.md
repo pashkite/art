@@ -799,3 +799,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 신규 ordered bound compact vector 연결 (ADR-0107)
 - 명시 신규 AMB5/AVH5, 기존 ordered AMB4/AVH4 유지. Wrong mode read-only preflight, source/receipt exact, old 파일 migration 없음.
 - Native122 PASS (synthetic raster counterpart baseline1로 정정), direct AndroidTest compile PASS. 실제 100K 24pt ordered mixed 4+8 composite exact, COUNT/quick_check, ink DB110,821,376→65,335,296B. 128-record batch history128→67 (동일 64MiB conservative charge; 단일 획 max128 유지, bulk 보존량 차이). Global mixed undo/실기기 미검증.
+
+## 2026-12-29 optimized debug mixed lab 통합 및 resume test (ADR-0108)
+- 기존 debug path 유지, explicit optimized Intent 신규 별도 AMB5 + cold parallel/derived snapshot. 예상 mode 사전 reject, 실제 restored tile 수 표시. 기존 Android UI smoke 유지 + optimized actual touch/healthy close/cached reopen CI 추가.
+- Native123 PASS, AndroidTest 및 Activity 직접 compile/Python syntax PASS. 20K synthetic checkpoint 10K→20K deterministic resume, COUNT/quick_check, 4/4 exact. 실제 Android emulator UI 검증 대기.

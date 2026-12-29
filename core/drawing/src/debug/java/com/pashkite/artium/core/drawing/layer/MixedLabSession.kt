@@ -13,10 +13,12 @@ class MixedLabSession private constructor(private val document:BoundMixedDocumen
     companion object {
         const val DOCUMENT_SIDE=40_000
         const val VIEW_SIDE=512
-        fun open(directory:File):MixedLabSession {
+        fun open(directory:File,optimized:Boolean=false):MixedLabSession {
             require(!Files.isSymbolicLink(directory.toPath()))
-            val doc=if(directory.exists()) BoundMixedDocument.open(directory)
-                else BoundMixedDocument.create(directory,DOCUMENT_SIDE,DOCUMENT_SIDE)
+            val doc=if(directory.exists()) BoundMixedDocument.open(directory,parallelVectorColdTiles=optimized,
+                    persistVectorTiles=optimized,expectedCompactMode=optimized)
+                else BoundMixedDocument.create(directory,DOCUMENT_SIDE,DOCUMENT_SIDE,ordered=optimized,
+                    parallelVectorColdTiles=optimized,persistVectorTiles=optimized,compactVectorPayload=optimized)
             try {
                 val layout=doc.snapshot()
                 require(layout.width==DOCUMENT_SIDE && layout.height==DOCUMENT_SIDE)
@@ -40,5 +42,6 @@ class MixedLabSession private constructor(private val document:BoundMixedDocumen
     }
 
     fun render(x:Int,y:Int,isCurrent:()->Boolean={true}):Bitmap=document.render(x,y,VIEW_SIDE,VIEW_SIDE,isCurrent=isCurrent)
+    fun restoredVectorTiles():Int=document.restoredVectorTiles()
     override fun close()=document.close()
 }

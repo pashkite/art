@@ -31,6 +31,7 @@ internal class CachedMixedViewport(
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends,verifiedStoreIds=verifiedStoreIds,parallelVectorColdTiles=parallelVectorColdTiles,vectorSnapshotFile=vectorSnapshotFile)
     internal fun persistVectorTiles()=renderer.persistVectorTiles()
+    internal fun restoredVectorTiles()=renderer.restoredVectorTiles()
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
         val right get()=x+w
         val bottom get()=y+h

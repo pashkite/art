@@ -66,15 +66,18 @@ def select_mode(nodes, key, expected):
     raise RuntimeError("Mode selection did not reach " + expected + ": " + repr(mode))
 
 
-def launch():
-    print(adb("shell", "am", "start", "-W", "-n", COMPONENT))
+def launch(optimized=False):
+    args = ["shell", "am", "start", "-W", "-n", COMPONENT]
+    if optimized:
+        args += ["--ez", "optimized", "true"]
+    print(adb(*args))
     return wait("준비 완료")
 
 
-def main(apk):
+def main(apk, optimized=False):
     print(adb("install", "-r", apk))
     adb("shell", "am", "force-stop", PACKAGE)
-    nodes, baseline = launch()
+    nodes, baseline = launch(optimized)
     assert baseline[0] == 0, baseline  # fresh CI environment, never clear user data
     cx, cy = center(nodes["mixed_lab_surface"])
     adb("shell", "input", "swipe", str(cx-80), str(cy-40), str(cx-15), str(cy-40), "300")
@@ -103,15 +106,33 @@ def main(apk):
     tap(nodes, "mixed_lab_origin")
     nodes, returned = wait("이동 완료", "X 0 / Y 0")
     assert returned == mixed
+    if optimized:
+        # Only this fresh CI emulator: exit via Activity so the owner can
+        # publish its optional derived snapshot. Wait for successful close.
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            log = adb("logcat", "-d", "-s", "ArtiumMixedLab:I")
+            if "optimized lab healthy close" in log:
+                adb("shell", "run-as", PACKAGE, "ls", "-l", "files/bound-optimized-canvas.mixlab/vector.vtc")
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Optimized lab did not close cleanly")
     adb("shell", "am", "force-stop", PACKAGE)
-    nodes, reopened = launch()
+    nodes, reopened = launch(optimized)
+    if optimized:
+        status = nodes["mixed_lab_status"]["text"]
+        match = re.search(r"restored (\d+)", status)
+        assert match and int(match.group(1)) > 0, status
     assert reopened == mixed
     tap(nodes, "mixed_lab_pan")
     nodes, restored = wait("이동 완료", "X 512 / Y 0")
     assert restored == far
-    print(f"40K mixed lab raster/vector actual touch, queued strokes, pan and reopen pixelIdentical=true: {mixed}")
+    marker = "40K optimized mixed lab actual touch, cached reopen pixelIdentical=true" if optimized else "40K mixed lab raster/vector actual touch, queued strokes, pan and reopen pixelIdentical=true"
+    print(f"{marker}: {mixed}")
     adb("shell", "am", "force-stop", PACKAGE)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], optimized="--optimized" in sys.argv[2:])

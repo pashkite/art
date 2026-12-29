@@ -261,3 +261,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0106: lossless compact mode는 새 standalone no-history lineart만, 기존 파일 기본형과 bound history 미적용. 실제 100K cold tail mixed; 39% 저장·87–88% 누적 owner allocation 감소는 실기기 RSS/펜 입력과 다름.
 
 - ADR-0107: 신규 AMB5 compact ordered의 대량 128-record batch는 보수적 charge로 actual 이력 67 vs 기존128; 동일 64MiB/128 actions 제한, 단일 획 max 설정 유지. Global mixed undo와 일반 Studio·실기기 미완료.
+
+- ADR-0108: optimized 모드는 debug-only 개인 실험 폴더, 실제 release Studio/physical latency/global history 아님. CI optimized touch/cache reopen runtime 확인 필요.

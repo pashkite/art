@@ -38,6 +38,7 @@ internal class BoundMixedDocument private constructor(
         val ordinal=MixedOrdering.validatePair(raster,vector)
     }
     internal fun orderedOrdinal():Long? { checkOwner();return orderedPair?.ordinal }
+    internal fun restoredVectorTiles():Int { checkOwner();return viewport.restoredVectorTiles() }
     private fun checkOwner() { check(!closed && !poisoned && Thread.currentThread()===owner) }
     private fun receipts()=receiptState(raster,vector)
 
@@ -213,10 +214,11 @@ internal class BoundMixedDocument private constructor(
 
         /** Validate both identities under the layout lock before either writable
          * store is opened; a wrong pair cannot trigger raster tail recovery. */
-        fun open(path:File,parallelVectorColdTiles:Boolean=false,persistVectorTiles:Boolean=false):BoundMixedDocument {
+        fun open(path:File,parallelVectorColdTiles:Boolean=false,persistVectorTiles:Boolean=false,expectedCompactMode:Boolean?=null):BoundMixedDocument {
             directory(path)
             val bindingPath=fixed(path,"binding.amb")
             val binding=readBinding(bindingPath)
+            require(expectedCompactMode==null || binding.compactVectorPayload==expectedCompactMode) { "Unexpected private compact mode" }
             val paint=fixed(path,"paint.atj");val ink=fixed(path,"ink.avdb")
             val layout=MixedLayerLayoutFile.open(path)
             var raster:SparseTileJournal?=null;var vector:DiskVectorStrokeStore?=null

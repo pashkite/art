@@ -395,3 +395,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 - Compact 1000만 실측: tools/raster/DiskVectorCompactScaleProbe.kt, count=10000000, artium.compact.dbGiB=8, samples=4; 충분한 workspace test volume(java.io.tmpdir)만 사용, quota/free-space guard 유지. 결과 COUNT/quick_check/pixel exact/host RSS와 실제 S펜 구분.
 
 - ADR-0107: AMB5/AVH5 Android runtime CI 및 ordered pair global history 설계 별도. 기존 format과 128/64MiB 이력 예산 불변; batch 보존량 tradeoff 명시.
+
+- ADR-0108: optimized debug 실제 emulator touch/재개 restored>0 검증. 1000만 장시간 synthetic test 중단 시 동일 명시 경로의 검증된 prefix만 resume probe로 계속; 사용자 문서 금지.

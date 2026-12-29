@@ -41,6 +41,7 @@ class MixedCanvasLabActivity : Activity() {
     private fun inputAllowed()=ready && !busy && !disposed && !poisoned.get() &&
         pending.size<MAX_PENDING && pendingPointCount<MAX_PENDING_POINTS
     private var ready=false
+    private var optimizedLab=false
     private var mode=MixedLabSession.Mode.RASTER
     private var originX=0
     private var originY=0
@@ -51,6 +52,7 @@ class MixedCanvasLabActivity : Activity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        optimizedLab=intent.getBooleanExtra(EXTRA_OPTIMIZED,false)
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
@@ -61,7 +63,7 @@ class MixedCanvasLabActivity : Activity() {
                     insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
             v.setPadding(b.left,b.top,b.right,b.bottom); insets
         }
-        root.addView(TextView(this).apply { text="40,000 × 40,000 · 혼합 채색·선화 Lab"; textSize=20f; setTextColor(Color.BLACK) })
+        root.addView(TextView(this).apply { text=if(optimizedLab)"40,000 × 40,000 · 최적화 혼합 Lab" else "40,000 × 40,000 · 혼합 채색·선화 Lab"; textSize=20f; setTextColor(Color.BLACK) })
         status=TextView(this).apply {
             text="준비 중"; contentDescription="mixed_lab_status"; setTextColor(Color.BLACK)
             textSize=12f
@@ -133,7 +135,8 @@ class MixedCanvasLabActivity : Activity() {
             bytes.asIntBuffer().put(pixels)
             val hash=digest.digest(bytes.array()).joinToString("") { "%02x".format(it.toInt() and 255) }
             if(!isCurrent()) throw CancellationException("Superseded lab diagnostic")
-            return FrameInfo(bitmap,"X $ox / Y $oy · pixels $nonempty · SHA $hash · blue $blue · ink $ink · saved $sequence · view ${renderMs.toInt()}ms")
+            val cacheDetail=if(optimizedLab)" · restored ${s.restoredVectorTiles()}" else ""
+            return FrameInfo(bitmap,"X $ox / Y $oy · pixels $nonempty · SHA $hash · blue $blue · ink $ink · saved $sequence · view ${renderMs.toInt()}ms$cacheDetail")
         } catch(t:Throwable) { bitmap.recycle();throw t }
     }
 
@@ -155,7 +158,8 @@ class MixedCanvasLabActivity : Activity() {
         busy=true;updateButtons();status.text="$label 중"
         worker.execute {
             try {
-                val s=session ?: MixedLabSession.open(File(filesDir,"bound-canvas.mixlab")).also { session=it }
+                val directory=File(filesDir,if(optimizedLab)"bound-optimized-canvas.mixlab" else "bound-canvas.mixlab")
+                val s=session ?: MixedLabSession.open(directory,optimized=optimizedLab).also { session=it }
                 val result=frame(s,ox,oy,seq){true}
                 runOnUiThread {
                     if(disposed) { result.bitmap.recycle();return@runOnUiThread }
@@ -209,7 +213,13 @@ class MixedCanvasLabActivity : Activity() {
     override fun onDestroy() {
         disposed=true
         surface.frame=null
-        worker.execute { session?.close(); session=null }
+        worker.execute {
+            val closing=session
+            try {
+                closing?.close()
+                if(optimizedLab && closing!=null) android.util.Log.i("ArtiumMixedLab","optimized lab healthy close")
+            } finally {session=null}
+        }
         worker.shutdown()
         super.onDestroy()
     }
@@ -311,6 +321,7 @@ class MixedCanvasLabActivity : Activity() {
         }
     }
     companion object {
+        const val EXTRA_OPTIMIZED="optimized"
         private const val MAX_PENDING=8
         private const val MAX_PENDING_POINTS=32_768
         private const val DOC=MixedLabSession.DOCUMENT_SIDE
