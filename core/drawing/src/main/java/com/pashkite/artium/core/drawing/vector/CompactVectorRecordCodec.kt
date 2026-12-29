@@ -65,8 +65,53 @@ internal object CompactVectorRecordCodec {
         else->error("Unknown compact vector tool code")
     }
 
+    /** Append-scoped reusable exact wire buffer and zlib state. All published
+     * payloads are independently allocated; the scratch arrays never escape.
+     * No global/thread-local native resource or persistent format change. */
+    internal class Encoder:java.io.Closeable {
+        private val owner=Thread.currentThread()
+        private var closed=false
+        private val sink=WireBuffer()
+        private var compressed=ByteArray(0)
+        private val codec=Deflater(Deflater.BEST_SPEED)
+        private val crc=CRC32()
+        private fun current()=check(!closed && owner===Thread.currentThread())
+        internal fun start(size:Int):java.io.OutputStream {current();sink.reset(size);return sink}
+        internal fun raw(size:Int):ByteArray {current();return sink.exact(size)}
+        internal fun output(size:Int):ByteArray {
+            current();require(size in 1..MAX_RAW)
+            if(compressed.size<size) compressed=ByteArray(minOf(MAX_RAW,maxOf(size,compressed.size*2)))
+            return compressed
+        }
+        internal fun compressor():Deflater {current();codec.reset();return codec}
+        internal fun checksum(raw:ByteArray,size:Int):Int {current();crc.reset();crc.update(raw,0,size);return crc.value.toInt()}
+        fun tryEncode(record:StrokeRecord):VectorRecordCodec.Packed? {
+            current();return tryEncodeInternal(record,this)
+        }
+        override fun close() {check(owner===Thread.currentThread());if(!closed){closed=true;codec.end()}}
+    }
+
+    private class WireBuffer:java.io.OutputStream() {
+        private var data=ByteArray(0)
+        private var limit=0
+        private var position=0
+        fun reset(size:Int) {
+            require(size in 1..MAX_RAW)
+            if(data.size<size) data=ByteArray(minOf(MAX_RAW,maxOf(size,data.size*2)))
+            limit=size;position=0
+        }
+        override fun write(value:Int) {check(position<limit);data[position++]=value.toByte()}
+        override fun write(bytes:ByteArray,off:Int,len:Int) {
+            require(off in 0..bytes.size && len in 0..bytes.size-off)
+            check(len<=limit-position)
+            bytes.copyInto(data,position,off,off+len);position+=len
+        }
+        fun exact(size:Int):ByteArray {check(size==limit && position==limit);return data}
+    }
+
     /** Unsupported size/shape falls back to the proven legacy codec. */
-    fun tryEncode(r:StrokeRecord):VectorRecordCodec.Packed? {
+    fun tryEncode(r:StrokeRecord):VectorRecordCodec.Packed?=tryEncodeInternal(r,null)
+    private fun tryEncodeInternal(r:StrokeRecord,workspace:Encoder?):VectorRecordCodec.Packed? {
         val n=r.rawPoints.size;val m=r.renderedPoints.size;val w=r.vectorWidths.size;val c=r.clipPolygon.size
         if(listOf(n,m,w,c).any {it>MAX_COUNT})return null
         if(r.rawPoints.any {!it.x.isFinite()||!it.y.isFinite()||!it.pressure.isFinite()||!it.tilt.isFinite()||!it.orientation.isFinite()} ||
@@ -85,7 +130,8 @@ internal object CompactVectorRecordCodec {
         if(rawSize !in 1..MAX_RAW.toLong())return null
         val budget=charge(rawSize.toInt(),n,m,w,c)
         if(budget>MAX_RAW)return null
-        val sink=ByteArrayOutputStream(rawSize.toInt())
+        val size=rawSize.toInt()
+        val sink=workspace?.start(size) ?: ByteArrayOutputStream(size)
         DataOutputStream(sink).use {out->
             out.bytes(id);out.bytes(layer);out.bytes(style)
             out.writeLong(r.createdAtMs);out.writeBoolean(r.isAutoCorrected);out.writeBoolean(r.isVector)
@@ -107,16 +153,17 @@ internal object CompactVectorRecordCodec {
             out.writeInt(w);for(v in r.vectorWidths)out.writeInt(v.toRawBits())
             out.writeInt(c);for(p in r.clipPolygon){out.writeInt(p.x.toRawBits());out.writeInt(p.y.toRawBits())}
         }
-        val raw=sink.toByteArray();check(raw.size==rawSize.toInt())
-        val codec=Deflater(Deflater.BEST_SPEED);val output=ByteArray(raw.size)
+        val raw=workspace?.raw(size) ?: (sink as ByteArrayOutputStream).toByteArray().also {check(it.size==size)}
+        val output=workspace?.output(size) ?: ByteArray(size)
+        val codec=workspace?.compressor() ?: Deflater(Deflater.BEST_SPEED)
         val len:Int;val compressed:Boolean
-        try {codec.setInput(raw);codec.finish();len=codec.deflate(output);compressed=codec.finished()&&len<raw.size}
-        finally {codec.end()}
+        try {codec.setInput(raw,0,size);codec.finish();len=codec.deflate(output,0,size);compressed=codec.finished()&&len<size}
+        finally {if(workspace==null) codec.end()}
         val payload=if(compressed)output else raw
-        val payloadLength=if(compressed)len else raw.size
-        val checksum=CRC32().apply {update(raw)}.value.toInt()
+        val payloadLength=if(compressed)len else size
+        val checksum=workspace?.checksum(raw,size) ?: CRC32().apply {update(raw,0,size)}.value.toInt()
         val bytes=ByteBuffer.allocate(HEADER+payloadLength).putInt(MAGIC)
-            .put(if(compressed)1.toByte()else 0.toByte()).putInt(raw.size).putInt(checksum)
+            .put(if(compressed)1.toByte()else 0.toByte()).putInt(size).putInt(checksum)
             .put(payload,0,payloadLength).array()
         return VectorRecordCodec.Packed(bytes,budget.toInt())
     }

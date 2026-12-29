@@ -41,6 +41,29 @@ class CompactVectorRecordCodecTest {
         assertEquals((-0f).toRawBits(),decoded.renderedPoints.single().x.toRawBits())
     }
 
+    @Test fun reusableEncoderPreservesExactWireBytesAndIndependentResults() {
+        val workspace=CompactVectorRecordCodec.Encoder()
+        val retained=ArrayList<Pair<ByteArray,ByteArray>>()
+        workspace.use { encoder ->
+            repeat(240) { i ->
+                val r=record(i,count=listOf(1,24,96,300)[i%4],same=i%3==0)
+                val old=checkNotNull(CompactVectorRecordCodec.tryEncode(r))
+                val fast=checkNotNull(encoder.tryEncode(r))
+                assertEquals(old.rawBytes,fast.rawBytes)
+                assertArrayEquals(old.bytes,fast.bytes)
+                assertEquals(r,CompactVectorRecordCodec.decode(fast.bytes,fast.rawBytes))
+                if(i%10==0) retained+=fast.bytes to fast.bytes.clone()
+            }
+            val tooLarge=record(400,2000,same=true).copy(vectorWidths=emptyList(),clipPolygon=emptyList())
+            assertNull(encoder.tryEncode(tooLarge))
+            val small=record(401,1,same=true)
+            assertArrayEquals(checkNotNull(CompactVectorRecordCodec.tryEncode(small)).bytes,
+                checkNotNull(encoder.tryEncode(small)).bytes)
+        }
+        retained.forEach { (bytes,expected)->assertArrayEquals(expected,bytes) }
+        assertThrows(IllegalStateException::class.java) { workspace.tryEncode(record(0)) }
+    }
+
     private fun raw(p:ByteArray):ByteArray {
         val b=ByteBuffer.wrap(p);b.int;val flag=b.get().toInt();val size=b.int;b.int
         if(flag==0)return p.copyOfRange(VectorRecordCodec.HEADER,p.size)

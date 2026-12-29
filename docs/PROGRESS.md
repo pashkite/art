@@ -812,3 +812,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 vector prepared append (ADR-0111)
 - Per-batch reused SQLite INSERT statements only in private compact mode. Same outer transaction, row/receipt/history semantics. Native103 and direct Android source compile PASS. Two paired 100K repeats, 1M actual disk pair all exact SQL row/payload/index values and COUNT/quick_check/4 exact frames. 1M owner allocation -26.8%, disk append 155.0→152.9s; not physical input latency. Device and release CI pending.
+
+## 2026-12-29 reuse compact encoder (ADR-0112)
+- Append-scoped bounded wire/output buffers and reset zlib/CRC, independently owned final payload; legacy fallback and byte format unchanged. Native107 + Android test compile PASS; two paired100K and actual disk1M pairs exact SQL rows/index/BLOB, COUNT/quick_check plus 4 exact frames. 1M owner allocation -46.6%, append disk time +1.0%, adopt for allocation reduction not speed. Android CI pending.

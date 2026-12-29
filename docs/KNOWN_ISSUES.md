@@ -269,3 +269,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0110: Dense cold regions still require native painting; shared bounded plan is opt-in and falls back for row-wrap or overflow. No physical S Pen or normal Studio capacity claim.
 
 - ADR-0111: Prepared append reduces owner allocation; full synchronous durable IO remains dominant on actual disk. Normal app capacity and physical 10ms target are unverified.
+
+- ADR-0112: encoder reuse improves cumulative owner allocation; 1M disk append latency slightly regressed in one paired run. Do not present as proven disk speed improvement or normal Studio/S Pen capacity.

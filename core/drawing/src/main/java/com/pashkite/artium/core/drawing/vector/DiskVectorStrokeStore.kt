@@ -462,7 +462,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     }
 
     @Synchronized fun append(records: List<StrokeRecord>,operationId:UUID?=null,counterpart:MixedOrdering.Receipt?=null,
-                             preparedWrites:Boolean=compactPayload) {
+                             preparedWrites:Boolean=compactPayload,reuseCompactEncoder:Boolean=compactPayload) {
         require(records.size in 1..MAX_BATCH)
         var bytes=0
         val layerMargins=HashMap<String,Int>()
@@ -473,11 +473,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             val action=history?.begin().also { committedAction=it }
             val writer=if(preparedWrites) AppendWriter() else null
             try {
+                val encoder=if(compactPayload && reuseCompactEncoder) CompactVectorRecordCodec.Encoder() else null
+                try {
                 for (record in records) {
                     require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
                     val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
                     if (margin!=null) layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
-                    val p=encodeRecord(record); bytes+=p.rawBytes
+                    val p=if(encoder!=null) encoder.tryEncode(record) ?: VectorRecordCodec.encode(record) else encodeRecord(record)
+                    bytes+=p.rawBytes
                     require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
                     val box=bounds(record)
                     if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
@@ -486,6 +489,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     if(writer!=null) writer.index(seq,record.layerId,box) else index(seq,record.layerId,box)
                     if(action!=null) history?.record(action,seq,null,p)
                 }
+                } finally { encoder?.close() }
             } finally { writer?.close() }
             layerMargins.forEach(::raiseLineartMargin)
             if(action!=null) history?.finish(action)

@@ -1188,11 +1188,19 @@ class DeviceDiskVectorTest {
                 rawPoints=pts.mapIndexed { j,p -> RawStylusPoint(p.x,p.y,j*10L,.7f,.2f,.4f,StylusToolType.STYLUS) })
         }
         try {
+            com.pashkite.artium.core.drawing.vector.CompactVectorRecordCodec.Encoder().use { encoder ->
+                for(row in rows) {
+                    val previous=checkNotNull(com.pashkite.artium.core.drawing.vector.CompactVectorRecordCodec.tryEncode(row))
+                    val reused=checkNotNull(encoder.tryEncode(row))
+                    assertEquals(previous.rawBytes,reused.rawBytes);assertArrayEquals(previous.bytes,reused.bytes)
+                }
+            }
             for((file,prepared) in listOf(a to false,b to true)) {
                 DiskVectorStrokeStore.create(file,lineartOnly=true,compactPayload=true).use { store ->
-                    rows.chunked(128).forEach { store.append(it,preparedWrites=prepared) }
+                    rows.chunked(128).forEach { store.append(it,preparedWrites=prepared,reuseCompactEncoder=prepared) }
                     val duplicate=rows.first().copy(strokeId="rollback")
-                    assertTrue(runCatching { store.append(listOf(duplicate,rows.first()),preparedWrites=prepared) }.isFailure)
+                    assertTrue(runCatching { store.append(listOf(duplicate,rows.first()),preparedWrites=prepared,
+                        reuseCompactEncoder=prepared) }.isFailure)
                     fun collect():List<StrokeRecord> {
                         val result=ArrayList<StrokeRecord>();var token:DiskVectorStrokeStore.PageToken?=null
                         do { val page=store.read("pair",token=token);result+=page.records;token=page.next } while(token!=null)
@@ -1207,7 +1215,7 @@ class DeviceDiskVectorTest {
                         DiskVectorViewport(fast).render("pair",0,0,512,512,1024,1024).consume())
                 }
             }
-            Log.i("ArtiumDeviceTest","prepared vector append exact records rollback reopen and canonical pixels")
+            Log.i("ArtiumDeviceTest","prepared vector append and reused compact encoder exact records rollback reopen and canonical pixels")
         } finally {
             for(file in listOf(a,b)) { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
         }
