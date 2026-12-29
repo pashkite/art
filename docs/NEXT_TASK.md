@@ -160,3 +160,5 @@ GitHub Actions 산출물 `Artium-1.0.0-rc2-debug.apk`를 갤럭시 탭에 설치
 
 ## ADR-0039 후속
 CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합. 4K/다층 Undo 왕복의 실기기 시간 및 RSS 측정, 임포트 거부 시 기존 작품 유지 확인. 큰 문서 지원은 저장·표시 타일 이관과 기기 측정 후 별도로 확대.
+
+- ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.
