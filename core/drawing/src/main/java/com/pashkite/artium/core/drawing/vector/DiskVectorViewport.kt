@@ -190,6 +190,18 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         return VectorTileSnapshot.Stamp(id,receipt.sequence,receipt.nonce,abi)
     }
 
+    // Same conservative document-space damage test as the existing warm
+    // tile reuse. A null history is not proof, including expired history.
+    private fun unaffected(key:Key,changes:List<DiskVectorStrokeStore.DirtyRegion>?):Boolean {
+        val left=key.col*SIDE;val top=key.row*SIDE
+        val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
+        return changes!=null && changes.none { region ->
+            region.layer==key.layer && (region.box?.let {
+                it.left<=left+w && it.right>=left && it.top<=top+h && it.bottom>=top
+            } ?: true)
+        }
+    }
+
     private fun restoreSnapshot(revision:Long,state:Long,layer:String,left:Int,top:Int,width:Int,height:Int,
                                 docW:Int,docH:Int,isCurrent:()->Boolean) {
         val path=snapshotFile ?: return
@@ -199,14 +211,16 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             snapshotAttempted=true;snapshotRevision=revision
             snapshotIndex=try { VectorTileSnapshot.readIndex(path,stamp) } catch(_:Exception) { null }
         }
-        // An edit/undo/redo invalidates all saved tiles, even if the local
-        // history state would otherwise permit runtime tile reuse.
-        if(snapshotRevision!=revision) { snapshotIndex=null;rejectedSnapshotKeys.clear();return }
         val index=snapshotIndex ?: return
+        // This index was verified against the exact receipt in this open
+        // session. Subsequent edits can only retain independently proved
+        // unaffected tiles. Across reopen a stale receipt still fails closed.
+        val changes=store.dirtySince(snapshotRevision)
+        if(changes==null) { snapshotIndex=null;rejectedSnapshotKeys.clear();return }
         for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
             ensureCurrent(isCurrent)
             val key=Key(layer,col,row,docW,docH)
-            if(cache.containsKey(key)) continue
+            if(cache.containsKey(key) || !unaffected(key,changes)) continue
             // Unknown layer IDs are not staged on disk; use normal rendering.
             val diskKey=try {VectorTileSnapshot.Key(layer,col,row,docW,docH)} catch(_:IllegalArgumentException){continue}
             if(!index.contains(diskKey) || diskKey in rejectedSnapshotKeys) continue
@@ -228,27 +242,41 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val stamp=snapshotStamp() ?: return@synchronized false
         val revision=store.currentRevision();val state=store.currentRenderState()
         if(!snapshotDirty && snapshotRevision==revision && snapshotIndex!=null) return@synchronized true
-        val eligible=cache.entries.filter { (_,tile)->tile.revision==revision && tile.state==state }
-            .takeLast(minOf(cacheTiles,VectorTileSnapshot.MAX_TILES))
-        if(eligible.isEmpty()) return@synchronized false
+        // Closing is bounded too: inspect at most four disk-cache budgets
+        // of MRU entries, keeping a small revision-proof memo.
+        val damageByRevision=LinkedHashMap<Long,List<DiskVectorStrokeStore.DirtyRegion>?>(4,.75f,true)
+        fun damage(from:Long):List<DiskVectorStrokeStore.DirtyRegion>? {
+            if(!damageByRevision.containsKey(from)) {
+                damageByRevision[from]=store.dirtySince(from)
+                if(damageByRevision.size>4) damageByRevision.remove(damageByRevision.keys.first())
+            }
+            return damageByRevision[from]
+        }
+        val eligible=cache.entries.toList().asReversed().asSequence()
+            .take(VectorTileSnapshot.MAX_TILES*4).filter { (key,tile)->
+                (tile.revision==revision && tile.state==state) || unaffected(key,damage(tile.revision))
+            }.take(minOf(cacheTiles,VectorTileSnapshot.MAX_TILES)).toList().asReversed()
         try {
             val newest=eligible.map { (key,tile)->
                 VectorTileSnapshot.Entry(VectorTileSnapshot.Key(key.layer,key.col,key.row,key.docW,key.docH),tile.content.fullPixels())
             }
-            // Retain valid unvisited snapshot tiles from the same receipt,
+            // Retain valid unvisited snapshot tiles with same-session proof,
             // behind the current MRU tiles, within the same 32-tile disk cap.
             val prior=ArrayList<VectorTileSnapshot.Entry>()
             val index=snapshotIndex
-            if(index!=null && snapshotRevision==revision) {
+            if(index!=null) {
+                val changes=damage(snapshotRevision)
                 val newestKeys=newest.mapTo(HashSet()) { it.key }
                 val budget=minOf(cacheTiles,VectorTileSnapshot.MAX_TILES)-newest.size
                 if(budget>0) for(key in index.keys.toList().asReversed()) {
-                    if(key in newestKeys || key in rejectedSnapshotKeys) continue
+                    if(key in newestKeys || key in rejectedSnapshotKeys ||
+                        !unaffected(Key(key.layer,key.col,key.row,key.docW,key.docH),changes)) continue
                     val entry=try {index.read(key){true}} catch(_:Exception){null}
                     if(entry!=null) prior+=entry
                     if(prior.size>=budget) break
                 }
             }
+            if(prior.isEmpty() && newest.isEmpty()) return@synchronized false
             VectorTileSnapshot.save(path,stamp,prior.asReversed()+newest)
             // Publication replaces the file: discard offsets into the previous index.
             snapshotIndex=try {VectorTileSnapshot.readIndex(path,stamp)} catch(_:Exception){null}
@@ -481,11 +509,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
         if(old!=null) {
             val changes=store.dirtySince(old.revision)
-            if(changes!=null && changes.none { region ->
-                region.layer==key.layer && (region.box?.let {
-                    it.left<=left+w && it.right>=left && it.top<=top+h && it.bottom>=top
-                } ?: true)
-            }) {
+            if(unaffected(key,changes)) {
                 val updated=old.copy(revision=revision,state=state)
                 cache[key]=updated
                 return updated
