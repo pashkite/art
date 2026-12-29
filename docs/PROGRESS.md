@@ -645,3 +645,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 34단계: 변경과 무관한 frame 및 작은 dirty patch 재사용 (ADR-0069)
 - 동일 layout/background, 완전한 dirty proof만 rebind. 작은 영향 frame은 이전 revision 그대로 보존하고 재방문에 누적 proof patch; UNKNOWN/만료/큰 변경 폐기. Native51 회귀 PASS.
 - 실제 40K/4096 specs/101352 distinct24pt strokes, 36 실제 vector edits 뒤 40 paired requests 두 번 exact. Unaffected revisit p95 40.15→7.13 /41.93→6.89ms; edited view p95 65.65→49.13 /51.00→35.18ms. Recomposition10485760→1061176. 전체 cold 포함 p95 개선 없음, 물리 입력 10ms 미충족. Android parity 추가.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
