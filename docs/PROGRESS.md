@@ -766,3 +766,8 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 private deterministic stamp RNG skip (ADR-0100)
 - 기본 public render 및 Pencil/Texture grain seed exact, private vector/raster deterministic brush만 unused RNG skip. Native102 PASS.
 - 240 raster edits×3 exact journal/pixels cum allocation 11MB 감소; 10K actual 24pt/1000 hotspot cold 12 frames×3 exact p95 391–416→263–313ms, cum allocation 13MB 감소. 100K/10K hotspot 8 cold exact p50 1.739→1.666s, p95 2.567→2.568s (불변), cum allocation 69.6MB 감소. S펜·Android CI 미검증.
+
+## 2026-12-29 cold canonical vector tile 병렬 파이프라인 (ADR-0101)
+- 선택형(기본 OFF) 두 helper 독립 scratch, owner SQL 순차·raw page 1MiB·queue 1개/worker, 취소·join 및 canonical order publish. bound mixed opt-in 연결. 기존 warm/history/normal Studio 불변.
+- 실제 10K distinct 24pt/1K hotspot cold 12 frames×3 exact p95 478–547→193–223ms, 100K/10K hotspot 8 frames×2 exact p95 2683–2693→1367–1452ms. owner alloc만 측정(총 RSS 아님), 실제 S펜 10ms 미검증.
+- 최종 native API35 105 regression tests PASS, prefetch union/late cancel/warm reuse/bound mixed reopen pixel exact, AndroidTest 직접 compile PASS.

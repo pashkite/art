@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: bounded cold tile parallel
+
+- ADR-0101 2 helper private opt-in, 100K actual dense cold p95 2.68→1.37–1.45s, exact pixels. 기존 10ms 물리 목표와 별개.
+- 다음: adjacent pair union streamed once(중복 DB decode reduction), current receipt 기반 derived disk tile cache / cold revisit, global history separate. 실제 Android parity·main 순차 검증 우선.
+
+
 ## 2026-12-29 최신 인계: deterministic seed skip
 
 - ADR-0100 Native102 tests PASS. 100K/10K hotspot cold p95 약 2.57s 여전히 큰 병목, cum alloc 70MB 감소. 다음: bounded independent cold tile render parallelism/segment endpoint proof를 실제 dense workload로 검토; 순차 병합 우선.

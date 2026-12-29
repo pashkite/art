@@ -683,7 +683,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     }
 
     /** Stable document order, byte-bounded pages. Cursor results are invalid after a mutation. */
-    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null): Page {
+    @Synchronized fun read(layer: String,box: Box?=null, token: PageToken?=null, memo: DecodeMemo?=null,
+                           pageByteBudget:Int=PAGE_BYTES): Page {
+        require(pageByteBudget in VectorRecordCodec.MAX_RAW..PAGE_BYTES)
         require(layer.isNotBlank())
         if(memo!=null) require(memo.session==session && memo.revision==revision) { "Vector decode memo is stale" }
         if(token!=null) require(token.session==session && token.revision==revision && token.layer==layer && token.box==box) {
@@ -699,7 +701,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             while(cursor.moveToNext()) {
                 val raw=cursor.getInt(1)
                 require(raw in 1..VectorRecordCodec.MAX_RAW)
-                if(records.size==PAGE_LIMIT || bytes+raw>PAGE_BYTES) { more=true; break }
+                if(records.size==PAGE_LIMIT || bytes+raw>pageByteBudget) { more=true; break }
                 val seq=cursor.getLong(0)
                 records+=if(memo==null) VectorRecordCodec.decode(cursor.getBlob(2),raw)
                     else memo.resolve(seq,raw) { VectorRecordCodec.decode(cursor.getBlob(2),raw) }

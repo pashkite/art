@@ -247,3 +247,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0099: exclusive checkpoint fallback on denied hard links uses invalid magic until full payload synced; interrupted destination may remain invalid and needs a new path, source unchanged. Android actual runtime CI pending; directory-entry power loss not guaranteed.
 
 - ADR-0100: private deterministic seed skip reduces allocation, actual 100K/10K hotspot cold p95 ~2.57s unchanged; not universal speedup or physical pen. Dense cold render remains major bottleneck.
+
+- ADR-0101: opt-in two cold vector workers reduce 100K/10K hotspot cold p95 to ~1.37–1.45s, still far above 10ms. Additional scratch and bounded pages; actual device memory/latency unverified, normal mode unchanged.
