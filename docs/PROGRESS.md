@@ -649,3 +649,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 35단계: revision pair dirty proof render-local memo (ADR-0070)
 - 동일 layout/background 및 store pair 검증 이후 이전 revision pair별 dirty rectangles 한 번만 계산, viewport별 intersection. Unknown/expired/full fallback 유지. Native51 회귀 PASS.
 - 실제 40K/4096 specs/101352 distinct24pt, 36 edits/40 paired views 두 번 exact. Proof144→62, 같은 1,061,176 rendered pixels, unaffected p95 11.66→4.37 /7.09→3.54ms. Edited p95 46.04→30.95 /34.15→46.72ms(변동), cold 포함 p95 개선 없음. Android parity 추가.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
