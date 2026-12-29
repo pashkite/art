@@ -28,6 +28,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
 import com.pashkite.artium.core.content.CurriculumLoader
 import com.pashkite.artium.core.model.LayerType
@@ -38,6 +40,11 @@ import com.pashkite.artium.core.model.repository.ProjectRepository
 import com.pashkite.artium.core.model.repository.SettingsRepository
 import com.pashkite.artium.feature.learning.renderLessonDiagramBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,9 +53,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.ExternalResource
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,10 +68,37 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StudioPhase3Test {
 
-    @get:Rule
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val models = mutableListOf<StudioViewModel>()
+    private var mainInstalled = false
+
+    // Compose's rule disposes its content and joins its effects AFTER @After.
+    // Reset Main only after that rule has finished, then cancel/join every
+    // model created in this test so no late autosave can touch the next Main.
+    @get:Rule(order = 0)
+    val mainCleanup = object : ExternalResource() {
+        override fun after() {
+            if (!mainInstalled) return
+            try {
+                val jobs = models.map { checkNotNull(it.viewModelScope.coroutineContext[Job]) }
+                jobs.forEach { it.cancel() }
+                dispatcher.scheduler.runCurrent()
+                runBlocking { withTimeout(5_000L) { jobs.joinAll() } }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
+    @get:Rule(order = 1)
     val composeRule = createComposeRule()
 
-    private val dispatcher = UnconfinedTestDispatcher()
+    private fun newModel(
+        settings: Phase3FakeSettings,
+        io: CoroutineDispatcher = dispatcher,
+        handle: SavedStateHandle = SavedStateHandle(),
+    ) = StudioViewModel(ctx, Phase3FakeProjects(), settings, io, handle).also { models += it }
+
     private lateinit var settings: Phase3FakeSettings
     private lateinit var vm: StudioViewModel
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
@@ -72,24 +106,20 @@ class StudioPhase3Test {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        mainInstalled = true
         settings = Phase3FakeSettings()
-        vm = StudioViewModel(ctx, Phase3FakeProjects(), settings, dispatcher)
+        vm = newModel(settings)
         vm.selectWorkspaceTab(StudioWorkspaceTab.CANVAS)
-    }
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
     }
 
     @Test
     fun studioMode_isKeptInTheRestoreState_andComesBackAfterProcessDeath() {
         val handle = androidx.lifecycle.SavedStateHandle()
-        val first = StudioViewModel(ctx, Phase3FakeProjects(), Phase3FakeSettings(), dispatcher, handle)
+        val first = newModel(Phase3FakeSettings(), handle = handle)
         first.setStudioMode(StudioMode.ADVANCED)
         assertThat(StudioRestoreState.read(handle)?.studioMode).isEqualTo(StudioMode.ADVANCED)
         // A new process gets the same handle back; settings there start from defaults (BEGINNER).
-        val restored = StudioViewModel(ctx, Phase3FakeProjects(), Phase3FakeSettings(), dispatcher, handle)
+        val restored = newModel(Phase3FakeSettings(), handle = handle)
         assertThat(restored.uiState.value.studioMode).isEqualTo(StudioMode.ADVANCED)
     }
 
@@ -222,7 +252,7 @@ class StudioPhase3Test {
     @Test
     fun queuedLessonGuides_shareOneRemainingSlot_andKeepTheLatestSelection() {
         val io = StandardTestDispatcher(dispatcher.scheduler)
-        val studio = StudioViewModel(ctx, Phase3FakeProjects(), settings, io)
+        val studio = newModel(settings, io)
         val controller = studio.drawingController
         controller.resetNewDocument(newWidthPx = 16, newHeightPx = 16)
         val first = controller.state.value.activeLayerId
@@ -243,7 +273,7 @@ class StudioPhase3Test {
     @Test
     fun queuedLessonGuide_cannotEnterAnotherProject() {
         val io = StandardTestDispatcher(dispatcher.scheduler)
-        val studio = StudioViewModel(ctx, Phase3FakeProjects(), settings, io)
+        val studio = newModel(settings, io)
         studio.placeLessonGuide(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888), "A")
         studio.drawingController.resetNewDocument(newWidthPx = 16, newHeightPx = 16)
         val before = studio.drawingController.state.value
