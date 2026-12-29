@@ -759,3 +759,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 Android checkpoint 하드링크 안전 fallback (ADR-0099)
 - CREATE_NEW no overwrite, staged payload sync→valid magic→sync, incomplete reservation 거부(빈 file 자동 초기화 금지), source 보존. JVM35 journal/managed/history PASS, native29 brush/session/journal PASS. Android app-private runtime 대기, 일반 Studio/format 불변.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.

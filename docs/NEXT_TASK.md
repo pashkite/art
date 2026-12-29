@@ -365,3 +365,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 
 ## Further raster commit optimization (ADR-0092)
 - Test zero-copy compressed prefix staging and exact faster bounds-only discovery separately; compare dense/seam and single tile with byte-identical journals and bounded allocation. Do not relax validation or durability.
+
+- ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.
