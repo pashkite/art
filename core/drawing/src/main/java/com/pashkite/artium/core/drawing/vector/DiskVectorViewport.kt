@@ -53,14 +53,35 @@ internal object VectorViewportAdmission {
  * This is a new render path, not a migration of old Studio vector raster pixels.
  */
 internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, private val cacheTiles: Int=32,
-                                  private val decodeMemoBytes: Int=4*1024*1024, private val replayAppends:Boolean=true) {
+                                  private val decodeMemoBytes: Int=4*1024*1024, private val replayAppends:Boolean=true,
+                                  private val reuseHistoryStates:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
-    private data class Tile(val pixels:IntArray,val revision:Long)
+    private data class Tile(val pixels:IntArray,val revision:Long,val state:Long)
+    private data class StateKey(val key:Key,val state:Long)
     private val cache=LinkedHashMap<Key,Tile>(16,.75f,true)
+    private val priorStates=LinkedHashMap<StateKey,Tile>(16,.75f,true)
+    private val historyReuse get()=reuseHistoryStates && store.supportsHistoryState
+    internal val retainedTileCount get()=cache.size+priorStates.size
+    internal var lastHistoryTiles=0
+        private set
+
+    private fun publish(key:Key,tile:Tile,old:Tile?) {
+        if(cacheTiles==0) return
+        if(historyReuse && old!=null && old.state!=tile.state && old.pixels!==tile.pixels) {
+            priorStates[StateKey(key,old.state)]=old
+        }
+        priorStates.remove(StateKey(key,tile.state))
+        cache[key]=tile
+        // Never increase the existing cache budget; prioritize recent current tiles.
+        while(priorStates.size>cacheTiles/2 || cache.size+priorStates.size>cacheTiles && priorStates.isNotEmpty())
+            priorStates.remove(priorStates.keys.first())
+        while(cache.size>cacheTiles) cache.remove(cache.keys.first())
+    }
     internal var lastReplayedTiles=0
         private set
     private var cacheRevision=-1L
+    private var cacheState=-1L
     internal var lastRenderedTiles = 0
         private set
     internal var lastDecodedRecords=0
@@ -93,6 +114,21 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     private fun tile(key:Key,scratch:Scratch,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent: () -> Boolean):IntArray {
         val old=cache[key]
         val revision=cacheRevision
+        val state=cacheState
+        if(historyReuse) {
+            if(old?.state==state) {
+                cache[key]=Tile(old.pixels,revision,state)
+                if(old.revision!=revision) lastHistoryTiles++
+                return old.pixels
+            }
+            val restored=priorStates[StateKey(key,state)]
+            if(restored!=null) {
+                ensureCurrent(isCurrent)
+                publish(key,Tile(restored.pixels,revision,state),old)
+                lastHistoryTiles++
+                return restored.pixels
+            }
+        }
         val left=key.col*SIDE;val top=key.row*SIDE
         val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
         if(old!=null) {
@@ -102,7 +138,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     it.left<=left+w && it.right>=left && it.top<=top+h && it.bottom>=top
                 } ?: true)
             }) {
-                cache[key]=Tile(old.pixels,revision)
+                cache[key]=Tile(old.pixels,revision,state)
                 return old.pixels
             }
         }
@@ -152,10 +188,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             } ?: seed?.copyInto(pixels)
         }
         ensureCurrent(isCurrent)
-        if(cacheTiles>0) {
-            cache[key]=Tile(pixels,revision)
-            while(cache.size>cacheTiles) cache.remove(cache.keys.first())
-        }
+        publish(key,Tile(pixels,revision,state),old)
         return pixels
     }
 
@@ -176,9 +209,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             // Bound increases can change the SQL query margin, but not the fixed raster origin.
             layerMargins.clear()
             cacheRevision=revision
+            cacheState=store.currentRenderState()
         }
         lastRenderedTiles=0
         lastReplayedTiles=0
+        lastHistoryTiles=0
         lastDecodedRecords=0; lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
         val pixels=IntArray(width*height)

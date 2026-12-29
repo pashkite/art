@@ -26,6 +26,37 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     data class Page(val records: List<StrokeRecord>, val next: PageToken?)
     private val session = UUID.randomUUID().toString()
     private var revision = 0L
+    internal val supportsHistoryState get()=history!=null
+    // Process-local identities of exact history states, never reused on a fork.
+    // Revisions still monotonically increase for paging and dirty journal checks.
+    private data class StateEdge(val before:Long,val after:Long)
+    private val stateEdges=LinkedHashMap<Long,StateEdge>()
+    private var renderState=0L
+    @Synchronized internal fun currentRenderState():Long { check(db.isOpen);return renderState }
+
+    private fun advanceRenderState(action:Long?,replaying:Boolean?) {
+        val old=renderState
+        if(action==null) { stateEdges.clear();renderState=revision;return }
+        if(replaying==null) {
+            // Durable action numbers may be reused after undo + branch.
+            stateEdges.keys.removeAll { it>=action }
+            stateEdges[action]=StateEdge(old,revision)
+            renderState=revision
+        } else {
+            val edge=stateEdges[action]
+            val expected=edge?.let { if(replaying) it.before else it.after }
+            if(expected==old) {
+                renderState=if(replaying) checkNotNull(edge).after else checkNotNull(edge).before
+            } else {
+                // Unknown or disconnected history: introduce a never-used state ID.
+                // Don't infer identity from the durable cursor or count.
+                if(edge!=null) stateEdges.clear()
+                renderState=revision
+                stateEdges[action]=if(replaying) StateEdge(old,revision) else StateEdge(revision,old)
+            }
+        }
+        while(stateEdges.size>DiskVectorHistory.MAX_ACTIONS) stateEdges.remove(stateEdges.keys.first())
+    }
 
     /**
      * Local to one synchronized viewport request. Stable seq + store session
@@ -173,10 +204,12 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
     }
 
-    private inline fun change(dirty: List<DirtyRegion>? = null, appendAfter: () -> Long? = { null }, block: () -> Unit) {
+    private inline fun change(dirty: List<DirtyRegion>? = null, appendAfter: () -> Long? = { null },
+                              historyAction: () -> Long? = { null }, replaying:Boolean?=null, block: () -> Unit) {
         db.beginTransaction()
         try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() }
         revision++
+        advanceRenderState(historyAction(),replaying)
         if (dirty == null) {
             edits.clear()
             oldestCoveredRevision = revision
@@ -226,8 +259,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val layerMargins=HashMap<String,Int>()
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(records.size) else null
         var firstSeq:Long?=null
-        change(dirty, appendAfter={ firstSeq?.minus(1) }) {
-            val action=history?.begin()
+        var committedAction:Long?=null
+        change(dirty, appendAfter={ firstSeq?.minus(1) }, historyAction={ committedAction }) {
+            val action=history?.begin().also { committedAction=it }
             for (record in records) {
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
                 val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
@@ -264,9 +298,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val margin=if(lineartOnly) VectorViewportAdmission.requireSupported(record) else null
         val p=VectorRecordCodec.encode(record); val box=bounds(record)
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(2) else null
-        change(dirty) {
+        var committedAction:Long?=null
+        change(dirty, historyAction={ committedAction }) {
             val previous=history?.snapshot(record.strokeId)
-            val action=history?.begin()
+            val action=history?.begin().also { committedAction=it }
             if (margin!=null) {
                 dirty?.add(oldDirty(record.strokeId))
                 dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
@@ -288,9 +323,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
     @Synchronized fun remove(id: String) {
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(1) else null
-        change(dirty) {
+        var committedAction:Long?=null
+        change(dirty, historyAction={ committedAction }) {
             val previous=history?.snapshot(id)
-            val action=history?.begin()
+            val action=history?.begin().also { committedAction=it }
             if (dirty!=null) dirty.add(oldDirty(id))
             require(db.delete("strokes","id=?",arrayOf(id))==1) { "Unknown stroke" }
             if(action!=null) {
@@ -308,7 +344,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         val log=checkNotNull(history) { "Undo history was not enabled for this document" }
         val action=log.next(redo) ?: return false
         val dirty=ArrayList<DirtyRegion>()
-        change(dirty) {
+        change(dirty, historyAction={ action }, replaying=redo) {
             log.replay(action,redo) { step ->
                 val expected=if(redo) step.before else step.after
                 val target=if(redo) step.after else step.before
