@@ -1,6 +1,7 @@
 package com.pashkite.artium.core.drawing.vector
 
 import android.content.ContentValues
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import com.pashkite.artium.core.model.StrokeRecord
 import java.io.Closeable
@@ -116,6 +117,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     private var oldestCoveredRevision = 0L
 
     companion object {
+        // Android's default corruption handler can DELETE even a read-only store.
+        // Preserve recoverable user bytes; SQLite still propagates the corruption error.
+        private val preserveCorruptStore = DatabaseErrorHandler { }
         private const val VERSION = 1
         // Optional covering index on new private lineart stores. Existing stores are
         // never silently rebuilt or migrated; old readers ignore the extra index.
@@ -142,7 +146,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             require(path.extension == "avdb" && diskBudget >= 1024*1024)
             if(boundIdentity!=null) require(!java.nio.file.Files.isSymbolicLink(path.toPath()))
             require(path.createNewFile()) { "Cannot replace an existing vector document" }
-            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE,preserveCorruptStore)
             try {
                 configure(db,diskBudget)
                 db.beginTransaction()
@@ -204,7 +208,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
         internal fun inspectBoundIdentity(path:File,requireReceipt:Boolean=false):UUID {
             require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
-            return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use { db ->
+            return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY,preserveCorruptStore).use { db ->
                 val identity=readBoundIdentity(db)
                 require(!requireReceipt || readBoundReceipt(db)!=null) { "Bound vector receipt required" }
                 identity
@@ -227,8 +231,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
             // Opening the wrong mode read-write can itself change SQLite WAL
             // header bytes before we inspect application_id. Preflight all
             // private store formats read-only, then recheck the opened handle.
-            SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use(::verifyMode)
-            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY,preserveCorruptStore).use(::verifyMode)
+            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE,preserveCorruptStore)
             try {
                 verifyMode(db)
                 configure(db,diskBudget)
