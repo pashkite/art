@@ -206,10 +206,12 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 CommitReceipt(seq,nonce)
             }
 
-        internal fun inspectBoundIdentity(path:File):UUID {
+        internal fun inspectBoundIdentity(path:File,requireReceipt:Boolean=false):UUID {
             require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
             return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY,preserveCorruptStore).use { db ->
-                readBoundIdentity(db)
+                val identity=readBoundIdentity(db)
+                require(!requireReceipt || readBoundReceipt(db)!=null) { "Bound vector receipt required" }
+                identity
             }
         }
         fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false,

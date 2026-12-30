@@ -163,4 +163,81 @@ class SparseTileJournalTest {
             assertEquals(0,actual[0]);assertEquals(0xff123456.toInt(),actual[1])
         }
     }
+
+    @Test fun boundReceiptAtomicAcrossPaintMetadataHistoryAndTornTransactions() {
+        val path=File(folder.root,"receipt.atj")
+        val id=java.util.UUID.randomUUID()
+        fun openReceipt(create:Boolean=false)=SparseTileJournal.open(path,40_000,40_000,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true)
+        val alpha=java.util.UUID.randomUUID();val beta=java.util.UUID.randomUUID()
+        val gamma=java.util.UUID.randomUUID();val undo=java.util.UUID.randomUUID();val redo=java.util.UUID.randomUUID()
+        val key=Key(0,0,0)
+        var before=0L
+        openReceipt(true).use { r ->
+            assertEquals(SparseTileJournal.CommitReceipt(0,id),r.commitReceipt())
+            assertFalse(r.undo())
+            r.addLayer("Paint",operationId=alpha)
+            assertEquals(SparseTileJournal.CommitReceipt(1,alpha),r.commitReceipt())
+            r.updateLayer(r.layers().single(),operationId=beta)
+            r.commit(emptyList(),beta)
+            assertEquals(SparseTileJournal.CommitReceipt(1,alpha),r.commitReceipt())
+            r.commit(listOf(Edit(key,tile(-1))),beta)
+            assertEquals(SparseTileJournal.CommitReceipt(2,beta),r.commitReceipt())
+            before=r.bytesOnDisk
+            assertThrows(IllegalArgumentException::class.java) { r.commit(listOf(Edit(key,null)),beta) }
+            assertThrows(IllegalArgumentException::class.java) { r.commit(listOf(Edit(key,null),Edit(key,null)),gamma) }
+            assertEquals(before,r.bytesOnDisk)
+            assertEquals(SparseTileJournal.CommitReceipt(2,beta),r.commitReceipt())
+            r.commit(listOf(Edit(key,tile(0xff112233.toInt()))),gamma)
+            assertEquals(SparseTileJournal.CommitReceipt(3,gamma),r.commitReceipt())
+        }
+        val complete=path.readBytes()
+        for(cut in listOf(before+1,before+20,before+43,before+44,before+50,complete.size.toLong()-1)) {
+            path.writeBytes(complete.copyOf(cut.toInt()))
+            openReceipt().use { r ->
+                assertEquals(before,r.bytesOnDisk)
+                assertEquals(SparseTileJournal.CommitReceipt(2,beta),r.commitReceipt())
+                val out=IntArray(1);r.readRegion(0,0,0,1,1,out);assertEquals(-1,out.single())
+            }
+        }
+        for(offset in listOf(before+16,before+24,before+40,before+45,complete.size.toLong()-1)) {
+            val corrupt=complete.copyOf().apply { this[offset.toInt()]=(this[offset.toInt()].toInt() xor 1).toByte() }
+            path.writeBytes(corrupt)
+            assertTrue(runCatching { openReceipt().close() }.isFailure)
+            assertArrayEquals(corrupt,path.readBytes())
+        }
+        path.writeBytes(complete)
+        assertTrue(runCatching { SparseTileJournal.open(path,40_000,40_000,premultiplied=true,boundIdentity=id).close() }.isFailure)
+        assertArrayEquals(complete,path.readBytes())
+        openReceipt().use { r ->
+            assertEquals(SparseTileJournal.CommitReceipt(3,gamma),r.commitReceipt())
+            assertTrue(r.undo(undo));assertEquals(SparseTileJournal.CommitReceipt(4,undo),r.commitReceipt())
+            val out=IntArray(1);r.readRegion(0,0,0,1,1,out);assertEquals(-1,out.single())
+        }
+        openReceipt().use { r ->
+            assertEquals(SparseTileJournal.CommitReceipt(4,undo),r.commitReceipt())
+            assertTrue(r.redo(redo));assertEquals(SparseTileJournal.CommitReceipt(5,redo),r.commitReceipt())
+        }
+        openReceipt().use { r ->
+            assertEquals(SparseTileJournal.CommitReceipt(5,redo),r.commitReceipt())
+            val out=IntArray(1);r.readRegion(0,0,0,1,1,out);assertEquals(0xff112233.toInt(),out.single())
+            assertFalse(r.redo())
+            assertEquals(SparseTileJournal.CommitReceipt(5,redo),r.commitReceipt())
+        }
+    }
+
+    @Test fun legacyBoundRasterRemainsUnchangedAndRejectsReceiptMode() {
+        val path=File(folder.root,"legacy.atj");val id=java.util.UUID.randomUUID()
+        SparseTileJournal.open(path,1024,1024,premultiplied=true,boundIdentity=id,createBound=true).use { r ->
+            r.commit(listOf(Edit(Key(0,0,0),tile(-1))))
+            assertNull(r.commitReceipt())
+        }
+        val old=path.readBytes()
+        assertFalse(SparseTileJournal.inspectBoundHeader(path).receiptEnabled)
+        assertTrue(runCatching { SparseTileJournal.open(path,1024,1024,premultiplied=true,boundIdentity=id,receiptEnabled=true).close() }.isFailure)
+        assertArrayEquals(old,path.readBytes())
+        SparseTileJournal.open(path,1024,1024,premultiplied=true,boundIdentity=id).use { r ->
+            assertNull(r.commitReceipt());assertTrue(r.undo());assertTrue(r.redo())
+        }
+    }
 }

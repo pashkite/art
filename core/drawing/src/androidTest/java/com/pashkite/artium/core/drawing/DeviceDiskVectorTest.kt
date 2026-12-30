@@ -608,4 +608,35 @@ class DeviceDiskVectorTest {
         } finally { dir.deleteRecursively() }
     }
 
+
+    @Test fun deviceBoundRasterReceiptTracksPaintUndoRedoAndReopen() {
+        val dir=File(context.cacheDir,"raster-receipt-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val path=File(dir,"paint.atj");val id=UUID.randomUUID()
+            fun open(create:Boolean=false)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true,
+                boundIdentity=id,createBound=create,receiptEnabled=true)
+            val a=UUID.randomUUID();val b=UUID.randomUUID();val c=UUID.randomUUID();val d=UUID.randomUUID()
+            val pixels=IntArray(SparseTileJournal.PIXELS) { 0xffaabbcc.toInt() }
+            open(true).use { r ->
+                assertEquals(SparseTileJournal.CommitReceipt(0,id),r.commitReceipt())
+                val layer=r.addLayer("Paint",operationId=a)
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(layer,0,0),pixels)),b)
+                assertEquals(SparseTileJournal.CommitReceipt(2,b),r.commitReceipt())
+                val before=r.bytesOnDisk
+                assertTrue(runCatching { r.undo(b) }.isFailure)
+                assertEquals(before,r.bytesOnDisk)
+                assertTrue(r.undo(c));assertEquals(SparseTileJournal.CommitReceipt(3,c),r.commitReceipt())
+            }
+            open().use { r ->
+                assertEquals(SparseTileJournal.CommitReceipt(3,c),r.commitReceipt())
+                val out=IntArray(1);r.readRegion(0,0,0,1,1,out);assertEquals(0,out.single())
+                assertTrue(r.redo(d));assertEquals(SparseTileJournal.CommitReceipt(4,d),r.commitReceipt())
+            }
+            open().use { r ->
+                assertEquals(SparseTileJournal.CommitReceipt(4,d),r.commitReceipt())
+                val out=IntArray(pixels.size);r.readRegion(0,0,0,256,256,out);assertArrayEquals(pixels,out)
+            }
+            Log.i("ArtiumDeviceTest","ATP3 bound raster durable receipt edit undo redo reopen exact")
+        } finally { dir.deleteRecursively() }
+    }
 }

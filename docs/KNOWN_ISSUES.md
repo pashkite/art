@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 ATP3 작업 수신증 (ADR-0080)
+
+새 bound pair에 두 독립 durable receipt가 생겼지만 cross-file intent/recovery와 global undo, checkpoint는 미완. Native62, 실제 480 paired commit exact; host 측정, 실제 펜 10ms 검증 아님. Android CI 대기. AMB1/ATP2는 이관 없이 기존 유지.
+
 ## 2026-12-29 AVH3 작업 수신증 (ADR-0079)
 
 신규 bound vector의 durable sequence/nonce만 제공. Raster receipt·paired intent journal·global undo·실제 cross-file atomicity 미완. Native60 PASS, cloud append p95 3.87~4.21ms(물리 입력 아님), Android CI 미검증.

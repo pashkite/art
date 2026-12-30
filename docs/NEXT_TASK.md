@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 45단계 이후
+
+- ADR-0080 ATP3 raster transaction receipt, AMB2 pair mode preflight, native62 PASS; 480 paired fsync edits exact. Android CI 대기.
+- 다음: 한 store만 변경하는 fsync intent/recovery와 bounded global history; 별도로 작은 래스터 staging의 불필요한 디스크 I/O를 줄이되 픽셀/파일·장애 복구 정확성 보존. 물리 S Pen과 일반 Studio 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 44단계 이후
 
 - ADR-0079 신규 AVH3 durable vector operation receipt, 이전 AVH2 no migration. Native60, 실제 480 paired append records exact, p50 약0.3ms 내외 추가 비용.

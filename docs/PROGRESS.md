@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 45단계 (ADR-0080)
+
+ATP3의 durable op sequence/UUID를 CRC-covered header에 기록, 동일 edit footer/fsync로 복원. AMB2의 양쪽 bound mode preflight, ATP2/AVH2 기존 유지. Native62 PASS, ATP2/ATP3 480 paired actual fsync edit exact; p50 약0.80~0.82→0.82~0.85ms. #89 실제 rapid touch 4획 저장·이동·재열기 픽셀 일치, #90 AVH3 Android 검증 통과. ATP3 Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 44단계 (ADR-0079)
 
 혼합 작업 내역 복구 준비: 신규 bound AVH3 벡터 커밋에 durable UUID/sequence 같은 SQL transaction 기록. AVH2는 기존 유지, 잘못된 신규 receipt read-only 차단. Native60 PASS + 실제 240쌍×2 record exact, append p95 3.87~4.21ms(AVH2 2.70~3.54ms). Android CI 대기.
