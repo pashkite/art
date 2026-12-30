@@ -1,6 +1,8 @@
 package com.pashkite.artium.core.drawing.layer
 
 import com.pashkite.artium.core.drawing.codec.writeDocumentAtomically
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.io.Closeable
 import java.io.DataOutput
 import java.io.DataOutputStream
@@ -41,6 +43,7 @@ internal class SparseTileJournal private constructor(
     private val primeCommittedTile:Boolean,
     internal val boundIdentity:java.util.UUID?,
     private val receiptEnabled:Boolean,
+    private val memoryStage:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -145,6 +148,7 @@ internal class SparseTileJournal private constructor(
         private const val RECEIPT_BYTES = 24L
         private const val TX_FOOTER = 8L // CRC32, commit marker
         private const val ENTRY_HEADER = 24L // layer, col, row, encoded length, pixel CRC32
+        private const val MEMORY_STAGE_LIMIT=1024*1024
         private const val MAX_ENCODED = BYTES + 1024 // conservative zlib overhead bound
         private const val MAX_PAYLOAD = MAX_TRANSACTION_TILES * (ENTRY_HEADER + MAX_ENCODED)
 
@@ -195,6 +199,7 @@ internal class SparseTileJournal private constructor(
             boundIdentity:java.util.UUID?=null,
             createBound:Boolean=false,
             receiptEnabled:Boolean=false,
+            memoryStage:Boolean=true,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -235,7 +240,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity,receiptEnabled).also { it.recover() }
+                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage).also { it.recover() }
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -649,6 +654,74 @@ internal class SparseTileJournal private constructor(
     }
 
     /**
+     * Stage compressed payload completely before appending (same durable bytes).
+     * Most small strokes never need a temporary file; a hard 1 MiB payload
+     * limit spills to the existing staged-file path. No extra fsync, no change
+     * to publication, rollback, checksums, or caller pixel ownership.
+     */
+    private class TransactionStage(private val parent:File,private val limit:Int):OutputStream() {
+        private var memory:ByteArrayOutputStream?=ByteArrayOutputStream(8192)
+        private var temporary:File?=null
+        private var output:OutputStream?=null
+        private var finished=false
+        private fun ensureSpace(n:Int) {
+            check(!finished)
+            val local=memory ?: return
+            if(n<=limit-local.size()) return
+            val path=File.createTempFile("artium-tile-", ".stage", parent)
+            temporary=path
+            val stream=path.outputStream().buffered()
+            output=stream
+            local.writeTo(stream)
+            memory=null
+        }
+        override fun write(b:Int) {
+            ensureSpace(1)
+            (memory ?: checkNotNull(output)).write(b)
+        }
+        override fun write(b:ByteArray,off:Int,len:Int) {
+            require(off>=0 && len>=0 && off<=b.size-len)
+            ensureSpace(len)
+            (memory ?: checkNotNull(output)).write(b,off,len)
+        }
+        override fun close() {
+            if(!finished) {
+                finished=true
+                output?.close()
+                output=null
+            }
+        }
+        fun length():Long {
+            check(finished)
+            return memory?.size()?.toLong() ?: checkNotNull(temporary).length()
+        }
+        fun copyTo(destination:RandomAccessFile):Long {
+            check(finished)
+            val local=memory
+            if(local!=null) {
+                local.writeTo(object:OutputStream() {
+                    override fun write(b:Int)=destination.write(b)
+                    override fun write(b:ByteArray,off:Int,len:Int)=destination.write(b,off,len)
+                })
+                return local.size().toLong()
+            }
+            val buffer=ByteArray(64*1024)
+            return checkNotNull(temporary).inputStream().use { input ->
+                var copied=0L
+                while(true) {
+                    val n=input.read(buffer)
+                    if(n<0) break
+                    destination.write(buffer,0,n);copied+=n
+                }
+                copied
+            }
+        }
+        fun discard() {
+            try { close() } finally { memory=null;temporary?.delete() }
+        }
+    }
+
+    /**
      * A complete transaction is all-or-nothing. The caller retains ownership of arrays
      * and must not mutate them while this synchronous call is active.
      */
@@ -662,13 +735,13 @@ internal class SparseTileJournal private constructor(
         val damage=ArrayList<TileDamage>(edits.size)
         val start = file.length()
         val crc = CRC32()
-        val temporary = File.createTempFile("artium-tile-", ".stage", sourcePath.parentFile)
+        val temporary = TransactionStage(sourcePath.parentFile,if(memoryStage) MEMORY_STAGE_LIMIT else 0)
         var appendStarted = false
         var primed:Pair<Key,IntArray>?=null
         try {
             require(start <= diskBudget - transactionHeaderBytes - TX_FOOTER) { "Tile document disk budget exceeded" }
             var lengthOnDisk = 0L
-            DataOutputStream(temporary.outputStream().buffered()).use { stage ->
+            DataOutputStream(temporary.buffered()).use { stage ->
                 for ((key, pixels) in edits) {
                     requireKey(key)
                     require(!staged.containsKey(key)) { "Duplicate tile edit" }
@@ -707,17 +780,7 @@ internal class SparseTileJournal private constructor(
             writeLong(file, headerCrc, lengthOnDisk)
             writeReceipt(file,headerCrc,next)
             file.writeInt(headerCrc.value.toInt())
-            val buffer = ByteArray(64 * 1024)
-            temporary.inputStream().use { input ->
-                var copied = 0L
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    file.write(buffer, 0, n)
-                    copied += n
-                }
-                check(copied == lengthOnDisk)
-            }
+            check(temporary.copyTo(file)==lengthOnDisk)
             file.writeInt(crc.value.toInt())
             file.writeInt(DONE)
             file.fd.sync()
@@ -725,7 +788,7 @@ internal class SparseTileJournal private constructor(
             // No in-memory publication; remove the uncommitted suffix on ordinary write failures.
             if (appendStarted) rollback(start, t)
             throw t
-        } finally { temporary.delete() }
+        } finally { temporary.discard() }
         recordEdit(start, staged)
         receipt=next
         recordDirtyTiles(start,damage)

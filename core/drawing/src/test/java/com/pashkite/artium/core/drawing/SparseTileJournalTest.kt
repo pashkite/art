@@ -240,4 +240,36 @@ class SparseTileJournalTest {
             assertNull(r.commitReceipt());assertTrue(r.undo());assertTrue(r.redo())
         }
     }
+
+    @Test fun boundedMemoryStageAndSpillPreserveExactJournalAndFailureRollback() {
+        val a=File(folder.root,"file-stage.atj");val b=File(folder.root,"memory-stage.atj")
+        val id=java.util.UUID.randomUUID()
+        fun open(path:File,fast:Boolean,create:Boolean)=SparseTileJournal.open(path,40_000,40_000,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,memoryStage=fast)
+        val random=java.util.Random(744)
+        val small=listOf(Edit(Key(0,0,0),tile(-1)))
+        // Distinct incompressible opaque tiles force >1 MiB of encoded payload.
+        val large=List(7) { i -> Edit(Key(0,i+1,0),IntArray(SparseTileJournal.PIXELS){random.nextInt() or 0xff000000.toInt()}) }
+        val ids=List(5){java.util.UUID.randomUUID()}
+        open(a,false,true).use { baseline ->open(b,true,true).use { fast ->
+            for(r in listOf(baseline,fast)) {
+                r.commit(small,ids[0]);r.commit(large,ids[1])
+                val before=r.bytesOnDisk
+                assertTrue(runCatching { r.commit(large+large.first(),ids[2]) }.isFailure)
+                assertEquals(before,r.bytesOnDisk)
+                assertEquals(SparseTileJournal.CommitReceipt(2,ids[1]),r.commitReceipt())
+                assertTrue(r.undo(ids[3]));assertTrue(r.redo(ids[4]))
+            }
+            assertArrayEquals(a.readBytes(),b.readBytes())
+            assertFalse(folder.root.listFiles()!!.any { it.extension=="stage" })
+        } }
+        open(b,true,false).use { r ->
+            assertEquals(SparseTileJournal.CommitReceipt(4,ids[4]),r.commitReceipt())
+            for(edit in small+large) {
+                val out=IntArray(SparseTileJournal.PIXELS);val k=edit.key
+                r.readRegion(k.layer,k.col*256,k.row*256,256,256,out)
+                assertArrayEquals(edit.argb,out)
+            }
+        }
+    }
 }
