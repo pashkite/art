@@ -725,6 +725,7 @@ class MixedLargeViewportTest {
                 val original=verify(0);for(i in 1..3) verify(i)
                 v.replace(row.copy(style=row.style.copy(colorArgb=0xffcc9933)))
                 verify(1);assertEquals(0,fast.lastRenderedPixels);assertEquals(4,fast.retainedFrameCount)
+                assertEquals(1,fast.lastProofComputations)
                 verify(2);assertTrue(fast.lastExactFrameHit)
                 assertFalse(original.contentEquals(verify(0)));assertTrue(fast.lastRenderedPixels in 1 until 512*512/4)
                 assertTrue(v.undo());verify(3);assertEquals(0,fast.lastRenderedPixels)

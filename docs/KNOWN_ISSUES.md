@@ -155,3 +155,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0068: same-state disjoint cached revisit p95 1.14~1.58ms는 캐시 히트/복사만 해당. First four unseen view p95 376~403ms(4개 표본), 수정/미방문 프레임·실제 S펜 지연 10ms 미충족/미측정. 4MiB packed cap, 일반 Studio 미연동.
 
 - ADR-0069: 다른 화면의 변경과 무관한 revisit p95 6.89~7.13ms, edited-view p95 35.18~49.13ms. Cold 포함 p95 321~358ms로 기존 대비 개선 없음. Durable edit 시간 별도, 물리 입력 및 normal Studio integration 미검증.
+
+- ADR-0070: unaffected frame revision-proof p95 3.54~4.37ms, edited view p95 30.95~46.72ms(두 번째 반복 회귀). Cold 전체 p95 약278~291ms, 실제 device pen/ordinary Studio 미검증.

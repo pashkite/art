@@ -24,6 +24,7 @@ internal class CachedMixedViewport(
     private val rememberDisjointFrames:Boolean=true,
     private val reuseUnaffectedFrames:Boolean=true,
     private val retainProvableDirtyFrames:Boolean=true,
+    private val memoizeDirtyProof:Boolean=true,
 ) {
     private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
@@ -46,38 +47,37 @@ internal class CachedMixedViewport(
         data class Rect(val region:Region):DirtyPatch
     }
 
-    private fun dirtyPatch(old:Frame,state:State,region:Region):DirtyPatch {
-        if(old.region!=region || old.state.layers!=state.layers || old.state.background!=state.background)
-            return DirtyPatch.Full
-        val vectorChanged=old.state.vectorRevision!=state.vectorRevision
-        val rasterChanged=old.state.rasterLength!=state.rasterLength
-        if(!vectorChanged && !rasterChanged) return DirtyPatch.Full
-        if(vectorChanged && !reuseVectorEdits || rasterChanged && !reuseRasterEdits) return DirtyPatch.Full
+    private data class RevisionPair(val rasterLength:Long,val vectorRevision:Long)
+    private data class DamageBox(val left:Long,val top:Long,val right:Long,val bottom:Long)
+    private sealed interface DamageProof {
+        data object Unknown:DamageProof
+        data class Known(val boxes:List<DamageBox>):DamageProof
+    }
+    internal var lastProofComputations=0
+        private set
+
+    /** Gather the bounded relevant dirty journal once per OLD revision pair.
+     * Memo lifetime is one render under both store locks, never a persisted
+     * proof. Layout/background equality is checked before any memo lookup. */
+    private fun collectDamage(old:State,state:State):DamageProof {
+        lastProofComputations++
+        val vectorChanged=old.vectorRevision!=state.vectorRevision
+        val rasterChanged=old.rasterLength!=state.rasterLength
+        if(!vectorChanged && !rasterChanged) return DamageProof.Unknown
+        if(vectorChanged && !reuseVectorEdits || rasterChanged && !reuseRasterEdits) return DamageProof.Unknown
         val visible=state.layers.filter { it.visible }
-        var union:Region?=null
-        fun include(left:Long,top:Long,rightExclusive:Long,bottomExclusive:Long) {
-            val l=maxOf(region.x.toLong(),left).toInt()
-            val t=maxOf(region.y.toLong(),top).toInt()
-            val r=minOf(region.right.toLong(),rightExclusive).toInt()
-            val b=minOf(region.bottom.toLong(),bottomExclusive).toInt()
-            if(r<=l || b<=t) return
-            val prev=union
-            union=if(prev==null) Region(l,t,r-l,b-t) else {
-                val x=minOf(prev.x,l);val y=minOf(prev.y,t)
-                Region(x,y,maxOf(prev.right,r)-x,maxOf(prev.bottom,b)-y)
-            }
-        }
+        val boxes=ArrayList<DamageBox>()
         if(vectorChanged) {
-            val edits=vector.dirtySince(old.state.vectorRevision) ?: return DirtyPatch.Full
+            val edits=vector.dirtySince(old.vectorRevision) ?: return DamageProof.Unknown
             val ids=visible.mapNotNull { (it.source as? MixedLargeViewport.Source.Vector)?.layerId }.toSet()
             for(edit in edits) {
                 if(edit.layer !in ids) continue
-                val b=edit.box ?: return DirtyPatch.Full
-                include(b.left.toLong(),b.top.toLong(),b.right.toLong()+1,b.bottom.toLong()+1)
+                val b=edit.box ?: return DamageProof.Unknown
+                boxes+=DamageBox(b.left.toLong(),b.top.toLong(),b.right.toLong()+1,b.bottom.toLong()+1)
             }
         }
         if(rasterChanged) {
-            val keys=raster.dirtyTilesSince(old.state.rasterLength) ?: return DirtyPatch.Full
+            val keys=raster.dirtyTilesSince(old.rasterLength) ?: return DamageProof.Unknown
             val ids=HashSet<Long>()
             visible.forEach { layer ->
                 (layer.source as? MixedLargeViewport.Source.Raster)?.let { ids+=it.layerId }
@@ -88,8 +88,31 @@ internal class CachedMixedViewport(
                 val key=damage.key
                 if(key.layer !in ids) continue
                 val x=key.col*side;val y=key.row*side
-                if(preciseRasterDamage) include(x+damage.left,y+damage.top,x+damage.right,y+damage.bottom)
-                else include(x,y,x+side,y+side)
+                boxes+=if(preciseRasterDamage) DamageBox(x+damage.left,y+damage.top,x+damage.right,y+damage.bottom)
+                    else DamageBox(x,y,x+side,y+side)
+            }
+        }
+        return DamageProof.Known(boxes)
+    }
+
+    private fun dirtyPatch(old:Frame,state:State,region:Region,
+                           memo:MutableMap<RevisionPair,DamageProof>?):DirtyPatch {
+        if(old.region!=region || old.state.layers!=state.layers || old.state.background!=state.background)
+            return DirtyPatch.Full
+        val key=RevisionPair(old.state.rasterLength,old.state.vectorRevision)
+        val proof=memo?.getOrPut(key) { collectDamage(old.state,state) } ?: collectDamage(old.state,state)
+        if(proof !is DamageProof.Known) return DirtyPatch.Full
+        var union:Region?=null
+        for(box in proof.boxes) {
+            val l=maxOf(region.x.toLong(),box.left).toInt()
+            val t=maxOf(region.y.toLong(),box.top).toInt()
+            val r=minOf(region.right.toLong(),box.right).toInt()
+            val b=minOf(region.bottom.toLong(),box.bottom).toInt()
+            if(r<=l || b<=t) continue
+            val prev=union
+            union=if(prev==null) Region(l,t,r-l,b-t) else {
+                val x=minOf(prev.x,l);val y=minOf(prev.y,t)
+                Region(x,y,maxOf(prev.right,r)-x,maxOf(prev.bottom,b)-y)
             }
         }
         val changed=union ?: return DirtyPatch.None
@@ -107,7 +130,7 @@ internal class CachedMixedViewport(
     internal val retainedFrameCount get()=frames.size
     internal var lastExactFrameHit=false
         private set
-    private fun remember(frame:Frame,checkCurrent:()->Unit) {
+    private fun remember(frame:Frame,memo:MutableMap<RevisionPair,DamageProof>?,checkCurrent:()->Unit) {
         if(!rememberDisjointFrames || !reuseOverlap) { previous=frame;return }
         if(frameState!=frame.state) {
             // Rebind only old frames whose complete damage proof is empty.
@@ -116,7 +139,7 @@ internal class CachedMixedViewport(
             val safe=ArrayList<Frame>()
             if(reuseUnaffectedFrames) for(old in frames.values) {
                 checkCurrent()
-                if(old.region!=frame.region) when(dirtyPatch(old,frame.state,old.region)) {
+                if(old.region!=frame.region) when(dirtyPatch(old,frame.state,old.region,memo)) {
                     DirtyPatch.None -> safe+=old.copy(state=frame.state)
                     is DirtyPatch.Rect -> if(retainProvableDirtyFrames) {
                         // Keep the old revision, never label stale pixels current.
@@ -186,6 +209,8 @@ internal class CachedMixedViewport(
             // compaction writes a separate file, never truncates this open store.
             val state=State(raster.bytesOnDisk,vector.currentRevision(),ordered,background)
             lastExactFrameHit=false
+            lastProofComputations=0
+            val damageMemo=if(memoizeDirtyProof) HashMap<RevisionPair,DamageProof>() else null
             if(reuseOverlap && rememberDisjointFrames && frameState==state) {
                 val hit=frames[region]?.takeIf { it.state==state }
                 if(hit!=null) {
@@ -203,7 +228,7 @@ internal class CachedMixedViewport(
             val alternate=if(reuseOverlap && rememberDisjointFrames && reuseUnaffectedFrames) frames[region] else null
             val prior=alternate ?: previous?.takeIf { reuseOverlap }
             val old=prior?.takeIf { it.state==state }
-            val editPatch=prior?.let { dirtyPatch(it,state,region) } ?: DirtyPatch.Full
+            val editPatch=prior?.let { dirtyPatch(it,state,region,damageMemo) } ?: DirtyPatch.Full
             val intersection=old?.region?.intersect(region)
                 ?.takeIf { it.w.toLong()*it.h*4>=width.toLong()*height*3 } // at least 75% overlap
             lastReusedPixels=0;lastRenderedPixels=0
@@ -226,7 +251,7 @@ internal class CachedMixedViewport(
                 try {
                     writePacked(out,bytes)
                     checkCurrent()
-                    remember(Frame(region,state,bytes),::checkCurrent)
+                    remember(Frame(region,state,bytes),damageMemo,::checkCurrent)
                     out
                 } catch(t:Throwable) { out.recycle();throw t }
             } else if(old!=null && intersection==region && old.region==region) {
@@ -241,7 +266,7 @@ internal class CachedMixedViewport(
                     if(reuseOverlap) {
                         val pixels=readPacked(full)
                         checkCurrent()
-                        remember(Frame(region,state,pixels),::checkCurrent)
+                        remember(Frame(region,state,pixels),damageMemo,::checkCurrent)
                     }
                     full
                 } catch(t:Throwable) { full.recycle();throw t }
@@ -277,7 +302,7 @@ internal class CachedMixedViewport(
                 try {
                     writePacked(out,pixels)
                     checkCurrent()
-                    remember(Frame(region,state,pixels),::checkCurrent)
+                    remember(Frame(region,state,pixels),damageMemo,::checkCurrent)
                     out
                 } catch(t:Throwable) { out.recycle();throw t }
             }
