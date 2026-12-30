@@ -417,6 +417,15 @@ class DeviceDiskVectorTest {
             assertTrue(runCatching { DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true,boundIdentity=wrong).close() }.isFailure)
             assertTrue(runCatching { DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true).close() }.isFailure)
             assertArrayEquals(rawRaster,raster.readBytes());assertArrayEquals(rawVector,vector.readBytes())
+            // Keep the SQLite magic intact but damage the first B-tree page type.
+            val damagedVector=rawVector.copyOf().apply { this[100]=0x7f.toByte() }
+            val corruptVector=File(dir,"corrupt.avdb").apply { writeBytes(damagedVector) }
+            assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corruptVector) }.isFailure)
+            assertTrue(corruptVector.isFile)
+            assertArrayEquals(damagedVector,corruptVector.readBytes())
+            assertTrue(runCatching { DiskVectorStrokeStore.open(corruptVector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).close() }.isFailure)
+            assertTrue(corruptVector.isFile)
+            assertArrayEquals(damagedVector,corruptVector.readBytes())
             SparseTileJournal.open(raster,40_000,40_000,premultiplied=true,boundIdentity=rId).use {
                 val actual=IntArray(SparseTileJournal.PIXELS)
                 it.readRegion(layer,0,0,256,256,actual);assertArrayEquals(payload,actual)
