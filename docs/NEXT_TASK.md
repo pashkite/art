@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 40단계 이후
+
+- ADR-0075 exact SRC cropped native transfer; native56 및 48/48 실제 paired pixel exact, read bytes -84.9%. 속도 일부 개선/변동. Android device CI 대기.
+- 다음: completely cold compact tile 내 보수적 painted extent만 읽는 방식의 픽셀·메모리·성능 검증, 실패/seed/unknown fallback. #84 실제 UI 전환 수정 CI, global action history·paired recovery와 physical S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 39단계 이후
 
 - ADR-0074 bounded multi-layer cold batch ≥256, raw cap16384/records2048/raw4MiB, native55/48 actual paired exact; cold hotspot 감소, far tail 변동.
