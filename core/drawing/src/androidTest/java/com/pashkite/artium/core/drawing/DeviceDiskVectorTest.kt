@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pashkite.artium.core.drawing.brush.StrokeRasterizer
 import com.pashkite.artium.core.drawing.layer.NativeRasterPixels
+import com.pashkite.artium.core.drawing.layer.BoundMixedDocument
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.CachedMixedViewport
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
@@ -433,6 +434,32 @@ class DeviceDiskVectorTest {
                 assertArrayEquals(expected,DiskVectorViewport(it).render(row.layerId,0,0,512,512,40_000,40_000).consume())
             }
             Log.i("ArtiumDeviceTest","bound store identities reject wrong mode and reopen pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun deviceBoundMixedPairPreflightAndReopen() {
+        val dir=File(context.cacheDir,"bound-pair-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val a=File(dir,"a.mixlab");val b=File(dir,"b.mixlab")
+            var expected=IntArray(0)
+            BoundMixedDocument.create(a,40_000,40_000).use { doc ->
+                val paint=checkNotNull(doc.snapshot().entries[0].rasterId)
+                doc.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(paint,0,0),
+                    IntArray(SparseTileJournal.PIXELS){0xff998877.toInt()})))
+                doc.appendVector(listOf(record().copy(layerId="lineart")))
+                expected=doc.render(0,0,512,512).consume()
+            }
+            BoundMixedDocument.create(b,40_000,40_000).close()
+            val raster=File(a,"paint.atj");val vector=File(a,"ink.avdb")
+            val originalVector=vector.readBytes();val originalRaster=raster.readBytes()
+            vector.writeBytes(File(b,"ink.avdb").readBytes());raster.appendBytes(byteArrayOf(1,2,3))
+            val torn=raster.readBytes();val foreign=vector.readBytes()
+            assertTrue(runCatching { BoundMixedDocument.open(a).close() }.isFailure)
+            assertArrayEquals(torn,raster.readBytes());assertArrayEquals(foreign,vector.readBytes())
+            vector.writeBytes(originalVector)
+            BoundMixedDocument.open(a).use { assertArrayEquals(expected,it.render(0,0,512,512).consume()) }
+            assertArrayEquals(originalRaster,raster.readBytes())
+            Log.i("ArtiumDeviceTest","bound mixed pair identity preflight and reopen pixelIdentical=true")
         } finally { dir.deleteRecursively() }
     }
 }
