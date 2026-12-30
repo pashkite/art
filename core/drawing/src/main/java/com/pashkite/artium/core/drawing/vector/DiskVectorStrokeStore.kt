@@ -1,6 +1,7 @@
 package com.pashkite.artium.core.drawing.vector
 
 import android.content.ContentValues
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import com.pashkite.artium.core.model.StrokeRecord
 import java.io.Closeable
@@ -17,7 +18,7 @@ import kotlin.math.ceil
  * Use one worker and one store instance per private .avdb file.
  */
 internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean, historyEnabled: Boolean,
-    internal val viewportIndexed:Boolean) : Closeable {
+    internal val viewportIndexed:Boolean,internal val boundIdentity:UUID?) : Closeable {
     private val history = if(historyEnabled) DiskVectorHistory(db) else null
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
@@ -108,6 +109,9 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     private var oldestCoveredRevision = 0L
 
     companion object {
+        // Android's default corruption handler can DELETE even a read-only store.
+        // Preserve recoverable user bytes; SQLite still propagates the corruption error.
+        private val preserveCorruptStore = DatabaseErrorHandler { }
         private const val VERSION = 1
         // Optional covering index on new private lineart stores. Existing stores are
         // never silently rebuilt or migrated; old readers ignore the extra index.
@@ -115,6 +119,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val VIEWPORT_ROW_CAP=16_384
         private const val LINEART_APP_ID = 0x41564c31
         private const val HISTORY_APP_ID = 0x41564831
+        private const val BOUND_HISTORY_APP_ID = 0x41564832
         private const val MIN_LEVEL = 8
         private const val MAX_LEVEL = 18
         private const val UNKNOWN = -1
@@ -125,12 +130,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_QUERY_CELLS = 128
         private const val MAX_COORD = 131_072
         // Bounds remain integer and outward-rounded.
-        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false, viewportIndex:Boolean=lineartOnly): DiskVectorStrokeStore {
+        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false, viewportIndex:Boolean=lineartOnly, boundIdentity:UUID?=null): DiskVectorStrokeStore {
+            require(boundIdentity==null || lineartOnly && historyEnabled)
             require(!viewportIndex || lineartOnly)
             require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && diskBudget >= 1024*1024)
+            if(boundIdentity!=null) require(!java.nio.file.Files.isSymbolicLink(path.toPath()))
             require(path.createNewFile()) { "Cannot replace an existing vector document" }
-            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE,preserveCorruptStore)
             try {
                 configure(db,diskBudget)
                 db.beginTransaction()
@@ -142,30 +149,59 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     if(viewportIndex) db.execSQL(VIEWPORT_INDEX_SQL)
                     db.version=VERSION
                     if (lineartOnly) {
-                        db.execSQL("PRAGMA application_id=${if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
+                        db.execSQL("PRAGMA application_id=${if(boundIdentity!=null) BOUND_HISTORY_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
                         db.execSQL("CREATE TABLE lineart_reach(layer TEXT PRIMARY KEY,margin INTEGER NOT NULL) WITHOUT ROWID")
                     }
                     if(historyEnabled) DiskVectorHistory.createSchema(db)
+                    if(boundIdentity!=null) {
+                        db.execSQL("CREATE TABLE mixed_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),uuid TEXT NOT NULL)")
+                        db.execSQL("INSERT INTO mixed_identity(singleton,uuid) VALUES(1,?)",arrayOf(boundIdentity.toString()))
+                    }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
-                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex)
+                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex,boundIdentity)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
-        fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false): DiskVectorStrokeStore {
+        private fun readBoundIdentity(db:SQLiteDatabase):UUID {
+            require(db.version==VERSION)
+            require(db.rawQuery("PRAGMA application_id",null).use { it.moveToFirst() && it.getInt(0)==BOUND_HISTORY_APP_ID }) { "Wrong bound vector mode" }
+            return db.rawQuery("SELECT singleton,uuid FROM mixed_identity",null).use {
+                require(it.moveToFirst() && it.getInt(0)==1)
+                val raw=it.getString(1);val id=UUID.fromString(raw)
+                require(id.toString()==raw && !it.moveToNext())
+                id
+            }
+        }
+        internal fun inspectBoundIdentity(path:File):UUID {
+            require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
+            return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY,preserveCorruptStore).use(::readBoundIdentity)
+        }
+        fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false,
+                 boundIdentity:UUID?=null): DiskVectorStrokeStore {
             require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && path.isFile && path.length() <= diskBudget)
-            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+            if(boundIdentity!=null) require(lineartOnly && historyEnabled && !java.nio.file.Files.isSymbolicLink(path.toPath()))
+            val expectedMode=when { boundIdentity!=null -> BOUND_HISTORY_APP_ID; historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }
+            fun verifyMode(candidate:SQLiteDatabase) {
+                require(candidate.version==VERSION) { "Unknown vector database version" }
+                val mode=candidate.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst());it.getInt(0) }
+                require(mode==expectedMode) { "Wrong vector store mode" }
+                if(boundIdentity!=null) require(readBoundIdentity(candidate)==boundIdentity) { "Wrong bound vector identity" }
+            }
+            // Opening the wrong mode read-write can itself change SQLite WAL
+            // header bytes before we inspect application_id. Preflight all
+            // private store formats read-only, then recheck the opened handle.
+            SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY,preserveCorruptStore).use(::verifyMode)
+            val db = SQLiteDatabase.openDatabase(path.absolutePath, null, SQLiteDatabase.OPEN_READWRITE,preserveCorruptStore)
             try {
-                require(db.version == VERSION) { "Unknown vector database version" }
-                val applicationId=db.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst()); it.getInt(0) }
-                require(applicationId == when { historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }) { "Wrong vector store mode" }
+                verifyMode(db)
                 configure(db,diskBudget)
                 // Recognize only our exact optional schema, never build on open.
                 val indexed=lineartOnly && db.rawQuery(
                     "SELECT sql FROM sqlite_master WHERE type='index' AND name='cells_viewport' AND tbl_name='cells'",null
                 ).use { it.moveToFirst() && it.getString(0)==VIEWPORT_INDEX_SQL }
-                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled,indexed)
+                return DiskVectorStrokeStore(db,lineartOnly,historyEnabled,indexed,boundIdentity)
             } catch (t: Throwable) { db.close(); throw t }
         }
 

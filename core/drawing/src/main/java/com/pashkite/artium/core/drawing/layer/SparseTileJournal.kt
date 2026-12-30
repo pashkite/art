@@ -38,6 +38,7 @@ internal class SparseTileJournal private constructor(
     private val diskBudget: Long,
     private val maxTiles: Int,
     private val primeCommittedTile:Boolean,
+    internal val boundIdentity:java.util.UUID?,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -98,6 +99,7 @@ internal class SparseTileJournal private constructor(
         const val MAX_TRANSACTION_TILES = 128
         private const val MAGIC = 0x41544A31 // ATJ1, straight ARGB
         private const val PREMUL_MAGIC = 0x41545031 // ATP1, premultiplied ARGB
+        private const val BOUND_PREMUL_MAGIC = 0x41545032 // ATP2, private bound store
         private const val TX = 0x54583131
         private const val BASE = 0x42415345 // checkpoint baseline, not undoable
         private const val UNDO = 0x554E444F
@@ -110,6 +112,7 @@ internal class SparseTileJournal private constructor(
         private const val MAX_LAYERS = 100_000
         private const val DONE = 0x444F4E45
         private const val HEADER_BYTES = 12L
+        private const val BOUND_HEADER_BYTES = 32L
         private const val TX_HEADER = 20L // marker, count, payload length, header CRC
         private const val TX_FOOTER = 8L // CRC32, commit marker
         private const val ENTRY_HEADER = 24L // layer, col, row, encoded length, pixel CRC32
@@ -124,6 +127,31 @@ internal class SparseTileJournal private constructor(
             w to h
         }
 
+        internal data class BoundHeader(val width:Int,val height:Int,val identity:java.util.UUID)
+        private fun boundHeaderBytes(width:Int,height:Int,id:java.util.UUID):ByteArray {
+            val header=java.nio.ByteBuffer.allocate(BOUND_HEADER_BYTES.toInt())
+            header.putInt(BOUND_PREMUL_MAGIC).putInt(width).putInt(height)
+                .putLong(id.mostSignificantBits).putLong(id.leastSignificantBits)
+            val crc=CRC32().apply { update(header.array(),0,28) }.value.toInt()
+            return header.putInt(crc).array()
+        }
+        private fun readBoundHeader(input:RandomAccessFile):BoundHeader {
+            require(input.length()>=BOUND_HEADER_BYTES) { "Incomplete bound raster header" }
+            input.seek(0)
+            val bytes=ByteArray(BOUND_HEADER_BYTES.toInt()).also(input::readFully)
+            val header=java.nio.ByteBuffer.wrap(bytes)
+            require(header.int==BOUND_PREMUL_MAGIC) { "Wrong bound raster version" }
+            val w=header.int;val h=header.int
+            require(w in 1..65_536 && h in 1..65_536)
+            val id=java.util.UUID(header.long,header.long)
+            require(header.int==CRC32().apply { update(bytes,0,28) }.value.toInt()) { "Bound raster header checksum" }
+            return BoundHeader(w,h,id)
+        }
+        internal fun inspectBoundHeader(path:File):BoundHeader {
+            require(path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
+            return RandomAccessFile(path,"r").use(::readBoundHeader)
+        }
+
         /** Opens a private, single-owner file; never modifies a complete, corrupt transaction. */
         fun open(
             path: File,
@@ -134,27 +162,45 @@ internal class SparseTileJournal private constructor(
             maxTiles: Int = 1_000_000,
             premultiplied: Boolean = false,
             primeCommittedTile:Boolean=true,
+            boundIdentity:java.util.UUID?=null,
+            createBound:Boolean=false,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
-            require(diskBudget >= HEADER_BYTES + TX_HEADER + TX_FOOTER)
+            require(!createBound || boundIdentity!=null)
+            require(boundIdentity==null || premultiplied)
+            require(diskBudget >= (if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES) + TX_HEADER + TX_FOOTER)
             require(maxTiles in 1..1_000_000)
-            path.absoluteFile.parentFile?.mkdirs()
+            if(boundIdentity==null) path.absoluteFile.parentFile?.mkdirs() else {
+                require(path.absoluteFile.parentFile?.isDirectory==true)
+                require(!java.nio.file.Files.isSymbolicLink(path.toPath()))
+                if(createBound) require(path.createNewFile()) { "Bound raster already exists" }
+                else require(path.isFile && path.length()>=BOUND_HEADER_BYTES) { "Bound raster missing or incomplete" }
+            }
             val f = RandomAccessFile(path, "rw")
             var lock: FileLock? = null
             try {
                 lock = f.channel.tryLock() ?: throw IOException("Tile document already open")
                 val magic = if (premultiplied) PREMUL_MAGIC else MAGIC
-                if (f.length() == 0L) {
-                    f.writeInt(magic)
-                    f.writeInt(width)
-                    f.writeInt(height)
-                    f.fd.sync()
+                if(boundIdentity!=null) {
+                    if(createBound) {
+                        require(f.length()==0L) { "Bound raster reservation changed" }
+                        f.write(boundHeaderBytes(width,height,boundIdentity));f.fd.sync()
+                    }
+                    val header=readBoundHeader(f)
+                    require(header.identity==boundIdentity && header.width==width && header.height==height) { "Wrong bound raster identity or dimensions" }
+                } else {
+                    if (f.length() == 0L) {
+                        f.writeInt(magic)
+                        f.writeInt(width)
+                        f.writeInt(height)
+                        f.fd.sync()
+                    }
+                    f.seek(0)
+                    require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
-                f.seek(0)
-                require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile).also { it.recover() }
+                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity).also { it.recover() }
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -177,7 +223,7 @@ internal class SparseTileJournal private constructor(
 
     /** Scan committed records with one bounded buffer, retain only latest tile locations. */
     private fun recover() {
-        var start = HEADER_BYTES
+        var start = if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES
         val size = file.length()
         while (start < size) {
             // A crash may leave a short header or a transaction without its commit footer.
@@ -681,6 +727,7 @@ internal class SparseTileJournal private constructor(
      */
     @Synchronized
     fun checkpoint(destination: File) {
+        require(boundIdentity==null) { "Bound stores require paired checkpoint protocol" }
         requireSeparateOutput(destination)
         require(!destination.exists()) { "Use a new checkpoint path" }
         writeDocumentAtomically(destination, publish = { staged, target ->

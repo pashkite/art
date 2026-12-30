@@ -742,4 +742,70 @@ class MixedLargeViewportTest {
             }
         }
     }
+
+    @Test fun boundStoreIdentitiesRejectWrongMissingAndCorruptFilesWithoutReset() {
+        val rasterFile=File(folder.root,"bound.atj");val vectorFile=File(folder.root,"bound.avdb")
+        val rId=java.util.UUID.randomUUID();val vId=java.util.UUID.randomUUID()
+        val wrong=java.util.UUID.randomUUID()
+        val rasterPixels=IntArray(SparseTileJournal.PIXELS){0xff665544.toInt()}
+        var layer=0L
+        SparseTileJournal.open(rasterFile,40_000,40_000,premultiplied=true,boundIdentity=rId,createBound=true).use { r ->
+            layer=r.addLayer("paint")
+            r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(layer,0,0),rasterPixels)))
+            assertTrue(runCatching { r.checkpoint(File(folder.root,"unsafe.atj")) }.isFailure)
+            assertEquals(rId,r.boundIdentity)
+        }
+        val row=stroke("bind","v1",0xff443388,0)
+        var before:IntArray=IntArray(0)
+        DiskVectorStrokeStore.create(vectorFile,lineartOnly=true,historyEnabled=true,boundIdentity=vId).use { v ->
+            v.append(listOf(row))
+            val b=DiskVectorViewport(v).render("v1",originX,originY,w,h,40_000,40_000)
+            try { before=pixels(b) } finally { b.recycle() }
+            assertEquals(vId,v.boundIdentity)
+        }
+        val rawRaster=rasterFile.readBytes();val rawVector=vectorFile.readBytes()
+        SparseTileJournal.inspectBoundHeader(rasterFile).let {
+            assertEquals(40_000,it.width);assertEquals(40_000,it.height);assertEquals(rId,it.identity)
+        }
+        assertEquals(vId,DiskVectorStrokeStore.inspectBoundIdentity(vectorFile))
+        assertArrayEquals(rawVector,vectorFile.readBytes())
+        assertTrue(runCatching { SparseTileJournal.open(rasterFile,40_000,40_000,premultiplied=true,boundIdentity=wrong).close() }.isFailure)
+        assertTrue(runCatching { SparseTileJournal.open(rasterFile,40_000,40_000,premultiplied=true).close() }.isFailure)
+        assertTrue(runCatching { SparseTileJournal.open(rasterFile,40_000,40_000,premultiplied=true,boundIdentity=rId,createBound=true).close() }.isFailure)
+        assertArrayEquals(rawRaster,rasterFile.readBytes())
+        assertTrue(runCatching { DiskVectorStrokeStore.open(vectorFile,lineartOnly=true,historyEnabled=true,boundIdentity=wrong).close() }.isFailure)
+        assertArrayEquals(rawVector,vectorFile.readBytes())
+        assertTrue(runCatching { DiskVectorStrokeStore.open(vectorFile,lineartOnly=true,historyEnabled=true).close() }.isFailure)
+        assertArrayEquals(rawVector,vectorFile.readBytes())
+        val missing=File(folder.root,"missing.atj")
+        assertTrue(runCatching { SparseTileJournal.open(missing,40_000,40_000,premultiplied=true,boundIdentity=rId).close() }.isFailure)
+        assertFalse(missing.exists())
+        val empty=File(folder.root,"empty.atj").apply{createNewFile()}
+        assertTrue(runCatching { SparseTileJournal.open(empty,40_000,40_000,premultiplied=true,boundIdentity=rId).close() }.isFailure)
+        assertEquals(0L,empty.length())
+        val corrupt=File(folder.root,"corrupt.atj")
+        val damaged=rawRaster.copyOf().apply { this[25]=(this[25].toInt() xor 1).toByte() }
+        corrupt.writeBytes(damaged)
+        assertTrue(runCatching { SparseTileJournal.inspectBoundHeader(corrupt) }.isFailure)
+        assertTrue(runCatching { SparseTileJournal.open(corrupt,40_000,40_000,premultiplied=true,boundIdentity=rId).close() }.isFailure)
+        assertArrayEquals(damaged,corrupt.readBytes())
+        // Keep the SQLite magic intact but damage the first B-tree page type.
+        val damagedVector=rawVector.copyOf().apply { this[100]=0x7f.toByte() }
+        val corruptVector=File(folder.root,"corrupt.avdb").apply { writeBytes(damagedVector) }
+        assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corruptVector) }.isFailure)
+        assertTrue(corruptVector.isFile)
+        assertArrayEquals(damagedVector,corruptVector.readBytes())
+        assertTrue(runCatching { DiskVectorStrokeStore.open(corruptVector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).close() }.isFailure)
+        assertTrue(corruptVector.isFile)
+        assertArrayEquals(damagedVector,corruptVector.readBytes())
+        SparseTileJournal.open(rasterFile,40_000,40_000,premultiplied=true,boundIdentity=rId).use { r ->
+            val actual=IntArray(256*256)
+            r.readRegion(layer,0,0,256,256,actual);assertArrayEquals(rasterPixels,actual)
+            DiskVectorStrokeStore.open(vectorFile,lineartOnly=true,historyEnabled=true,boundIdentity=vId).use { v ->
+                val b=DiskVectorViewport(v).render("v1",originX,originY,w,h,40_000,40_000)
+                try { assertArrayEquals(before,pixels(b)) } finally { b.recycle() }
+                assertTrue(runCatching { MixedLargeViewport(r,v) }.isFailure)
+            }
+        }
+    }
 }

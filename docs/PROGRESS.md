@@ -650,5 +650,12 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 동일 layout/background 및 store pair 검증 이후 이전 revision pair별 dirty rectangles 한 번만 계산, viewport별 intersection. Unknown/expired/full fallback 유지. Native51 회귀 PASS.
 - 실제 40K/4096 specs/101352 distinct24pt, 36 edits/40 paired views 두 번 exact. Proof144→62, 같은 1,061,176 rendered pixels, unaffected p95 11.66→4.37 /7.09→3.54ms. Edited p95 46.04→30.95 /34.15→46.72ms(변동), cold 포함 p95 개선 없음. Android parity 추가.
 
+## 2026-12-29 대형 캔버스 36단계: private bound store UUID 신원 확인 (ADR-0071)
+- 신규 bound raster ATP2 UUID/CRC header와 vector AVH2 transactional UUID row. 기존 파일 migration 없음. 잘못된 mode/UUID와 누락/손상 파일 fail closed. Bound mixed render는 검증된 pair wrapper 전까지 차단.
+- 최초 native52 중1 실패(SQLite 잘못된 mode의 read-write open 시 WAL header 변경) 확인 후 read-only preflight로 수정, 52/52 PASS. 잘못된 파일 bytes 보존 및 exact reopen 검증. Android 실제 검증 추가. Global atomic edit/undo, paired checkpoint, UI 미완.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
+
+## ADR-0071 review follow-up
+- Android SQLite corruption callbacks no longer delete private vector databases, including read-only identity inspection; damaged-copy byte-preservation regression added to native and device tests. CI pending.

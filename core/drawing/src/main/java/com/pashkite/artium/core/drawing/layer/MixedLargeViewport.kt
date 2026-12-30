@@ -78,7 +78,12 @@ internal class MixedLargeViewport(
         private set
     internal var lastVectorScratchAllocations=0
         private set
-    init { require(raster.premultiplied && raster.isManaged && vector.lineartOnly) }
+    init {
+        require(raster.premultiplied && raster.isManaged && vector.lineartOnly)
+        require(raster.boundIdentity==null && vector.boundIdentity==null) {
+            "Bound mixed stores require verified pair ownership"
+        }
+    }
 
     private data class Admission(
         val revision:Long,val ids:Set<String>,val box:DiskVectorStrokeStore.Box,

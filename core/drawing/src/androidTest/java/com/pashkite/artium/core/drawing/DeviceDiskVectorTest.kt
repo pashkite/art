@@ -391,4 +391,48 @@ class DeviceDiskVectorTest {
         } finally { dir.deleteRecursively() }
     }
 
+
+    @Test fun deviceBoundStoreIdentityPreflightAndReopen() {
+        val dir=File(context.cacheDir,"bound-device-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val raster=File(dir,"paint.atj");val vector=File(dir,"ink.avdb")
+            val rId=UUID.randomUUID();val vId=UUID.randomUUID();val wrong=UUID.randomUUID()
+            val payload=IntArray(SparseTileJournal.PIXELS){0xff445566.toInt()}
+            var layer=0L
+            SparseTileJournal.open(raster,40_000,40_000,premultiplied=true,boundIdentity=rId,createBound=true).use {
+                layer=it.addLayer("paint")
+                it.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(layer,0,0),payload)))
+            }
+            val row=record()
+            var expected=IntArray(0)
+            DiskVectorStrokeStore.create(vector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).use {
+                it.append(listOf(row))
+                expected=DiskVectorViewport(it).render(row.layerId,0,0,512,512,40_000,40_000).consume()
+            }
+            val rawRaster=raster.readBytes();val rawVector=vector.readBytes()
+            assertEquals(rId,SparseTileJournal.inspectBoundHeader(raster).identity)
+            assertEquals(vId,DiskVectorStrokeStore.inspectBoundIdentity(vector))
+            assertTrue(runCatching { SparseTileJournal.open(raster,40_000,40_000,premultiplied=true,boundIdentity=wrong).close() }.isFailure)
+            assertTrue(runCatching { DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true,boundIdentity=wrong).close() }.isFailure)
+            assertTrue(runCatching { DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true).close() }.isFailure)
+            assertArrayEquals(rawRaster,raster.readBytes());assertArrayEquals(rawVector,vector.readBytes())
+            // Keep the SQLite magic intact but damage the first B-tree page type.
+            val damagedVector=rawVector.copyOf().apply { this[100]=0x7f.toByte() }
+            val corruptVector=File(dir,"corrupt.avdb").apply { writeBytes(damagedVector) }
+            assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corruptVector) }.isFailure)
+            assertTrue(corruptVector.isFile)
+            assertArrayEquals(damagedVector,corruptVector.readBytes())
+            assertTrue(runCatching { DiskVectorStrokeStore.open(corruptVector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).close() }.isFailure)
+            assertTrue(corruptVector.isFile)
+            assertArrayEquals(damagedVector,corruptVector.readBytes())
+            SparseTileJournal.open(raster,40_000,40_000,premultiplied=true,boundIdentity=rId).use {
+                val actual=IntArray(SparseTileJournal.PIXELS)
+                it.readRegion(layer,0,0,256,256,actual);assertArrayEquals(payload,actual)
+            }
+            DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).use {
+                assertArrayEquals(expected,DiskVectorViewport(it).render(row.layerId,0,0,512,512,40_000,40_000).consume())
+            }
+            Log.i("ArtiumDeviceTest","bound store identities reject wrong mode and reopen pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

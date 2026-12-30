@@ -1,5 +1,11 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 36단계 이후
+
+- ADR-0071 review follow-up: SQLite 비삭제 손상 처리기 및 손상된 벡터 원본 보존 회귀 테스트. CI 검증 후 다음 단계.
+- ADR-0071: 새 bound-only raster/vector UUID primitive, read-only mode preflight 및 no reset. Native52 PASS (최초 WAL byte 변경 실패 수정), 정확한 reopen 및 wrong mode/identity no byte mutation 검증.
+- 다음: 고정 .mixlab manifest로 document UUID + 두 store UUID + dims binding, layout owner lock과 양쪽 read-only preflight 후에만 recover/open. 완전히 새로운 directory exclusive create, 중간 생성 실패/누락/손상 fail closed. Pair wrapper의 실제 혼합 viewport reopen/교환 파일 거부, no cross-file atomicity 주장. 기존 제품 한도 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 35단계 이후
 
 - ADR-0070: proof144→62, native51 + 실제 80 paired exact. Unaffected p95 11.66→4.37 /7.09→3.54ms. Edited tail 변수, cold 전체 개선 없음.
