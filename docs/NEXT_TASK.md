@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 42단계 이후
+
+- ADR-0077 partial scratch clear, seed/unknown full fallback, native58, 48 actual paired exact; reused clear -99.62%.
+- 다음: 실제 mixed debug UI 입력이 저장/렌더에 막히는 병목을 bounded serial queue + pending preview + latest frame coalescing으로 해결. 모든 수락 획의 순차 durable commit 및 실패/재열기 검증, 물리 10ms 미확인.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 41단계 이후
 
 - ADR-0076 보수적으로 좁은 cold tile crop, bucket <1MiB. Native57, 48/48 exact 101352 실제 획, native read -94.1% 추가.

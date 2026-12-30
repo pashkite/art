@@ -555,4 +555,33 @@ class DeviceDiskVectorTest {
         } finally { directory.deleteRecursively() }
     }
 
+
+    @Test fun devicePartialScratchClearDoesNotLeakInkBetweenLayers() {
+        val directory=File(context.cacheDir,"partial-clear-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            DiskVectorStrokeStore.create(File(directory,"ink.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+                val rows=List(40) { n ->
+                    val x=20f+n%7*30;val y=30f+n%5*30
+                    val points=listOf(Vec2(x,y),Vec2(x+7,y+9))
+                    record().copy(strokeId="clear$n",layerId="clear$n",renderedPoints=points,
+                        rawPoints=points.mapIndexed { j,p->RawStylusPoint(p.x,p.y,j*8L,.7f,0f,0f,StylusToolType.STYLUS) },
+                        style=record().style.copy(brushType=listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.INK_PEN,BrushType.MARKER)[n%4],
+                            colorArgb=0x99553388,sizePx=8f))
+                }
+                store.append(rows)
+                val base=DiskVectorViewport(store,compactCache=true,partialScratchClear=false)
+                val fast=DiskVectorViewport(store,compactCache=true,partialScratchClear=true)
+                DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                    for(row in rows) {
+                        val a=base.renderWithScratch(row.layerId,0,0,256,256,40_000,40_000,bs){true}.consume()
+                        val b=fast.renderWithScratch(row.layerId,0,0,256,256,40_000,40_000,fs){true}.consume()
+                        assertArrayEquals(a,b)
+                    }
+                    assertTrue(fs.clearedPixels<bs.clearedPixels/4)
+                } }
+                Log.i("ArtiumDeviceTest","partial canonical scratch clear source isolated pixelIdentical=true")
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
 }

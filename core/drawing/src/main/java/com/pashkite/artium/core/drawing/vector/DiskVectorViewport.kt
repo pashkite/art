@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -178,6 +178,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         private set
     private var cacheRevision=-1L
     private var cacheState=-1L
+    internal var lastScratchClearPixels=0L
+        private set
     internal var lastNativeReadBytes=0L
         private set
     internal var lastRenderedTiles = 0
@@ -198,6 +200,21 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             private set
         private var closed=false
         private var bitmap:Bitmap?=null
+        private var clearCanvas:android.graphics.Canvas?=null
+        private var written:android.graphics.Rect?=null
+        var clearedPixels=0L
+            private set
+        /** Conservative rectangle of potentially nonzero work pixels;
+         * record before mutation, including failure/cancellation paths. */
+        fun markWrite(left:Int,top:Int,right:Int,bottom:Int) {
+            val work=checkNotNull(bitmap)
+            val l=left.coerceIn(0,work.width);val t=top.coerceIn(0,work.height)
+            val r=right.coerceIn(0,work.width);val b=bottom.coerceIn(0,work.height)
+            if(l>=r || t>=b) return
+            val old=written
+            if(old==null) written=android.graphics.Rect(l,t,r,b) else old.union(l,t,r,b)
+        }
+        fun markAll() { val b=checkNotNull(bitmap);markWrite(0,0,b.width,b.height) }
         private var bytes:ByteArray?=null
         private var cropPixels:IntArray?=null
         private var cropBitmap:Bitmap?=null
@@ -253,21 +270,37 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             if(clear) pixels.fill(0)
             return pixels
         }
-        fun acquire(width:Int,height:Int):Bitmap {
+        fun acquire(width:Int,height:Int,partial:Boolean=false,willSeed:Boolean=false):Bitmap {
             check(!closed)
             val previous=bitmap
             if(previous!=null && previous.width==width && previous.height==height) {
-                previous.eraseColor(0);return previous
+                if(!partial) {
+                    previous.eraseColor(0);clearedPixels+=width.toLong()*height
+                } else if(!willSeed) {
+                    written?.let { rect ->
+                        val canvas=clearCanvas ?: android.graphics.Canvas(previous).also { clearCanvas=it }
+                        canvas.save()
+                        try {
+                            canvas.clipRect(rect)
+                            canvas.drawColor(0,android.graphics.PorterDuff.Mode.CLEAR)
+                        } finally { canvas.restore() }
+                        clearedPixels+=rect.width().toLong()*rect.height()
+                    }
+                }
+                // If the next step will seed the entire surface, it must mark
+                // the complete bitmap before any write can fail.
+                written=null
+                return previous
             }
             previous?.recycle()
-            bitmap=null
+            bitmap=null;clearCanvas=null;written=null
             return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also { bitmap=it;allocations++ }
         }
         fun transferBuffer(size:Int):ByteArray {
             check(!closed)
             return bytes?.takeIf { it.size>=size } ?: ByteArray(size).also {bytes=it}
         }
-        override fun close() { closed=true;bitmap?.recycle();bitmap=null;cropBitmap?.recycle();cropBitmap=null;cropCanvas=null;cropBuckets.values.forEach { it.bitmap.recycle() };cropBuckets.clear();bytes=null;cropPixels=null }
+        override fun close() { closed=true;bitmap?.recycle();bitmap=null;clearCanvas=null;written=null;cropBitmap?.recycle();cropBitmap=null;cropCanvas=null;cropBuckets.values.forEach { it.bitmap.recycle() };cropBuckets.clear();bytes=null;cropPixels=null }
     }
 
     private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
@@ -410,11 +443,21 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                             }
                         }
                     }
-                    val target=work ?: scratch.acquire(x1-x0,y1-y0).also {
-                        if(seed!=null) NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
-                            scratch.transferBuffer(it.byteCount),fast=fastNativePixels)
+                    val target=work ?: scratch.acquire(x1-x0,y1-y0,partialScratchClear,seed!=null).also {
+                        if(seed!=null) {
+                            // Mark full before seed (which overwrites all bytes),
+                            // then use safe full clear on the next reuse.
+                            scratch.markAll()
+                            NativeRasterPixels.seedCrop(it,seed,SIDE,left-x0,top-y0,w,h,
+                                scratch.transferBuffer(it.byteCount),fast=fastNativePixels)
+                        }
                         work=it
                     }
+                    if(box==null) scratch.markAll()
+                    else scratch.markWrite(kotlin.math.floor(box.left.toDouble()-2).toInt()-x0,
+                        kotlin.math.floor(box.top.toDouble()-2).toInt()-y0,
+                        kotlin.math.ceil(box.right.toDouble()+2).toInt()-x0,
+                        kotlin.math.ceil(box.bottom.toDouble()+2).toInt()-y0)
                     val centers=if(stroke.style.brushVersion>=2) android.graphics.RectF(
                         (left-margin).toFloat(),(top-margin).toFloat(),
                         (left+w+margin).toFloat(),(top+h+margin).toFloat()) else null
@@ -494,7 +537,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheRevision=revision
             cacheState=store.currentRenderState()
         }
-        lastRenderedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0
+        lastRenderedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
@@ -510,6 +553,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         }
         val scratch=shared ?: Scratch()
         val allocationsBefore=scratch.allocations
+        val clearsBefore=scratch.clearedPixels
         try {
             for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
                 ensureCurrent(isCurrent)
@@ -525,6 +569,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         } finally {
             lastScratchAllocations=scratch.allocations-allocationsBefore
+            lastScratchClearPixels=scratch.clearedPixels-clearsBefore
             if(shared==null) scratch.close()
         }
         ensureCurrent(isCurrent)

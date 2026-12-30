@@ -550,4 +550,50 @@ class DiskVectorViewportTest {
         }
     }
 
+
+    @Test fun partialScratchClearKeepsAllOtherPixelsTransparentAndMatchesReplay() {
+        DiskVectorViewport.Scratch().use { scratch ->
+            val b=scratch.acquire(641,519,partial=true)
+            val paint=android.graphics.Paint().apply { color=0x994488cc.toInt() }
+            scratch.markWrite(70,80,90,110)
+            android.graphics.Canvas(b).drawRect(70f,80f,90f,110f,paint)
+            val next=scratch.acquire(641,519,partial=true)
+            assertSame(b,next)
+            val pixels=IntArray(641*519)
+            NativeRasterPixels.read(next,pixels,641)
+            assertTrue(pixels.all { it==0 })
+            assertEquals(600L,scratch.clearedPixels)
+            // A failed/aborted seed is treated as potentially writing all pixels.
+            scratch.markAll()
+            next.eraseColor(0x88442211.toInt())
+            NativeRasterPixels.read(scratch.acquire(641,519,partial=true),pixels,641)
+            assertTrue(pixels.all { it==0 })
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"scratch-clear.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val rows=List(80) { n ->
+                val x=20f+n%7*30;val y=30f+n%5*30
+                stroke("clear$n",listOf(Vec2(x,y),Vec2(x+7,y+9)),0x99553388,
+                    listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.MARKER,BrushType.INK_PEN)[n%4],8f).copy(layerId="v$n")
+            }
+            rows.chunked(32).forEach(store::append)
+            val base=DiskVectorViewport(store,compactCache=true,partialScratchClear=false)
+            val fast=DiskVectorViewport(store,compactCache=true,partialScratchClear=true)
+            DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                fun render(v:DiskVectorViewport,scratch:DiskVectorViewport.Scratch,id:String):IntArray {
+                    val b=v.renderWithScratch(id,0,0,256,256,40_000,40_000,scratch){true}
+                    return try { IntArray(256*256).also { NativeRasterPixels.read(b,it,256) } } finally { b.recycle() }
+                }
+                for(row in rows) assertArrayEquals(render(base,bs,row.layerId),render(fast,fs,row.layerId))
+                assertTrue(fs.clearedPixels<bs.clearedPixels/4)
+                val original=render(fast,fs,"v0")
+                store.append(listOf(rows[0].copy(strokeId="more",renderedPoints=listOf(Vec2(220f,220f),Vec2(230f,236f)))))
+                val changed=render(fast,fs,"v0")
+                assertArrayEquals(render(base,bs,"v0"),changed)
+                assertTrue(fast.lastReplayedTiles>0)
+                assertTrue(store.undo());assertArrayEquals(original,render(fast,fs,"v0"))
+                assertTrue(store.redo());assertArrayEquals(changed,render(fast,fs,"v0"))
+            } }
+        }
+    }
+
 }
