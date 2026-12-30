@@ -35,6 +35,7 @@ internal class MixedLargeViewport(
     verifiedStoreIds:Pair<java.util.UUID,java.util.UUID>?=null,
     private val mixedColdBatch:Boolean=true,
     cropNativeTransfer:Boolean=true,
+    tightColdTransfer:Boolean=true,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -64,7 +65,7 @@ internal class MixedLargeViewport(
         private const val MAX_PIXELS=1024L*1024
         private const val MAX_LAYERS=4096
     }
-    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends,compactCache=compactVectorCache,cropNativeTransfer=cropNativeTransfer)
+    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends,compactCache=compactVectorCache,cropNativeTransfer=cropNativeTransfer,tightColdTransfer=tightColdTransfer)
     internal val retainedVectorTileCount get()=viewport.retainedTileCount
     internal val retainedVectorTileWeight get()=viewport.retainedTileWeight
     internal var lastSourcesRendered=0

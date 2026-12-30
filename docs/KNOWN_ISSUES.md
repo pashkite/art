@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 좁은 cold tile 전달 (ADR-0076)
+
+Native57, actual 48/48 exact; 24회 native read 약0.20GB. Hotspot cold p50 252~254ms, p95 510~574ms로 10ms 미충족; Android CI와 물리 S Pen 미검증.
+
 ## 2026-12-29 canonical crop native read (ADR-0075)
 
 48/48 exact, 실제 native byte traffic 84.9% 감소. Cold 전체/far p95 일부 회귀; physical S Pen 10ms 및 Android 신규 경로 미검증. 일반 Studio 미변경.

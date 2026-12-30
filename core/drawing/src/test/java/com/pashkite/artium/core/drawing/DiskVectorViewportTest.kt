@@ -505,9 +505,49 @@ class DiskVectorViewportTest {
                     NativeRasterPixels.read(source,old,256,x,y,w,h)
                     scratch.readCrop(source,cropped,x,y,w,h,true)
                     assertArrayEquals(old,cropped)
+                    cropped.fill(0)
+                    scratch.readCrop(source,cropped,x,y,w,h,true,bucketed=true)
+                    assertArrayEquals(old,cropped)
                 }
             }
         } finally { source.recycle() }
+    }
+
+
+    @Test fun narrowColdTransferMatchesFullTileAcrossLineartStylesAndReplay() {
+        DiskVectorStrokeStore.create(File(dir.root,"tight-cold.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+            val styles=listOf(BrushType.ROUND_BRUSH,BrushType.PENCIL,BrushType.INK_PEN,BrushType.MARKER)
+            val rows=styles.flatMapIndexed { i,type ->
+                listOf(
+                    stroke("small-$i",listOf(Vec2(64f+i,75f+i),Vec2(80f+i,90f+i)),0x99bb4499,type,8f).copy(layerId="v$i"),
+                    stroke("edge-$i",listOf(Vec2(511f,255f),Vec2(513f,260f)),0xcc112244,type,12f).copy(layerId="edge$i"),
+                    stroke("legacy-$i",listOf(Vec2(22f,25f),Vec2(30f,35f)),0x88224466,type,8f)
+                        .let { it.copy(layerId="legacy$i",style=it.style.copy(brushVersion=1)) })
+            }
+            store.append(rows)
+            val base=DiskVectorViewport(store,compactCache=true,tightColdTransfer=false)
+            val optimized=DiskVectorViewport(store,compactCache=true,tightColdTransfer=true)
+            DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                fun draw(view:DiskVectorViewport,scratch:DiskVectorViewport.Scratch,layer:String,x:Int,y:Int):IntArray {
+                    val b=view.renderWithScratch(layer,x,y,256,256,517,517,scratch){true}
+                    return try { IntArray(256*256).also { NativeRasterPixels.read(b,it,256) } } finally { b.recycle() }
+                }
+                var baseBytes=0L;var optBytes=0L
+                fun eq(layer:String,x:Int=0,y:Int=0):IntArray {
+                    val a=draw(base,bs,layer,x,y);baseBytes+=base.lastNativeReadBytes
+                    val b=draw(optimized,fs,layer,x,y);optBytes+=optimized.lastNativeReadBytes
+                    assertArrayEquals(a,b);return b
+                }
+                rows.forEach { row -> if(row.layerId.startsWith("edge")) eq(row.layerId,261,261) else eq(row.layerId) }
+                assertTrue(optBytes<baseBytes/2)
+                val first=eq("v0")
+                store.append(listOf(rows[0].copy(strokeId="seed-new",renderedPoints=listOf(Vec2(150f,160f),Vec2(180f,180f)))))
+                val modified=eq("v0");assertFalse(first.contentEquals(modified))
+                assertTrue(optimized.lastReplayedTiles>0)
+                assertTrue(store.undo());assertArrayEquals(first,eq("v0"))
+                assertTrue(store.redo());assertArrayEquals(modified,eq("v0"))
+            } }
+        }
     }
 
 }

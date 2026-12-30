@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 41단계 (ADR-0076)
+
+보수적 실제 그려진 영역만 native 전달(unknown/seed/넓은 영역 full fallback). 24회 3.38GB→0.20GB, 기존 apron 대비 약99.1% 절감, 48/48 픽셀 동일/native57 PASS. Hotspot cold median 약307→252~254ms, 전체 p95 424~439→367~409ms. Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 40단계 (ADR-0075)
 
 벡터 타일 전체 apron native 복사 대신 정수 SRC crop. 실제 24회 native read 22.36GB→3.38GB(84.9% 절감), 48/48 exact, native56 PASS. Hotspot cold median 315~340→277~316ms, 전체 p95 일부 회귀/변동. Android device 검증 대기.
