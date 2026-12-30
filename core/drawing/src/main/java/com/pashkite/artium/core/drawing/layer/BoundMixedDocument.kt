@@ -49,11 +49,12 @@ internal class BoundMixedDocument private constructor(
         require(!stroke.isVector)
         return brush.paint(layerId,stroke.copy(layerId=layerId.toString()))
     }
-    fun appendVector(records:List<StrokeRecord>) {
+    fun vectorCommitReceipt():DiskVectorStrokeStore.CommitReceipt? { checkOwner();return vector.commitReceipt() }
+    fun appendVector(records:List<StrokeRecord>,operationId:UUID?=null) {
         checkOwner()
         val ids=layout.snapshot().entries.mapNotNull { it.vectorId }.toSet()
         require(records.all { it.layerId in ids }) { "Vector source is not in bound layout" }
-        vector.append(records)
+        vector.append(records,operationId)
     }
     override fun close() {
         checkOwner();closed=true

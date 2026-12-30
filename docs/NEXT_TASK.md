@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 44단계 이후
+
+- ADR-0079 신규 AVH3 durable vector operation receipt, 이전 AVH2 no migration. Native60, 실제 480 paired append records exact, p50 약0.3ms 내외 추가 비용.
+- 다음: raster durable receipt를 새 bound 버전으로 구현, 단일 store operation fsync intent/recovery 및 글로벌 history, #89 실제 연속입력 CI 검증. 실제 S Pen 10ms·normal Studio 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 43단계 이후
 
 - ADR-0078 bounded pending stroke queue, accepted edit 순차 durable commit, superseded render 취소. Native59 PASS, 실제 rapid touch CI 대기.

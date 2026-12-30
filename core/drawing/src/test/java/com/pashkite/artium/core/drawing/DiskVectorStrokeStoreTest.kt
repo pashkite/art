@@ -326,4 +326,69 @@ class DiskVectorStrokeStoreTest {
 
         }
     }
+
+    @Test fun boundVectorReceiptAtomicallyFollowsEditHistoryAndReopenWithoutMigratingOldFile() {
+        val id=java.util.UUID.randomUUID()
+        val path=File(folder.root,"receipt.avdb")
+        val row=record(1,100f,120f)
+        val a=java.util.UUID.randomUUID();val b=java.util.UUID.randomUUID();val c=java.util.UUID.randomUUID()
+        val changed=java.util.UUID.randomUUID();val removed=java.util.UUID.randomUUID()
+        var final:DiskVectorStrokeStore.CommitReceipt?=null
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            val created=checkNotNull(store.commitReceipt())
+            assertEquals(0L,created.sequence)
+            assertFalse(store.undo(a));assertEquals(created,store.commitReceipt())
+            store.append(listOf(row),a)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1L,a),store.commitReceipt())
+            // Failed duplicate must roll back stroke history and durable receipt.
+            assertTrue(runCatching { store.append(listOf(row),b) }.isFailure)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(1L,a),store.commitReceipt())
+            assertTrue(store.undo(b));assertEquals(DiskVectorStrokeStore.CommitReceipt(2L,b),store.commitReceipt())
+            assertTrue(store.redo(c));assertEquals(DiskVectorStrokeStore.CommitReceipt(3L,c),store.commitReceipt())
+            assertFalse(store.redo());assertEquals(DiskVectorStrokeStore.CommitReceipt(3L,c),store.commitReceipt())
+            store.replace(row.copy(style=row.style.copy(colorArgb=0xff224466)),changed)
+            assertEquals(DiskVectorStrokeStore.CommitReceipt(4L,changed),store.commitReceipt())
+            store.remove(row.strokeId,removed)
+            final=DiskVectorStrokeStore.CommitReceipt(5L,removed)
+            assertEquals(final,store.commitReceipt())
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            assertEquals(final,store.commitReceipt());assertTrue(collect(store,"v").isEmpty())
+            val previous=checkNotNull(store.commitReceipt())
+            assertTrue(runCatching { store.undo(previous.nonce) }.isFailure)
+            assertEquals(previous,store.commitReceipt())
+            assertTrue(store.undo());assertEquals(6L,store.commitReceipt()!!.sequence)
+            assertEquals(1,collect(store,"v").size)
+        }
+        // Simulate a prior bound edition in this test fixture only. Missing
+        // receipt is a legacy capability, never migrated on open.
+        android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE mixed_commit_receipt")
+            it.execSQL("PRAGMA application_id=1096173618") // 0x41564832, old AVH2
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { store ->
+            assertNull(store.commitReceipt())
+            assertTrue(runCatching { store.append(listOf(record(2,200f,220f)),a) }.isFailure)
+            store.append(listOf(record(2,200f,220f)))
+            assertNull(store.commitReceipt());assertEquals(2,collect(store,"v").size)
+        }
+        val missing=File(folder.root,"missing-receipt.avdb")
+        DiskVectorStrokeStore.create(missing,lineartOnly=true,historyEnabled=true,boundIdentity=id).close()
+        android.database.sqlite.SQLiteDatabase.openDatabase(missing.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE mixed_commit_receipt")
+        }
+        val missingBytes=missing.readBytes()
+        assertTrue(runCatching { DiskVectorStrokeStore.open(missing,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+        assertArrayEquals(missingBytes,missing.readBytes())
+        val corrupt=File(folder.root,"corrupt-receipt.avdb")
+        DiskVectorStrokeStore.create(corrupt,lineartOnly=true,historyEnabled=true,boundIdentity=id).close()
+        android.database.sqlite.SQLiteDatabase.openDatabase(corrupt.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE mixed_commit_receipt SET nonce='bad'")
+        }
+        val raw=corrupt.readBytes()
+        assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corrupt) }.isFailure)
+        assertTrue(runCatching { DiskVectorStrokeStore.open(corrupt,lineartOnly=true,historyEnabled=true,boundIdentity=id).close() }.isFailure)
+        assertArrayEquals(raw,corrupt.readBytes())
+    }
+
 }
