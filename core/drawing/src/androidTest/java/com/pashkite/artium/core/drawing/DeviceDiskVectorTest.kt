@@ -462,4 +462,33 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","bound mixed pair identity preflight and reopen pixelIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceColdMixedBatchExactAcrossLayerOrder() {
+        val dir=File(context.cacheDir,"mixed-cold-batch-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            SparseTileJournal.open(File(dir,"paint.atj"),40_000,40_000,premultiplied=true).use { r ->
+                val paint=r.addLayer("paint")
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(paint,0,0),
+                    IntArray(SparseTileJournal.PIXELS){0xff998877.toInt()})))
+                DiskVectorStrokeStore.create(File(dir,"ink.avdb"),lineartOnly=true,historyEnabled=true).use { v ->
+                    val ids=(0 until 256).map { "batch$it" }
+                    for(id in ids) {
+                        val row=record().copy(strokeId="$id-a",layerId=id)
+                        v.append(listOf(row,row.copy(strokeId="$id-b",style=row.style.copy(colorArgb=0x993355cc))))
+                    }
+                    val entries=listOf(MixedLargeViewport.Layer(MixedLargeViewport.Source.Raster(paint)))+
+                        ids.mapIndexed { i,id -> MixedLargeViewport.Layer(MixedLargeViewport.Source.Vector(id),
+                            opacity=if(i%2==0) .6f else 1f,clipping=i%4==0) }
+                    val old=MixedLargeViewport(r,v,mixedColdBatch=false)
+                    val fast=MixedLargeViewport(r,v,mixedColdBatch=true)
+                    assertArrayEquals(old.render(entries,0,0,512,512).consume(),fast.render(entries,0,0,512,512).consume())
+                    assertEquals(512,fast.lastMixedPrefetchedRecords)
+                    assertArrayEquals(old.render(entries,0,0,512,512).consume(),fast.render(entries,0,0,512,512).consume())
+                    assertEquals(0,fast.lastMixedPrefetchedRecords)
+                    Log.i("ArtiumDeviceTest","bounded multi-layer cold prefetch pixelIdentical=true")
+                }
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
 }

@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 39단계 이후
+
+- ADR-0074 bounded multi-layer cold batch ≥256, raw cap16384/records2048/raw4MiB, native55/48 actual paired exact; cold hotspot 감소, far tail 변동.
+- 다음: canonical apron 전체 native byte transfer의 정수 SRC crop 대안 검증(정확성·속도 확인 후 채택). #84 실제 UI/CI, 혼합 global action history/paired recovery 및 물리 S Pen 목표 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 38단계 이후
 
 - ADR-0073: bound cached mixed renderer와 실제 debug-only Lab 연결; native54 PASS, Activity 컴파일. CI에서 실제 raster/vector 터치·pan·reopen 및 release manifest 확인 대기.

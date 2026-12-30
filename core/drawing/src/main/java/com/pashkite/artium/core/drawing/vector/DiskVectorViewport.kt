@@ -219,6 +219,45 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     }
 
     private data class Candidate(val record:StrokeRecord,val reach:Int,val bounds:StrokeBounds?)
+    private data class MixedBatch(val revision:Long,val box:DiskVectorStrokeStore.Box,
+                                  val layers:Map<String,Pair<Int,List<Candidate>>>)
+    private var mixedBatch:MixedBatch?=null
+
+    /** Mixed compositor owns this scope under the store monitor. Never retain
+     * decoded payloads after the outer render (including cancellation). */
+    internal fun beginMixedColdBatch(ids:Set<String>,box:DiskVectorStrokeStore.Box,isCurrent:()->Boolean):Int {
+        check(mixedBatch==null)
+        if(decodeMemoBytes==0 || ids.size<256) return 0
+        val cached=cache.keys.mapTo(HashSet()) { it.layer }
+        val cold=ids.filterTo(HashSet()) { it !in cached }
+        if(cold.size<256) return 0
+        val result=store.readMixedColdUnion(cold,box,decodeMemoBytes,isCurrent) ?: return 0
+        val prepared=result.mapValues { (_,layer)->
+            layer.margin to layer.records.map {
+                ensureCurrent(isCurrent)
+                val reach=VectorViewportAdmission.requireSupported(it)
+                require(reach<=layer.margin)
+                Candidate(it,reach,StrokeBounds.of(it.renderedPoints,reach.toFloat()))
+            }
+        }
+        mixedBatch=MixedBatch(store.currentRevision(),box,prepared)
+        return prepared.values.sumOf { it.second.size }
+    }
+
+    internal fun endMixedColdBatch() { mixedBatch=null }
+
+    private fun batched(layer:String,left:Int,top:Int,width:Int,height:Int,docW:Int,docH:Int):List<Candidate>? {
+        val batch=mixedBatch ?: return null
+        if(batch.revision!=cacheRevision) return null
+        val entry=batch.layers[layer] ?: return null
+        val margin=entry.first
+        if(left/SIDE*SIDE-margin<batch.box.left || top/SIDE*SIDE-margin<batch.box.top ||
+            minOf(docW,((left+width-1)/SIDE+1)*SIDE)+margin>batch.box.right ||
+            minOf(docH,((top+height-1)/SIDE+1)*SIDE)+margin>batch.box.bottom) return null
+        layerMargins[layer]=margin
+        return entry.second
+    }
+
     /** Only completely cold contiguous groups of 2–4 tiles. Use the existing
      * decode memo raw budget (default 4MiB), and a stricter 256-entry admission. Overflow uses
      * ordinary page queries. No stroke payload is retained across renders.
@@ -381,7 +420,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
-        val prefetched=prefetch(layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
+        val prefetched=batched(layer,left,top,width,height,documentWidth,documentHeight)
+            ?: prefetch(layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
         val view=PixelRect(left,top,left+width,top+height)
         val fullPixels=if(tight) null else IntArray(width*height)
         data class Piece(val col:Int,val row:Int,val tile:Tile)
