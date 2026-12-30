@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 43단계 (ADR-0078)
+
+혼합 debug Lab 연속 입력: 최대 8획/32,768점 bounded queue, 개별 순차 durable 저장, 중간 render 취소/최종 frame, 대기 preview. Native59 PASS/Activity 컴파일, 실제 빠른 연속 터치 CI 추가 대기. #84/#85 실제 채색·선화·이동·재실행 SHA 동일 검증 완료.
+
 ## 2026-12-29 대형 캔버스 42단계 (ADR-0077)
 
 공유 work surface 전체 clear 대신 직전 보수 brush damage 사각형만 clear. 24회 clear 50.53억→1,914만 픽셀(-99.62%), 48/48 exact/native58 PASS. Hotspot cold median 265~283→217~239ms, 전체 p95 382~419→353~375ms. Android CI 대기.

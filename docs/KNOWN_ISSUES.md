@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 혼합 Lab 연속입력 (ADR-0078)
+
+8획/32,768점 capped 대기, 예고 없이 앱 종료하면 미저장 대기 획은 손실 가능. 순차 durable commit이며 글로벌 원자적 undo 미지원. Native59 PASS, 실제 rapid-touch CI pending. 실제 S Pen 10ms 미검증.
+
 ## 2026-12-29 부분 work clear (ADR-0077)
 
 48/48 actual exact/native58 PASS; cold hotspot p50 217~239ms, overall p95 353~375ms. 실제 Android 신규 경로/물리 S Pen 미검증. 혼합 UI는 저장 중 입력 대기, 글로벌 undo 및 normal Studio 미완.

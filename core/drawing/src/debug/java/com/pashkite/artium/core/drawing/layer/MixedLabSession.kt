@@ -39,6 +39,6 @@ class MixedLabSession private constructor(private val document:BoundMixedDocumen
         }
     }
 
-    fun render(x:Int,y:Int):Bitmap=document.render(x,y,VIEW_SIDE,VIEW_SIDE)
+    fun render(x:Int,y:Int,isCurrent:()->Boolean={true}):Bitmap=document.render(x,y,VIEW_SIDE,VIEW_SIDE,isCurrent=isCurrent)
     override fun close()=document.close()
 }

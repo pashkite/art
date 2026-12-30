@@ -21,13 +21,25 @@ import com.pashkite.artium.core.model.*
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Debug-only bound raster/vector experiment; normal Studio documents are never opened. */
 class MixedCanvasLabActivity : Activity() {
     private val worker=Executors.newSingleThreadExecutor()
     private var session:MixedLabSession?=null // worker-owned
     private var disposed=false
-    private var busy=false
+    private var busy=false // initial load / navigation only
+    private data class Pending(val sequence:Long,val preview:Path,val color:Int,val points:Int)
+    private val pending=ArrayList<Pending>() // UI-thread confined
+    private val submitted=AtomicLong()
+    private val committed=AtomicLong()
+    private val poisoned=AtomicBoolean()
+    private var visibleSequence=0L
+    private val pendingPointCount get()=pending.sumOf { it.points }
+    private fun inputAllowed()=ready && !busy && !disposed && !poisoned.get() &&
+        pending.size<MAX_PENDING && pendingPointCount<MAX_PENDING_POINTS
     private var ready=false
     private var mode=MixedLabSession.Mode.RASTER
     private var originX=0
@@ -50,14 +62,19 @@ class MixedCanvasLabActivity : Activity() {
             v.setPadding(b.left,b.top,b.right,b.bottom); insets
         }
         root.addView(TextView(this).apply { text="40,000 × 40,000 · 혼합 채색·선화 Lab"; textSize=20f; setTextColor(Color.BLACK) })
-        status=TextView(this).apply { text="준비 중"; contentDescription="mixed_lab_status"; setTextColor(Color.BLACK) }
+        status=TextView(this).apply {
+            text="준비 중"; contentDescription="mixed_lab_status"; setTextColor(Color.BLACK)
+            textSize=12f
+            // Status updates must not shift the drawing surface underneath a pen.
+            setLines(4)
+        }
         root.addView(status)
         modeLabel=TextView(this).apply { text="채색 모드"; contentDescription="mixed_lab_mode"; setTextColor(Color.BLACK) }
         root.addView(modeLabel)
         val toolbar=LinearLayout(this)
         fun button(label:String,desc:String,action:()->Unit) {
             val b=Button(this).apply {
-                text=label; contentDescription=desc; setOnClickListener { if(ready && !busy && !disposed && !surface.drawing) action() }
+                text=label; contentDescription=desc; setOnClickListener { if(ready && !busy && !disposed && !poisoned.get() && pending.isEmpty() && !surface.drawing) action() }
                 isEnabled=false
             }
             buttons+=b; toolbar.addView(b)
@@ -73,7 +90,7 @@ class MixedCanvasLabActivity : Activity() {
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         root.addView(surface,LinearLayout.LayoutParams(-1,0,1f))
-        root.addView(TextView(this).apply { text="실험용 채색·선화 저장 · 일반 Studio와 별개 · 통합 실행 취소 미지원 · 저장 중 입력 대기"; setTextColor(Color.BLACK) })
+        root.addView(TextView(this).apply { text="실험용 채색·선화 저장 · 일반 Studio와 별개 · 통합 실행 취소 미지원 · 최대 8획 저장 대기"; setTextColor(Color.BLACK) })
         setContentView(root); root.requestApplyInsets()
         submit("준비")
     }
@@ -86,60 +103,107 @@ class MixedCanvasLabActivity : Activity() {
         submit("이동")
     }
 
-    private fun submit(label:String, edit:(MixedLabSession)->Any?={null}) {
-        if(busy || disposed) return
-        val ox=originX; val oy=originY
-        busy=true; buttons.forEach { it.isEnabled=false }
-        status.text="$label 중"
-        worker.execute {
-            var bitmap:Bitmap?=null
-            try {
-                val s=session ?: MixedLabSession.open(File(filesDir,"bound-canvas.mixlab")).also { session=it }
-                val editStart=SystemClock.elapsedRealtimeNanos()
-                val detail=edit(s)
-                val editMs=(SystemClock.elapsedRealtimeNanos()-editStart)/1_000_000.0
-                val renderStart=SystemClock.elapsedRealtimeNanos()
-                bitmap=s.render(ox,oy)
-                val renderMs=(SystemClock.elapsedRealtimeNanos()-renderStart)/1_000_000.0
-                val pixels=IntArray(SIDE*SIDE)
-                bitmap.getPixels(pixels,0,SIDE,0,0,SIDE,SIDE)
-                val nonempty=pixels.count { (it ushr 24)!=0 }
-                // Public Bitmap pixels are unpremultiplied. Actual finger
-                // pressure/anti-aliasing can produce no fully opaque pixels.
-                // Distinct color families at nontrivial alpha provide a real
-                // channel test without requiring one exact opaque ARGB value.
-                val blue=pixels.count { p ->
-                    val a=p ushr 24;val r=(p ushr 16) and 255;val g=(p ushr 8) and 255;val b=p and 255
-                    a>=32 && b>r+60 && b>g+35
-                }
-                val ink=pixels.count { p ->
-                    val a=p ushr 24;val r=(p ushr 16) and 255;val g=(p ushr 8) and 255;val b=p and 255
-                    a>=32 && maxOf(r,g,b)<=70 && maxOf(r,g,b)-minOf(r,g,b)<=20
-                }
-                val digest=java.security.MessageDigest.getInstance("SHA-256")
-                val bytes=java.nio.ByteBuffer.allocate(pixels.size*4)
-                bytes.asIntBuffer().put(pixels)
-                val hash=digest.digest(bytes.array()).joinToString("") { "%02x".format(it.toInt() and 255) }
-                val result=checkNotNull(bitmap)
-                runOnUiThread {
-                    if(disposed) { result.recycle(); return@runOnUiThread }
-                    // Displayed bitmaps are GC-owned: never recycle a bitmap retained by RenderThread.
-                    surface.frame=result; surface.finishPreview(); surface.invalidate()
-                    ready=true; busy=false; buttons.forEach { it.isEnabled=true }
-                    status.text="$label 완료 · X $ox / Y $oy · pixels $nonempty · SHA $hash · blue $blue · ink $ink" + if(detail is Int) " · points $detail · edit ${editMs.toInt()}ms · view ${renderMs.toInt()}ms" else " · view ${renderMs.toInt()}ms"
-                }
-                bitmap=null
-            } catch(e:Exception) {
-                bitmap?.recycle()
-                runOnUiThread {
-                    if(!disposed) {
-                        busy=false; ready=false
-                        surface.finishPreview()
-                        status.text="실패: ${e.message ?: e.javaClass.simpleName} (파일 보존, 재실행 필요)"
-                    }
-                }
+    private fun updateButtons() {
+        buttons.forEach { it.isEnabled=ready && !busy && !disposed && !poisoned.get() && pending.isEmpty() }
+    }
+
+    private data class FrameInfo(val bitmap:Bitmap,val detail:String)
+
+    /** Worker-owned. The output bitmap is transferred only on a successful
+     * render. Diagnostic pixel hashing runs behind the same worker, not UI. */
+    private fun frame(s:MixedLabSession,ox:Int,oy:Int,sequence:Long,isCurrent:()->Boolean):FrameInfo {
+        val start=SystemClock.elapsedRealtimeNanos()
+        val bitmap=s.render(ox,oy,isCurrent)
+        try {
+            val renderMs=(SystemClock.elapsedRealtimeNanos()-start)/1_000_000.0
+            if(!isCurrent()) throw CancellationException("Superseded lab viewport")
+            val pixels=IntArray(SIDE*SIDE)
+            bitmap.getPixels(pixels,0,SIDE,0,0,SIDE,SIDE)
+            val nonempty=pixels.count { (it ushr 24)!=0 }
+            val blue=pixels.count { p ->
+                val a=p ushr 24;val r=(p ushr 16) and 255;val g=(p ushr 8) and 255;val b=p and 255
+                a>=32 && b>r+60 && b>g+35
+            }
+            val ink=pixels.count { p ->
+                val a=p ushr 24;val r=(p ushr 16) and 255;val g=(p ushr 8) and 255;val b=p and 255
+                a>=32 && maxOf(r,g,b)<=70 && maxOf(r,g,b)-minOf(r,g,b)<=20
+            }
+            val digest=java.security.MessageDigest.getInstance("SHA-256")
+            val bytes=java.nio.ByteBuffer.allocate(pixels.size*4)
+            bytes.asIntBuffer().put(pixels)
+            val hash=digest.digest(bytes.array()).joinToString("") { "%02x".format(it.toInt() and 255) }
+            if(!isCurrent()) throw CancellationException("Superseded lab diagnostic")
+            return FrameInfo(bitmap,"X $ox / Y $oy · pixels $nonempty · SHA $hash · blue $blue · ink $ink · saved $sequence · view ${renderMs.toInt()}ms")
+        } catch(t:Throwable) { bitmap.recycle();throw t }
+    }
+
+    private fun abort(e:Exception) {
+        poisoned.set(true)
+        runOnUiThread {
+            if(!disposed) {
+                busy=false;ready=false
+                surface.cancelActive();updateButtons()
+                val missing=(submitted.get()-committed.get()).coerceAtLeast(0)
+                status.text="실패: ${e.message ?: e.javaClass.simpleName} · 저장 확인 ${committed.get()}획 · 결과 미확인 또는 대기 $missing 획 (기존 파일 보존, 재실행 필요)"
             }
         }
+    }
+
+    private fun submit(label:String) {
+        if(busy || disposed || pending.isNotEmpty() || poisoned.get()) return
+        val ox=originX;val oy=originY;val seq=committed.get()
+        busy=true;updateButtons();status.text="$label 중"
+        worker.execute {
+            try {
+                val s=session ?: MixedLabSession.open(File(filesDir,"bound-canvas.mixlab")).also { session=it }
+                val result=frame(s,ox,oy,seq){true}
+                runOnUiThread {
+                    if(disposed) { result.bitmap.recycle();return@runOnUiThread }
+                    surface.frame=result.bitmap;surface.invalidate()
+                    busy=false;ready=true;updateButtons()
+                    status.text="$label 완료 · ${result.detail}"
+                }
+            } catch(e:Exception) { abort(e) }
+        }
+    }
+
+    /** Accept a detached bounded preview on the UI thread. Each accepted
+     * record is committed once, in order, even if several renders coalesce.
+     * A failed commit poisons the session; queued later edits are not applied
+     * and the explicit unsaved count remains visible. */
+    private fun submitStroke(selected:MixedLabSession.Mode,record:StrokeRecord,previewPath:Path):Boolean {
+        if(!inputAllowed() || pendingPointCount+record.rawPoints.size>MAX_PENDING_POINTS) return false
+        val sequence=submitted.incrementAndGet()
+        pending+=Pending(sequence,Path(previewPath),record.style.colorArgb.toInt(),record.rawPoints.size)
+        updateButtons();status.text="획 저장 대기 ${pending.size} · 저장 완료 ${committed.get()}"
+        val ox=originX;val oy=originY
+        worker.execute {
+            if(poisoned.get()) return@execute
+            try {
+                val s=checkNotNull(session)
+                val start=SystemClock.elapsedRealtimeNanos()
+                s.append(selected,record)
+                committed.set(sequence)
+                val editMs=(SystemClock.elapsedRealtimeNanos()-start)/1_000_000.0
+                // The next queued edit will produce a canonical frame containing
+                // both edits. Do not hash or rasterize intermediate snapshots.
+                if(submitted.get()!=sequence) return@execute
+                val result=try {
+                    frame(s,ox,oy,sequence){submitted.get()==sequence && !poisoned.get()}
+                } catch(e:CancellationException) {
+                    if(submitted.get()!=sequence) return@execute else throw e
+                }
+                runOnUiThread {
+                    if(disposed || sequence<visibleSequence) { result.bitmap.recycle();return@runOnUiThread }
+                    surface.frame=result.bitmap;visibleSequence=sequence
+                    pending.removeAll { it.sequence<=sequence }
+                    surface.invalidate();updateButtons()
+                    status.text=if(pending.isEmpty()) "획 저장 완료 · ${result.detail} · points ${record.rawPoints.size} · edit ${editMs.toInt()}ms"
+                        else "획 저장 대기 ${pending.size} · 저장 완료 ${committed.get()}"
+                }
+            } catch(e:Exception) { abort(e) }
+        }
+        return true
     }
 
     override fun onDestroy() {
@@ -159,9 +223,9 @@ class MixedCanvasLabActivity : Activity() {
         }
         private val path=Path()
         private var pointer=-1
-        private var pending=false
         val drawing:Boolean get()=pointer!=-1
         private var overflow=false
+        private var pointLimit=8192
         private val points=ArrayList<RawStylusPoint>()
         private fun box():RectF {
             val side=minOf(width,height).toFloat()
@@ -174,13 +238,18 @@ class MixedCanvasLabActivity : Activity() {
             canvas.clipRect(b)
             canvas.drawColor(Color.WHITE)
             frame?.let { canvas.drawBitmap(it,null,b,bitmapPaint) }
-            preview.strokeWidth=8f*b.width()/SIDE
+            // Preview in viewport document units, not screen coordinates,
+            // so rotations and status changes preserve the actual stroke path.
+            canvas.save()
+            canvas.translate(b.left,b.top);canvas.scale(b.width()/SIDE,b.height()/SIDE)
+            preview.strokeWidth=8f
+            for(item in pending) { preview.color=item.color;canvas.drawPath(item.preview,preview) }
             preview.color=if(mode==MixedLabSession.Mode.RASTER) 0xff1976d2.toInt() else 0xff202124.toInt()
-            if(pointer!=-1 || pending) canvas.drawPath(path,preview)
-            canvas.restore()
+            if(pointer!=-1) canvas.drawPath(path,preview)
+            canvas.restore();canvas.restore()
         }
         private fun add(event:MotionEvent,i:Int,h:Int?=null) {
-            if(points.size>=8192) { overflow=true; return }
+            if(points.size>=pointLimit) { overflow=true; return }
             val b=box()
             if(b.width()<=0f) return
             val sx=if(h==null) event.getX(i) else event.getHistoricalX(i,h)
@@ -202,18 +271,21 @@ class MixedCanvasLabActivity : Activity() {
                 event.device?.getMotionRange(MotionEvent.AXIS_PRESSURE,event.source)!=null,
                 event.device?.getMotionRange(MotionEvent.AXIS_TILT,event.source)!=null,
                 event.device?.getMotionRange(MotionEvent.AXIS_ORIENTATION,event.source)!=null))
-            val vx=b.left+(px-originX)*b.width()/SIDE
-            val vy=b.top+(py-originY)*b.height()/SIDE
+            val vx=px-originX
+            val vy=py-originY
             if(points.size==1) path.moveTo(vx,vy) else path.lineTo(vx,vy)
         }
-        fun finishPreview() { pending=false; path.reset(); invalidate() }
-        private fun reset() { points.clear(); pointer=-1; finishPreview() }
+        fun cancelActive() { points.clear();pointer=-1;path.reset();invalidate() }
+        private fun reset()=cancelActive()
         override fun onTouchEvent(e:MotionEvent):Boolean {
             when(e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if(!ready || busy || disposed || !box().contains(e.x,e.y) ||
-                        e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER) return false
-                    reset(); pointer=e.getPointerId(0); overflow=false; add(e,0)
+                    if(!inputAllowed() || !box().contains(e.x,e.y) ||
+                        e.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER) {
+                        if(ready && !busy && !poisoned.get() && (pending.size>=MAX_PENDING || pendingPointCount>=MAX_PENDING_POINTS)) status.text="저장 대기 한도: 완료 후 다시 입력"
+                        return false
+                    }
+                    reset(); pointer=e.getPointerId(0); overflow=false; pointLimit=minOf(8192,MAX_PENDING_POINTS-pendingPointCount); add(e,0)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val i=e.findPointerIndex(pointer)
@@ -228,8 +300,8 @@ class MixedCanvasLabActivity : Activity() {
                             StrokeStyle("round",BrushType.ROUND_BRUSH,brushVersion=2,colorArgb=if(mode==MixedLabSession.Mode.RASTER) 0xff1976d2L else 0xff202124L,sizePx=8f),
                             isVector=mode==MixedLabSession.Mode.VECTOR,createdAtMs=System.currentTimeMillis())
                         val selected=mode
-                        pending=true; pointer=-1; points.clear()
-                        submit("획 저장") { it.append(selected,record); captured.size }
+                        if(!submitStroke(selected,record,path)) status.text="저장 대기 한도 초과: 새 획은 저장하지 않음"
+                        reset()
                     } else { status.text="획 길이 한도 초과: 저장하지 않음"; reset() }
                 }
                 MotionEvent.ACTION_CANCEL -> if(drawing) reset()
@@ -239,6 +311,8 @@ class MixedCanvasLabActivity : Activity() {
         }
     }
     companion object {
+        private const val MAX_PENDING=8
+        private const val MAX_PENDING_POINTS=32_768
         private const val DOC=MixedLabSession.DOCUMENT_SIDE
         private const val SIDE=MixedLabSession.VIEW_SIDE
     }

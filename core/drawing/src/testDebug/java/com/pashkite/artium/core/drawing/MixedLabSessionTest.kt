@@ -64,4 +64,34 @@ class MixedLabSessionTest {
         assertEquals(1,incomplete.listFiles()!!.size)
     }
 
+
+    @Test fun supersededDisplayDoesNotCancelDurableAcceptedStroke() {
+        val path=File(folder.root,"coalesced.mixlab")
+        fun sample(id:String,x:Float,y:Float,color:Long):StrokeRecord {
+            val points=listOf(Vec2(x,y),Vec2(x+40,y+25))
+            return StrokeRecord(id,"ignored",points.mapIndexed { i,p ->
+                RawStylusPoint(p.x,p.y,i*8L,1f,0f,0f,StylusToolType.STYLUS)
+            },points,StrokeStyle("round",BrushType.ROUND_BRUSH,brushVersion=2,colorArgb=color,sizePx=8f),createdAtMs=0)
+        }
+        var expected=IntArray(0)
+        MixedLabSession.open(path).use { session ->
+            session.append(MixedLabSession.Mode.RASTER,sample("queued-paint",40f,50f,0xff1976d2))
+            assertTrue(runCatching { session.render(0,0){false} }.exceptionOrNull() is java.util.concurrent.CancellationException)
+            session.append(MixedLabSession.Mode.VECTOR,sample("queued-ink",220f,240f,0xff202124))
+            assertTrue(runCatching { session.render(0,0){false} }.exceptionOrNull() is java.util.concurrent.CancellationException)
+            session.append(MixedLabSession.Mode.VECTOR,sample("queued-ink2",360f,360f,0xff202124))
+            val final=session.render(0,0)
+            try {
+                expected=pixels(final)
+                assertTrue(expected.any { it==0xff1976d2.toInt() })
+                assertTrue(expected.slice(240*512 until 265*512).any { it==0xff202124.toInt() })
+                assertTrue(expected.slice(360*512 until 385*512).any { it==0xff202124.toInt() })
+            } finally { final.recycle() }
+        }
+        MixedLabSession.open(path).use { session ->
+            val final=session.render(0,0)
+            try { assertArrayEquals(expected,pixels(final)) } finally { final.recycle() }
+        }
+    }
+
 }

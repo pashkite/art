@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 43단계 이후
+
+- ADR-0078 bounded pending stroke queue, accepted edit 순차 durable commit, superseded render 취소. Native59 PASS, 실제 rapid touch CI 대기.
+- 다음: actual queue CI 검증(저장 순서·픽셀·reopen), mixed global action history와 crash recovery 설계, physical S Pen 및 cold/IO 병목. 기존 Studio/사용자 파일 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 42단계 이후
 
 - ADR-0077 partial scratch clear, seed/unknown full fallback, native58, 48 actual paired exact; reused clear -99.62%.
