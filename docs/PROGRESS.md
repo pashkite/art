@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-31 Studio 바·팔레트 재구성 줄이기 (ADR-0116)
+
+상단 바·팔레트·하단 패널이 획마다 바뀌는 값(레이어 비트맵, 실행 취소 깊이, 명령 수, revision)을 뺀 캔버스 상태만 읽도록 변경. 레이어 목록·썸네일·타임랩스 단계 수는 각자 컨트롤러를 읽음. `feature/studio`의 collectAsState 14곳을 collectAsStateWithLifecycle로 교체. CanvasChromeStateTest(획 5번에 전체 상태 리더 5회, chrome 리더 0회 재구성) 추가. 실기기 프레임 시간 미측정, Android CI 대기.
+
 ## 2026-12-31 Studio 캔버스 미리보기 최적화 (ADR-0115)
 
 지우개·문지르기류 경로 미리보기를 새 점만 이어 붙이는 방식으로 변경(뷰포트·가이드·원근 방향 변경 시 전체 재구성), 변형 미리보기 Paint/Matrix 재사용, 펜 뗄 때 리스트 1회 생성. Host JVM GuidedStrokeLineTest(이전 전체 재구성과 float 단위 동일) PASS, snap 리팩터 무작위 3,000건 동일. 실기기 미측정, Android CI 대기.

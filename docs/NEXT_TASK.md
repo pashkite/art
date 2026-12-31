@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-31 최신 인계: Studio 바·팔레트 재구성 줄이기 이후
+
+- ADR-0116 chrome view: 바·팔레트는 획 커밋에 재구성되지 않음. 레이어를 보여 주는 패널만 컨트롤러를 직접 읽음. 수명주기 수집으로 백그라운드에서 수집 중단.
+- 다음: 실기기에서 긴 획 연속 커밋 시 프레임 시간 비교(Layout Inspector 재구성 횟수 포함). 새 패널은 chrome view에서 layers/commandCount/revision을 읽지 말 것.
+
 ## 2026-12-31 최신 인계: Studio 캔버스 미리보기 최적화 이후
 
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
