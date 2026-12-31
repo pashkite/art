@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-29 최신 인계: 대형 캔버스 48단계 이후
+
+- ADR-0083 기존 native transfer scratch output 재사용만 채택, output IntArray 재사용은 cold 회귀로 폐기. Native65/48 actual paired exact; host allocation -15.5~15.7MB/24, p50 개선, p95 변동.
+- 다음: single-store action intent + durable receipt replay, 새로운 bound pair format의 no silent downgrade. Cold dense parallel rasterization은 order/Skia 동등성/worker·memory 상한 별도 검증. Normal Studio/물리 S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 47단계 이후
 
 - ADR-0082 reuse one bounded encoder raw/output/Deflater, Native64 PASS, 480 brush pairs exact. Host caller allocation 726→560MB per240, p95 16.67→11.56 /13.71→10.57ms; display 제외.

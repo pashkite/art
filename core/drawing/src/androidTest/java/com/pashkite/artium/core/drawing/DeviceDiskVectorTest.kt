@@ -687,4 +687,38 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","reusable raster encoder detached compressed output byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceVectorOutputTransferScratchKeepsDetachedPixelsAcrossFrames() {
+        val dir=File(context.cacheDir,"output-transfer-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            DiskVectorStrokeStore.create(File(dir,"ink.avdb"),lineartOnly=true,historyEnabled=true).use { store ->
+                val rows=List(12) { n ->
+                    val points=listOf(Vec2(20f+n*12,26f+n*9),Vec2(35f+n*12,45f+n*9))
+                    record().copy(strokeId="output$n",layerId="output$n",renderedPoints=points,
+                        rawPoints=points.mapIndexed { j,p->RawStylusPoint(p.x,p.y,j*8L,.7f,0f,0f,StylusToolType.STYLUS) })
+                }
+                store.append(rows)
+                val base=DiskVectorViewport(store,compactCache=true,reuseOutputBuffers=false)
+                val fast=DiskVectorViewport(store,compactCache=true,reuseOutputBuffers=true)
+                fun pixels(bitmap:Bitmap)=IntArray(bitmap.width*bitmap.height).also { NativeRasterPixels.read(bitmap,it,bitmap.width) }
+                DiskVectorViewport.Scratch().use { bs -> DiskVectorViewport.Scratch().use { fs ->
+                    val old=fast.renderWithScratch("output0",0,0,256,256,40_000,40_000,fs){true}
+                    try {
+                        val original=pixels(old)
+                        for(row in rows) {
+                            val a=base.renderTightWithScratch(row.layerId,0,0,256,256,40_000,40_000,bs){true}
+                            val b=fast.renderTightWithScratch(row.layerId,0,0,256,256,40_000,40_000,fs){true}
+                            try {
+                                assertEquals(a?.left,b?.left);assertEquals(a?.top,b?.top)
+                                if(a!=null && b!=null) assertArrayEquals(pixels(a.bitmap),pixels(b.bitmap))
+                                else assertTrue(a==null && b==null)
+                            } finally { a?.bitmap?.recycle();b?.bitmap?.recycle() }
+                        }
+                        assertArrayEquals(original,pixels(old))
+                    } finally { old.recycle() }
+                } }
+            }
+            Log.i("ArtiumDeviceTest","vector output transfer reuse detached pixels pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }
