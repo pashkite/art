@@ -1,5 +1,10 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2026-12-31 최신 인계: Studio 캔버스 미리보기 최적화 이후
+
+- ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
+- 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 52단계 이후
 
 - ADR-0087 packed big-endian alpha validation (zero/opaque only provably valid skip), native73/최종 journal12 PASS, 6 actual 10K reopen pairs exact p50 2.78→1.96/2.46→2.01s.
