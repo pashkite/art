@@ -34,3 +34,11 @@ exclusive create refuses overwrite, bound checkpoint refused, exact
 raster/vector pixels after reopen, existing legacy tests remain.
 Actual Android bound identity test added; CI pending.
 No normal Studio cap, existing user file or public release change.
+
+## Review follow-up: preserve damaged vector databases
+Android's default SQLite corruption handler can delete databases even during
+read-only inspection. All private vector opens now pass a non-deleting
+DatabaseErrorHandler; SQLite errors still propagate normally. Native and
+Android tests corrupt the first page B-tree type in a copied bound database,
+assert that both inspection and open reject it, and compare original bytes
+after each rejection. Follow-up CI pending; no automatic repair or deletion.
