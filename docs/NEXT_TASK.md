@@ -77,6 +77,7 @@
 
 ## 2026-12-29 최신 인계: 대형 캔버스 36단계 이후
 
+- ADR-0071 review follow-up: SQLite 비삭제 손상 처리기 및 손상된 벡터 원본 보존 회귀 테스트. CI 검증 후 다음 단계.
 - ADR-0071: 새 bound-only raster/vector UUID primitive, read-only mode preflight 및 no reset. Native52 PASS (최초 WAL byte 변경 실패 수정), 정확한 reopen 및 wrong mode/identity no byte mutation 검증.
 - 다음: 고정 .mixlab manifest로 document UUID + 두 store UUID + dims binding, layout owner lock과 양쪽 read-only preflight 후에만 recover/open. 완전히 새로운 directory exclusive create, 중간 생성 실패/누락/손상 fail closed. Pair wrapper의 실제 혼합 viewport reopen/교환 파일 거부, no cross-file atomicity 주장. 기존 제품 한도 유지.
 
@@ -307,3 +308,5 @@ GitHub Actions 산출물 `Artium-1.0.0-rc2-debug.apk`를 갤럭시 탭에 설치
 
 ## ADR-0039 후속
 CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합. 4K/다층 Undo 왕복의 실기기 시간 및 RSS 측정, 임포트 거부 시 기존 작품 유지 확인. 큰 문서 지원은 저장·표시 타일 이관과 기기 측정 후 별도로 확대.
+
+- ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.
