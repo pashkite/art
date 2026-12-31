@@ -272,4 +272,35 @@ class SparseTileJournalTest {
             }
         }
     }
+
+    @Test fun reusableCodecRetainsNoPreviousPixelsAndRecoversFromRejectedInput() {
+        val a=File(folder.root,"new-codec.atj");val b=File(folder.root,"reuse-codec.atj")
+        val id=java.util.UUID.randomUUID()
+        fun open(path:File,fast:Boolean,create:Boolean)=SparseTileJournal.open(path,40_000,40_000,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,reuseEncoder=fast)
+        val random=java.util.Random(449)
+        val row1=List(4) { i -> Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){random.nextInt() or 0xff000000.toInt()}) }
+        val row2=List(4) { i -> Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){n->if(n%73==i) 0x80402010.toInt() else 0x00123456}) }
+        val ids=List(5){java.util.UUID.randomUUID()}
+        open(a,false,true).use { baseline -> open(b,true,true).use { fast ->
+            for(r in listOf(baseline,fast)) {
+                r.commit(row1,ids[0])
+                val before=r.bytesOnDisk
+                assertTrue(runCatching { r.commit(listOf(Edit(Key(0,0,0),IntArray(SparseTileJournal.PIXELS) {
+                    n->if(n==65_535) 0x10203040 else 0xffabcdef.toInt()
+                })),ids[1]) }.isFailure)
+                assertEquals(before,r.bytesOnDisk);assertEquals(SparseTileJournal.CommitReceipt(1,ids[0]),r.commitReceipt())
+                r.commit(row2,ids[2]);assertTrue(r.undo(ids[3]));assertTrue(r.redo(ids[4]))
+            }
+            assertArrayEquals(a.readBytes(),b.readBytes())
+        } }
+        open(b,true,false).use { r ->
+            assertEquals(SparseTileJournal.CommitReceipt(4,ids[4]),r.commitReceipt())
+            for(edit in row2) {
+                val out=IntArray(SparseTileJournal.PIXELS);val k=edit.key
+                r.readRegion(k.layer,k.col*256,k.row*256,256,256,out)
+                assertArrayEquals(edit.argb!!.map { if(it ushr 24==0) 0 else it }.toIntArray(),out)
+            }
+        }
+    }
 }

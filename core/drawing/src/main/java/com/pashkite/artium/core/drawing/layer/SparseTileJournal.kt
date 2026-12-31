@@ -44,6 +44,7 @@ internal class SparseTileJournal private constructor(
     internal val boundIdentity:java.util.UUID?,
     private val receiptEnabled:Boolean,
     private val memoryStage:Boolean,
+    private val reuseEncoder:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -200,6 +201,7 @@ internal class SparseTileJournal private constructor(
             createBound:Boolean=false,
             receiptEnabled:Boolean=false,
             memoryStage:Boolean=true,
+            reuseEncoder:Boolean=true,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -240,7 +242,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage).also { it.recover() }
+                return SparseTileJournal(f, path.canonicalFile, lock, width, height, premultiplied, (cacheBytes / BYTES).toInt(), diskBudget, maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder).also { it.recover() }
             } catch (t: Throwable) {
                 lock?.release()
                 f.close()
@@ -885,35 +887,50 @@ internal class SparseTileJournal private constructor(
         }
     }
 
+    /** Synchronized store owner uses at most one detached encoder workspace.
+     * Only the copied compressed prefix escapes; every raw byte is rewritten
+     * before use, and zlib state is reset even after an exception.
+     */
+    private class TileEncoder:Closeable {
+        val raw=ByteArray(BYTES)
+        val output=ByteArray(MAX_ENCODED)
+        val deflater=Deflater(Deflater.BEST_SPEED)
+        override fun close()=deflater.end()
+    }
+    private var encoder:TileEncoder?=null
+
     private fun encode(pixels: IntArray, canonical:IntArray?=null): Pair<ByteArray, Int> {
-        val raw = ByteArray(BYTES)
-        for (i in pixels.indices) {
-            val value = if (pixels[i] ushr 24 == 0) 0 else pixels[i]
-            canonical?.set(i,value)
-            if (premultiplied) {
-                val alpha = value ushr 24
-                require((value ushr 16 and 255) <= alpha && (value ushr 8 and 255) <= alpha && (value and 255) <= alpha) { "Invalid premultiplied pixel" }
-            }
-            val at = 4 * i
-            raw[at] = (value ushr 24).toByte()
-            raw[at + 1] = (value ushr 16).toByte()
-            raw[at + 2] = (value ushr 8).toByte()
-            raw[at + 3] = value.toByte()
-        }
-        val crc = CRC32().apply { update(raw) }.value.toInt()
-        val deflater = Deflater(Deflater.BEST_SPEED)
+        val scratch=if(reuseEncoder) encoder ?: TileEncoder().also { encoder=it } else TileEncoder()
         try {
+            val raw=scratch.raw
+            for (i in pixels.indices) {
+                val value = if (pixels[i] ushr 24 == 0) 0 else pixels[i]
+                canonical?.set(i,value)
+                if (premultiplied) {
+                    val alpha = value ushr 24
+                    require((value ushr 16 and 255) <= alpha && (value ushr 8 and 255) <= alpha && (value and 255) <= alpha) { "Invalid premultiplied pixel" }
+                }
+                val at = 4 * i
+                raw[at] = (value ushr 24).toByte()
+                raw[at + 1] = (value ushr 16).toByte()
+                raw[at + 2] = (value ushr 8).toByte()
+                raw[at + 3] = value.toByte()
+            }
+            val crc = CRC32().apply { update(raw) }.value.toInt()
+            val deflater=scratch.deflater
             deflater.setInput(raw); deflater.finish()
-            val out = ByteArray(MAX_ENCODED)
-            var n = 0
-            while (!deflater.finished() && n < out.size) {
-                val written = deflater.deflate(out, n, out.size - n)
-                check(written > 0 || deflater.finished())
-                n += written
+            val out=scratch.output
+            var n=0
+            while (!deflater.finished() && n<out.size) {
+                val written=deflater.deflate(out,n,out.size-n)
+                check(written>0 || deflater.finished())
+                n+=written
             }
             check(deflater.finished())
             return out.copyOf(n) to crc
-        } finally { deflater.end() }
+        } finally {
+            if(reuseEncoder) scratch.deflater.reset() else scratch.close()
+        }
     }
 
     private fun decodeRaw(encoded: ByteArray, expected: Int): ByteArray {
@@ -960,6 +977,6 @@ internal class SparseTileJournal private constructor(
         if (closed) return
         closed = true
         cache.clear()
-        try { lock.release() } finally { file.close() }
+        try { encoder?.close();encoder=null } finally { try { lock.release() } finally { file.close() } }
     }
 }

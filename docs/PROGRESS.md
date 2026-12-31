@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 47단계 (ADR-0082)
+
+고정 래스터 encode scratch 재사용, zlib reset+close, compressed prefix detached. Native64, 480 brush pairs exact journal/reopen. Caller-thread allocation 726→560MB/240획(-22.9%), p95 16.67→11.56 /13.71→10.57ms (두 번째 p50 소폭 회귀, 물리 지연 아님). Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 46단계 (ADR-0081)
 
 작은 래스터 압축 transaction은 최대 1 MiB 메모리 staging, 큰 payload만 기존 temp file. 완전 journal bytes 동일 + 실패 rollback/undo/redo/reopen exact. Native63 PASS, 480 actual brush edit pair, p50 3.43→3.18 / 4.13→3.80ms, p95 10.06→9.16 / 15.18→14.17ms. Android CI 대기.
