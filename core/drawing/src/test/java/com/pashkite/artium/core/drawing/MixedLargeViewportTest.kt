@@ -789,6 +789,15 @@ class MixedLargeViewportTest {
         assertTrue(runCatching { SparseTileJournal.inspectBoundHeader(corrupt) }.isFailure)
         assertTrue(runCatching { SparseTileJournal.open(corrupt,40_000,40_000,premultiplied=true,boundIdentity=rId).close() }.isFailure)
         assertArrayEquals(damaged,corrupt.readBytes())
+        // Keep the SQLite magic intact but damage the first B-tree page type.
+        val damagedVector=rawVector.copyOf().apply { this[100]=0x7f.toByte() }
+        val corruptVector=File(folder.root,"corrupt.avdb").apply { writeBytes(damagedVector) }
+        assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corruptVector) }.isFailure)
+        assertTrue(corruptVector.isFile)
+        assertArrayEquals(damagedVector,corruptVector.readBytes())
+        assertTrue(runCatching { DiskVectorStrokeStore.open(corruptVector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).close() }.isFailure)
+        assertTrue(corruptVector.isFile)
+        assertArrayEquals(damagedVector,corruptVector.readBytes())
         SparseTileJournal.open(rasterFile,40_000,40_000,premultiplied=true,boundIdentity=rId).use { r ->
             val actual=IntArray(256*256)
             r.readRegion(layer,0,0,256,256,actual);assertArrayEquals(rasterPixels,actual)
