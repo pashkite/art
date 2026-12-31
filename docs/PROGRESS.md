@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 50단계 (ADR-0085)
+
+작은 래스터 brush Java previous/after/transfer arrays 재사용 (4 tiles, 3MiB 유지, 더 큰 작업 transient). Targeted native71 PASS, 480 actual brush pairs journal bytes 및 reopen exact; caller allocation 570→297MB/240 (-47.8%), p95 9.75→9.31 /11.20→9.19ms. AMB3 repeat p95 raster 10.44~10.97ms, vector 6.78~7.44ms, 별도 실험. Direct AndroidTest compile PASS; Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 49단계 (ADR-0084)
 
 AMB3 신규 private pair, 하나의 store intent fsync→해당 store mutation receipt, 재실행 후 이전/커밋 판정, 추가 완료 fsync 없음. Native70 PASS, 480 실제 raster/vector 혼합 pairs exact, 각각 19,304 bytes action log. Raster p95 8.53~9.40→12.11~14.34ms, vector 4.11~5.17→5.93~6.33ms로 안정성 비용 발생. Android CI 대기, 글로벌 undo는 미완.

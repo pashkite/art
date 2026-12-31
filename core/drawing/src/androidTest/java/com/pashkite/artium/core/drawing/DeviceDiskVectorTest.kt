@@ -17,6 +17,7 @@ import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayout
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayoutFile
 import com.pashkite.artium.core.drawing.layer.SparseTileJournal
+import com.pashkite.artium.core.drawing.layer.SparseTileBrushEngine
 import com.pashkite.artium.core.drawing.vector.DiskVectorStrokeStore
 import com.pashkite.artium.core.drawing.vector.DiskVectorViewport
 import com.pashkite.artium.core.drawing.vector.VectorLabSession
@@ -760,6 +761,37 @@ class DeviceDiskVectorTest {
                 finally { frame.recycle() }
             }
             Log.i("ArtiumDeviceTest","AMB3 single-store durable intent crash before and after mutation pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun deviceRasterBrushWorkArraysAreIsolatedAcrossDifferentLayers() {
+        val dir=File(context.cacheDir,"brush-work-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val a=File(dir,"fresh.atj");val b=File(dir,"reuse.atj");val id=UUID.randomUUID()
+            fun open(path:File,create:Boolean)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true,
+                boundIdentity=id,createBound=create,receiptEnabled=true)
+            open(a,true).use { old -> open(b,true).use { next ->
+                val baseline=SparseTileBrushEngine(old,reuseWorkArrays=false)
+                val fast=SparseTileBrushEngine(next,reuseWorkArrays=true)
+                repeat(16) { n ->
+                    val x=if(n%4==0) 247f else 20f+n*5
+                    val y=if(n%4==0) 247f else 40f+n*5
+                    val points=listOf(Vec2(x,y),Vec2(x+20,y+10))
+                    val row=record().copy(strokeId="brush$n",isVector=false,renderedPoints=points,
+                        rawPoints=points.mapIndexed { j,p->RawStylusPoint(p.x,p.y,j*8L,.7f,0f,0f,StylusToolType.STYLUS) })
+                    val op=UUID.randomUUID();val layer=n%2L
+                    assertEquals(baseline.paint(layer,row,operationId=op),fast.paint(layer,row,operationId=op))
+                    assertEquals(old.commitReceipt(),next.commitReceipt());assertArrayEquals(a.readBytes(),b.readBytes())
+                }
+            } }
+            open(a,false).use { old -> open(b,false).use { next ->
+                for(layer in 0L..1L) {
+                    val pa=IntArray(512*512);val pb=IntArray(pa.size)
+                    old.readRegion(layer,0,0,512,512,pa);next.readRegion(layer,0,0,512,512,pb)
+                    assertArrayEquals(pa,pb)
+                }
+            } }
+            Log.i("ArtiumDeviceTest","raster brush bounded work array reuse byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
 }
