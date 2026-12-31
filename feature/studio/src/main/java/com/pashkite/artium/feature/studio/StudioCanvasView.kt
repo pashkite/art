@@ -277,6 +277,19 @@ fun StudioCanvasView(
     val view = androidx.compose.ui.platform.LocalView.current
     val predictor = remember(view, penPrediction) { if (penPrediction) com.pashkite.artium.core.drawing.input.PenPredictor(view) else null }
     var ahead by remember { mutableStateOf<Offset?>(null) }
+    // Reused every frame: the guide-snapped line of a tool without a brush preview, and what the
+    // transform preview draws with.
+    val guidedPath = remember { Path() }
+    val guidedLine = remember(guidedPath) {
+        GuidedStrokeLine(object : GuidedStrokeLine.Sink {
+            override fun reset() = guidedPath.reset()
+            override fun moveTo(x: Float, y: Float) = guidedPath.moveTo(x, y)
+            override fun lineTo(x: Float, y: Float) = guidedPath.lineTo(x, y)
+        })
+    }
+    val transformPaint = remember { android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val transformMatrix = remember { android.graphics.Matrix() }
+    val transformComposeMatrix = remember { androidx.compose.ui.graphics.Matrix() }
 
     // Between strokes [live] holds the picture on screen; only the tiles an edit changed are redrawn.
     remember(state.revision, live) { controller.renderScreen(live) }
@@ -417,7 +430,10 @@ fun StudioCanvasView(
         val lift = pts.last()
         if (hypot(lift.x - last.x, lift.y - last.y) < 0.01f) return
         // A lifted pen usually reports no pressure: that is not a light touch, so keep the last one.
-        followPointer(event, if (lift.pressure > 0f) pts else pts.dropLast(1) + lift.copy(pressure = last.pressure))
+        followPointer(
+            event,
+            if (lift.pressure > 0f) pts else List(pts.size) { i -> if (i == pts.lastIndex) lift.copy(pressure = last.pressure) else pts[i] },
+        )
     }
 
     fun startNavigation(event: MotionEvent) {
@@ -721,12 +737,14 @@ fun StudioCanvasView(
                 val surface = session?.surface
                 if (session != null && surface != null) {
                     drawIntoCanvas { c ->
-                        surface.draw(c.nativeCanvas, session.piece!!, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG).apply { alpha = (session.floatingAlpha.coerceIn(0f, 1f) * 255).roundToInt() })
+                        transformPaint.alpha = (session.floatingAlpha.coerceIn(0f, 1f) * 255).roundToInt()
+                        surface.draw(c.nativeCanvas, session.piece!!, transformPaint)
                     }
                 } else if (session != null) {
                     // The pixels being moved, drawn through the transform exactly as it will be applied.
-                    val m = androidx.compose.ui.graphics.Matrix()
-                    m.setFrom(android.graphics.Matrix().apply { setValues(session.matrixValues()) })
+                    transformMatrix.setValues(session.matrixValues())
+                    val m = transformComposeMatrix
+                    m.setFrom(transformMatrix)
                     withTransform({ transform(m) }) {
                         drawImage(
                             image = session.floating.asImageBitmap(),
@@ -841,18 +859,13 @@ fun StudioCanvasView(
 
             // Tools without a brush preview (eraser, liquify, smudge-type brushes) show the path.
             if (activeRawPoints.size >= 2 && !preview.isActive && activeTool !in GEOMETRY_TOOLS) {
-                var shown = activeRawPoints.map { Vec2(it.x, it.y) }
-                if (activeTool == StudioTool.BRUSH || activeTool == StudioTool.ERASER) {
-                    shown = DrawingGuides.snapToRuler(shown, state.guides.ruler)
-                    shown = DrawingGuides.snapToPerspective(shown, state.guides.perspective)
-                }
-                val path = Path()
-                val first = vp.documentToScreen(shown[0].x, shown[0].y)
-                path.moveTo(first.x, first.y)
-                for (i in 1 until shown.size) {
-                    val p = vp.documentToScreen(shown[i].x, shown[i].y)
-                    path.lineTo(p.x, p.y)
-                }
+                guidedLine.update(
+                    points = activeRawPoints,
+                    snapToGuides = activeTool == StudioTool.BRUSH || activeTool == StudioTool.ERASER,
+                    ruler = state.guides.ruler,
+                    perspective = state.guides.perspective,
+                    viewport = vp,
+                )
                 val latest = activeRawPoints.last()
                 val fp = com.pashkite.artium.core.drawing.brush.BrushTiltDynamics.computeFootprint(
                     baseRadiusPx = state.brushSizePx * 0.5f,
@@ -863,7 +876,7 @@ fun StudioCanvasView(
                 )
                 val previewWidth = (fp.majorRadiusPx * 2f * vp.scale).coerceAtLeast(2f)
                 drawPath(
-                    path = path,
+                    path = guidedPath,
                     color = if (activeTool == StudioTool.ERASER) {
                         Color(0x88EF4444)
                     } else {
