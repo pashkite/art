@@ -709,3 +709,9 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 대형 캔버스 37단계: bound mixed document pair ownership (ADR-0072)
 - 신규 .mixlab exclusive directory, AMB1 64-byte UUID/dims/CRC manifest 마지막 발행. 기존 layout lock, 양쪽 read-only ID preflight 후 writable open, 정확한 pair만 mixed 렌더. 개별 raster/vector 편집·layout 변경 지원, global atomic undo 미완.
 - Native53 회귀 PASS. 같은 크기 foreign vector로 교체 + raster torn suffix에서 잘못된 pair 거부 전 바이트 변경 없음, 올바른 pair 복구 후 exact pixel reopen. 손상 manifest/누락/동시 owner/잘못된 source fail closed. Android 실제 테스트 추가.
+
+## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
+- main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
+
+## ADR-0071 review follow-up
+- Android SQLite corruption callbacks no longer delete private vector databases, including read-only identity inspection; damaged-copy byte-preservation regression added to native and device tests. CI pending.
