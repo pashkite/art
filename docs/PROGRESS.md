@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2026-12-29 대형 캔버스 49단계 (ADR-0084)
+
+AMB3 신규 private pair, 하나의 store intent fsync→해당 store mutation receipt, 재실행 후 이전/커밋 판정, 추가 완료 fsync 없음. Native70 PASS, 480 실제 raster/vector 혼합 pairs exact, 각각 19,304 bytes action log. Raster p95 8.53~9.40→12.11~14.34ms, vector 4.11~5.17→5.93~6.33ms로 안정성 비용 발생. Android CI 대기, 글로벌 undo는 미완.
+
 ## 2026-12-29 대형 캔버스 48단계 (ADR-0083)
 
 공유 native output byte scratch 재사용, bitmap detached, output IntArray 유지(재사용 실험은 hotspot 회귀로 폐기). Native65, 48 viewport paired exact/101352 distinct records. 24회 host allocation 898→882MB, near p50 254→242/217→213ms; p95 한 번 회귀, 한 번 개선. Android CI 대기.

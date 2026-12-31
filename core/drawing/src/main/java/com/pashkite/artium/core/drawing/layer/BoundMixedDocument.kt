@@ -22,12 +22,33 @@ internal class BoundMixedDocument private constructor(
     private val vector:DiskVectorStrokeStore,
     private val layout:MixedLayerLayoutFile,
     binding:Binding,
+    private val actionLog:MixedActionIntentLog?,
 ):Closeable {
     private val owner=Thread.currentThread()
     private var closed=false
+    private var poisoned=false
     private val viewport=CachedMixedViewport(raster,vector,verifiedStoreIds=binding.rasterId to binding.vectorId)
     private val brush=SparseTileBrushEngine(raster)
-    private fun checkOwner() { check(!closed && Thread.currentThread()===owner) }
+    private fun checkOwner() { check(!closed && !poisoned && Thread.currentThread()===owner) }
+    private fun receipts()=receiptState(raster,vector)
+
+    /** Exactly one store per action, caller-owned worker. Intent is durable
+     * before that store mutates. No second coordinator fsync after a known
+     * result; it is recorded by the store receipt, reconciled on reopen. */
+    private fun <T> edit(target:MixedActionIntentLog.Target,operationId:UUID?,change:(UUID?)->T):T {
+        val log=actionLog ?: return change(operationId)
+        val plan=log.begin(receipts(),target,operationId ?: UUID.randomUUID())
+        val result=try { change(plan.operation) } catch(t:Throwable) {
+            // A failed validation/rolled-back operation may leave receipts
+            // unchanged. If committed or ambiguous after an exception,
+            // stop this session: reopening resolves the durable intent.
+            try { if(log.finish(plan,receipts())) poisoned=true }
+            catch(recovery:Throwable) { poisoned=true;t.addSuppressed(recovery) }
+            throw t
+        }
+        try { log.finish(plan,receipts()) } catch(t:Throwable) { poisoned=true;throw t }
+        return result
+    }
 
     fun snapshot():MixedLayerLayout { checkOwner();return layout.snapshot() }
     fun replaceLayout(expectedRevision:Long,entries:List<MixedLayerLayout.Entry>):MixedLayerLayout {
@@ -42,33 +63,46 @@ internal class BoundMixedDocument private constructor(
         checkOwner()
         val ids=layout.snapshot().entries.flatMap { listOfNotNull(it.rasterId,it.maskRasterId) }.toSet()
         require(edits.all { it.key.layer in ids }) { "Raster source is not in bound layout" }
-        raster.commit(edits,operationId)
+        if(edits.isEmpty()) return
+        edit(MixedActionIntentLog.Target.RASTER,operationId) { raster.commit(edits,it) }
     }
     fun paintRaster(layerId:Long,stroke:StrokeRecord,operationId:UUID?=null):Int {
         checkOwner()
         require(layout.snapshot().entries.any { it.rasterId==layerId }) { "Raster source is not in bound layout" }
         require(!stroke.isVector)
-        return brush.paint(layerId,stroke.copy(layerId=layerId.toString()),operationId=operationId)
+        return edit(MixedActionIntentLog.Target.RASTER,operationId) {
+            brush.paint(layerId,stroke.copy(layerId=layerId.toString()),operationId=it)
+        }
     }
     fun vectorCommitReceipt():DiskVectorStrokeStore.CommitReceipt? { checkOwner();return vector.commitReceipt() }
     fun appendVector(records:List<StrokeRecord>,operationId:UUID?=null) {
         checkOwner()
         val ids=layout.snapshot().entries.mapNotNull { it.vectorId }.toSet()
         require(records.all { it.layerId in ids }) { "Vector source is not in bound layout" }
-        vector.append(records,operationId)
+        require(records.isNotEmpty())
+        edit(MixedActionIntentLog.Target.VECTOR,operationId) { vector.append(records,it) }
     }
     override fun close() {
-        checkOwner();closed=true
-        try { vector.close() } finally { try { raster.close() } finally { layout.close() } }
+        check(!closed && Thread.currentThread()===owner);closed=true
+        try { actionLog?.close() } finally { try { vector.close() } finally { try { raster.close() } finally { layout.close() } } }
     }
 
-    private data class Binding(val documentId:UUID,val rasterId:UUID,val vectorId:UUID,val width:Int,val height:Int,val receiptEnabled:Boolean) {
+    private data class Binding(val documentId:UUID,val rasterId:UUID,val vectorId:UUID,val width:Int,val height:Int,val format:Int) {
+        val receiptEnabled get()=format>=2
+        val coordinated get()=format>=3
+        fun actionIdentity()=MixedActionIntentLog.Identity(documentId,rasterId,vectorId)
         init { require(setOf(documentId,rasterId,vectorId).size==3 && width in 1..65_536 && height in 1..65_536) }
     }
 
     companion object {
         private const val MAGIC=0x414d4231 // AMB1
         private const val RECEIPT_MAGIC=0x414d4232 // AMB2
+        private const val INTENT_MAGIC=0x414d4233 // AMB3
+        private fun receiptState(raster:SparseTileJournal,vector:DiskVectorStrokeStore):MixedActionIntentLog.State {
+            val r=checkNotNull(raster.commitReceipt());val v=checkNotNull(vector.commitReceipt())
+            return MixedActionIntentLog.State(MixedActionIntentLog.Receipt(r.sequence,r.nonce),
+                MixedActionIntentLog.Receipt(v.sequence,v.nonce))
+        }
         private const val BYTES=64
         private fun ByteBuffer.putUuid(id:UUID) { putLong(id.mostSignificantBits);putLong(id.leastSignificantBits) }
         private fun ByteBuffer.uuid()=UUID(long,long)
@@ -86,28 +120,29 @@ internal class BoundMixedDocument private constructor(
             }
             val buffer=ByteBuffer.wrap(bytes)
             val magic=buffer.int
-            require(magic==MAGIC || magic==RECEIPT_MAGIC)
-            val binding=Binding(buffer.uuid(),buffer.uuid(),buffer.uuid(),buffer.int,buffer.int,magic==RECEIPT_MAGIC)
+            val format=when(magic) { MAGIC->1;RECEIPT_MAGIC->2;INTENT_MAGIC->3;else->error("Wrong mixed binding version") }
+            val binding=Binding(buffer.uuid(),buffer.uuid(),buffer.uuid(),buffer.int,buffer.int,format)
             require(buffer.int==CRC32().apply { update(bytes,0,BYTES-4) }.value.toInt()) { "Binding checksum" }
             return binding
         }
         private fun publishBinding(path:File,binding:Binding) {
             require(path.createNewFile()) { "Binding already exists" }
             val buffer=ByteBuffer.allocate(BYTES)
-            buffer.putInt(if(binding.receiptEnabled) RECEIPT_MAGIC else MAGIC);buffer.putUuid(binding.documentId);buffer.putUuid(binding.rasterId);buffer.putUuid(binding.vectorId)
+            buffer.putInt(when(binding.format) { 1->MAGIC;2->RECEIPT_MAGIC;3->INTENT_MAGIC;else->error("Wrong mixed binding format") });buffer.putUuid(binding.documentId);buffer.putUuid(binding.rasterId);buffer.putUuid(binding.vectorId)
             buffer.putInt(binding.width);buffer.putInt(binding.height)
             buffer.putInt(CRC32().apply { update(buffer.array(),0,BYTES-4) }.value.toInt())
             writeDocumentAtomically(path) { it.write(buffer.array()) }
         }
 
         /** Only a new caller-owned directory; binding published last. */
-        fun create(path:File,width:Int,height:Int):BoundMixedDocument {
+        fun create(path:File,width:Int,height:Int,coordinated:Boolean=true):BoundMixedDocument {
             require(path.extension=="mixlab" && !path.exists() && !Files.isSymbolicLink(path.toPath()))
             require(path.absoluteFile.parentFile?.isDirectory==true)
-            val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height,true)
+            val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height,if(coordinated) 3 else 2)
             require(path.mkdir()) { "Cannot reserve new mixed directory" }
             directory(path)
             var raster:SparseTileJournal?=null;var vector:DiskVectorStrokeStore?=null;var layout:MixedLayerLayoutFile?=null
+            var actions:MixedActionIntentLog?=null
             try {
                 val r=SparseTileJournal.open(fixed(path,"paint.atj"),width,height,premultiplied=true,
                     boundIdentity=binding.rasterId,createBound=true,receiptEnabled=true)
@@ -119,11 +154,12 @@ internal class BoundMixedDocument private constructor(
                     MixedLayerLayout.Entry("paint","채색",rasterId=paint),
                     MixedLayerLayout.Entry("line","선화",vectorId="lineart"))))
                 layout=l
-                val result=BoundMixedDocument(r,v,l,binding)
+                if(binding.coordinated) actions=MixedActionIntentLog.create(fixed(path,"actions.amj"),binding.actionIdentity(),receiptState(r,v))
+                val result=BoundMixedDocument(r,v,l,binding,actions)
                 publishBinding(fixed(path,"binding.amb"),binding)
                 return result
             } catch(t:Throwable) {
-                try { vector?.close() } finally { try { raster?.close() } finally { layout?.close() } }
+                try { actions?.close() } finally { try { vector?.close() } finally { try { raster?.close() } finally { layout?.close() } } }
                 throw t
             }
         }
@@ -137,6 +173,7 @@ internal class BoundMixedDocument private constructor(
             val paint=fixed(path,"paint.atj");val ink=fixed(path,"ink.avdb")
             val layout=MixedLayerLayoutFile.open(path)
             var raster:SparseTileJournal?=null;var vector:DiskVectorStrokeStore?=null
+            var actions:MixedActionIntentLog?=null
             try {
                 require(readBinding(bindingPath)==binding) { "Binding changed while acquiring owner lock" }
                 val meta=layout.snapshot()
@@ -144,14 +181,18 @@ internal class BoundMixedDocument private constructor(
                 val header=SparseTileJournal.inspectBoundHeader(paint)
                 require(header.identity==binding.rasterId && header.width==binding.width && header.height==binding.height && header.receiptEnabled==binding.receiptEnabled)
                 require(DiskVectorStrokeStore.inspectBoundIdentity(ink,requireReceipt=binding.receiptEnabled)==binding.vectorId)
+                val actionPath=fixed(path,"actions.amj")
+                if(binding.coordinated) MixedActionIntentLog.preflight(actionPath,binding.actionIdentity())
+                else require(!actionPath.exists()) { "Unexpected mixed action log" }
                 val r=SparseTileJournal.open(paint,binding.width,binding.height,premultiplied=true,boundIdentity=binding.rasterId,receiptEnabled=binding.receiptEnabled)
                 raster=r
                 val v=DiskVectorStrokeStore.open(ink,lineartOnly=true,historyEnabled=true,boundIdentity=binding.vectorId)
                 vector=v
                 require(r.isManaged && meta.entries.flatMap { listOfNotNull(it.rasterId,it.maskRasterId) }.all(r::hasLayer))
-                return BoundMixedDocument(r,v,layout,binding)
+                if(binding.coordinated) actions=MixedActionIntentLog.open(actionPath,binding.actionIdentity(),receiptState(r,v))
+                return BoundMixedDocument(r,v,layout,binding,actions)
             } catch(t:Throwable) {
-                try { vector?.close() } finally { try { raster?.close() } finally { layout.close() } }
+                try { actions?.close() } finally { try { vector?.close() } finally { try { raster?.close() } finally { layout.close() } } }
                 throw t
             }
         }

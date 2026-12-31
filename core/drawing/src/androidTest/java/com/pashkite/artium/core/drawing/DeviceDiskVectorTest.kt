@@ -12,6 +12,7 @@ import com.pashkite.artium.core.drawing.layer.BoundMixedDocument
 import com.pashkite.artium.core.drawing.layer.DrawingLayer
 import com.pashkite.artium.core.drawing.layer.CachedMixedViewport
 import com.pashkite.artium.core.drawing.layer.LayerCompositor
+import com.pashkite.artium.core.drawing.layer.MixedActionIntentLog
 import com.pashkite.artium.core.drawing.layer.MixedLargeViewport
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayout
 import com.pashkite.artium.core.drawing.layer.MixedLayerLayoutFile
@@ -719,6 +720,46 @@ class DeviceDiskVectorTest {
                 } }
             }
             Log.i("ArtiumDeviceTest","vector output transfer reuse detached pixels pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun deviceMixedIntentRecoversCommittedStoreBeforeCoordinatorReturn() {
+        val dir=File(context.cacheDir,"mixed-action-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val folder=File(dir,"paint.mixlab")
+            lateinit var initial:MixedActionIntentLog.State
+            BoundMixedDocument.create(folder,40_000,40_000).use { d ->
+                val r=d.rasterCommitReceipt()!!;val v=d.vectorCommitReceipt()!!
+                initial=MixedActionIntentLog.State(MixedActionIntentLog.Receipt(r.sequence,r.nonce),
+                    MixedActionIntentLog.Receipt(v.sequence,v.nonce))
+            }
+            val buffer=java.nio.ByteBuffer.wrap(File(folder,"binding.amb").readBytes())
+            assertEquals(0x414d4233,buffer.int)
+            fun uuid()=UUID(buffer.long,buffer.long)
+            val binding=MixedActionIntentLog.Identity(uuid(),uuid(),uuid())
+            val op=UUID.randomUUID()
+            val pending=File(folder,"actions.amj")
+            MixedActionIntentLog.open(pending,binding,initial).use { it.begin(initial,MixedActionIntentLog.Target.RASTER) }
+            BoundMixedDocument.open(folder).use { d -> assertEquals(initial.raster.sequence,d.rasterCommitReceipt()!!.sequence) }
+            MixedActionIntentLog.open(pending,binding,initial).use { it.begin(initial,MixedActionIntentLog.Target.VECTOR,op) }
+            val row=record().copy(layerId="lineart")
+            DiskVectorStrokeStore.open(File(folder,"ink.avdb"),lineartOnly=true,historyEnabled=true,boundIdentity=binding.vector).use { v ->
+                v.append(listOf(row),op)
+            }
+            var expected=IntArray(0)
+            BoundMixedDocument.open(folder).use { d ->
+                assertEquals(DiskVectorStrokeStore.CommitReceipt(1,op),d.vectorCommitReceipt())
+                d.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){0xffaabbcc.toInt()})))
+                val frame=d.render(0,0,256,256);try {
+                    expected=IntArray(256*256).also { NativeRasterPixels.read(frame,it,256) }
+                } finally { frame.recycle() }
+            }
+            BoundMixedDocument.open(folder).use { d ->
+                val frame=d.render(0,0,256,256)
+                try { assertArrayEquals(expected,IntArray(256*256).also { NativeRasterPixels.read(frame,it,256) }) }
+                finally { frame.recycle() }
+            }
+            Log.i("ArtiumDeviceTest","AMB3 single-store durable intent crash before and after mutation pixelIdentical=true")
         } finally { dir.deleteRecursively() }
     }
 }
