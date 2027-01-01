@@ -21,6 +21,11 @@ HOME_CROQUIS = {
     f'{r["title"]}, {r.get("author", "")}'
     for r in REFERENCES if "croquis" in r.get("uses", []) and not r.get("adultNudity", False)
 }
+CROQUIS_TITLES = {r["title"] for r in REFERENCES if "croquis" in r.get("uses", [])}
+COPY_TITLES = {r["title"] for r in REFERENCES if "copy" in r.get("uses", [])}
+COPY_DESCRIPTIONS = {f'{r["title"]}, {r.get("author", "")}' for r in REFERENCES if "copy" in r.get("uses", [])}
+COURSES = json.loads(pathlib.Path("core/content/src/main/assets/courses/courses.json").read_text(encoding="utf-8"))
+COURSE_TITLES = {c["title"] for c in COURSES}
 
 
 def adb(*args):
@@ -98,6 +103,17 @@ def home_cover(ns):
         return False
     for n in ns:
         if n.get("content-desc") in HOME_CROQUIS and n.get("enabled") == "true":
+            try:
+                bounds(n)
+                return True
+            except ValueError:
+                continue
+    return False
+
+
+def visible_label(ns, choices, field):
+    for n in ns:
+        if n.get(field) in choices and n.get("enabled") == "true":
             try:
                 bounds(n)
                 return True
@@ -218,6 +234,17 @@ def run(apk):
     state = open_grid()
     assert state[0], "Rapid navigation must display actual bundled pictures"
     print(f"Rapid cold navigation: {len(state[0])} actual visible reference cards verified.",flush=True)
+    # Untimed, link-only and offline preview paths only; never open an external URL.
+    tap_label("외부 강좌")
+    wait(lambda ns: match(ns, f"{len(COURSES)}개 강좌 · 원본 링크만 모음(내용은 앱에 넣지 않음) · 인터넷 필요")
+         and visible_label(ns, COURSE_TITLES, "text"), "actual course metadata")
+    tap_label("연습")
+    wait(lambda ns: match(ns, "이런 자료가 나옵니다")
+         and visible_label(ns, CROQUIS_TITLES, "content-desc"), "croquis preview image")
+    tap_label("모작")
+    wait(lambda ns: visible_label(ns, COPY_TITLES, "content-desc")
+         and visible_label(ns, COPY_DESCRIPTIONS, "content-desc"), "copy thumbnail and full reference")
+    print("Untimed UI: actual course list, croquis preview and copy reference verified.",flush=True)
 
 
 if __name__=="__main__":

@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0125 강좌/비시간제 연습
+
+ADR-0124 Android CI 5개 및 actual rapid cold 자료실 진입 14 cards, 3 Home/24 scroll/12 detail 성공, 원래 tablet 12K 추가 통과(ANR 이후 132K). CourseCatalog stream/IO와 Practice catalog/untimed preview/copy bitmap 후보, 실제 398 complete records/20 track filters exact, 8×24 concurrent read1/caller0. Native/타겟 UI 검증 대기. Croquis active timed 렌더/타이머 불변.
+
 ## 2027-01-02 ADR-0124 빠른 자료실/레슨 참고
 
 ADR-0123 CI 5개 성공, 실제 Home cover 3회/24 scroll/12 detail 및 12K tablet Monkey(ANR 이후 120K). Cold TotalTime 2980/2209/2247ms, 별도 runner 비교임. 자료실 cold manifest 완료 후 Hilt VM 생성 및 레슨 reference image background 후보, 실제 Compose/빠른 cold navigation 검증 추가. CI 대기.

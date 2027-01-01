@@ -265,3 +265,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0123: manifest/홈 및 lesson thumbnail candidate host parity 성공, Android native/실제 화면 대기. Async completion까지 기존 fallback, 다른 sync callers 남음. 108K 이후에도 ANR 원인 미확정. 물리 S Pen 미검증.
 
 - ADR-0124: cold 자료실 진입 및 레슨 reference IO 분리 후보 CI 대기. 다른 동기 Course/Practice load 남음. 120K 원래 Monkey 성공 후에도 ANR 원인 미확정, 실제 펜 별도.
+
+- ADR-0125: 강좌/비시간제 연습 후보 host course exact 확인, Android CI/실제 화면 대기. 시간제 croquis active pose 동기 decode 및 타이머 준비성 남음. 132K 기존 Monkey 통과 후에도 ANR 원인 미확정, 물리 S Pen 미검증.

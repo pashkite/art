@@ -567,7 +567,23 @@ internal fun filterCourses(
 
 @Composable
 private fun CourseList(viewModel: LibraryViewModel, ui: LibraryUiState) {
-    val list = viewModel.filteredCourses()
+    val catalog = viewModel.courses
+    var ready by remember(catalog) { mutableStateOf(catalog.cachedAll() != null) }
+    LaunchedEffect(catalog) {
+        if (!ready) {
+            catalog.allInBackground()
+            ready = true
+        }
+    }
+    if (!ready) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("강좌 목록 불러오는 중", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    val list = remember(catalog, ui.courseQuery, ui.courseTrack, ui.freeCoursesOnly) {
+        viewModel.filteredCourses()
+    }
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val names = com.pashkite.artium.core.content.CourseCatalog.TRACK_NAMES
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

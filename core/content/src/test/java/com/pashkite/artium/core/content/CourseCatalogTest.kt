@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pashkite.artium.core.model.ArtiumJson
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -11,6 +15,22 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class CourseCatalogTest {
     private val courses = CourseCatalog(ApplicationProvider.getApplicationContext<Context>()).all()
+
+    @Test
+    fun backgroundCatalogMatchesEveryLegacyRecordAndCoalescesRequests() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expected = context.assets.open(CourseCatalog.ASSET).bufferedReader().use {
+            ArtiumJson.decodeFromString<List<CourseLink>>(it.readText())
+        }
+        assertThat(expected.size).isAtLeast(100)
+        val cold = CourseCatalog(context)
+        assertThat(cold.cachedAll()).isNull()
+        val results = (1..24).map { async { cold.allInBackground() } }.awaitAll()
+        assertThat(results.first()).containsExactlyElementsIn(expected).inOrder()
+        results.forEach { assertThat(it).isSameInstanceAs(results.first()) }
+        assertThat(cold.cachedAll()).isSameInstanceAs(results.first())
+        assertThat(cold.all()).isSameInstanceAs(results.first())
+    }
 
     @Test
     fun catalog_hasAtLeast100CheckedLinks_spec87() {

@@ -1,5 +1,7 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- ADR-0125: 강좌·크로키 preview·모작 full/thumbnail 및 기존 3+1 cold/24 scroll/12 detail 실검증, Practice initial state 및 Course native CI. 이후 ANR 재현 및 원인 증거 우선, timed pose 준비성 없이 변경하지 않음.
+
 - ADR-0124: 실제 Compose 레슨 참고 이미지 key 전환/원본 URL과 네 번째 cold 자료실 진입, 기존 CI/Monkey 확인. ANR 근본 원인 미확정.
 
 - ADR-0123: 홈 catalog cold parse/cover decode 분리 후보 native regression 및 실제 tablet warmup cover, 원래 Monkey 및 target UI CI 확인. 기존 ANR 원인 미확정/병합 보류. 다른 레슨 카드/연습 timer 준비성 별도 검토.
