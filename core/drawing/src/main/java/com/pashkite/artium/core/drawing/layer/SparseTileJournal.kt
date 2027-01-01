@@ -53,6 +53,7 @@ internal class SparseTileJournal private constructor(
     private val recoveryIndexMinBytes:Long,
     private val orderedReceipts:Boolean,
     private val deferTailRepair:Boolean,
+    private val borrowEncodedPrefix:Boolean,
 ) : Closeable {
     data class Key(val layer: Long, val col: Int, val row: Int)
     data class Edit(val key: Key, val argb: IntArray?) // null deletes; transparent canonicalized
@@ -308,6 +309,7 @@ internal class SparseTileJournal private constructor(
             recoveryIndexMinBytes:Long=4L*1024*1024,
             orderedReceipts:Boolean=false,
             deferTailRepair:Boolean=false,
+            borrowEncodedPrefix:Boolean=true,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
@@ -352,7 +354,7 @@ internal class SparseTileJournal private constructor(
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
                 require(f.length() <= diskBudget) { "Tile document exceeds disk budget" }
-                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair)
+                val journal=SparseTileJournal(f,path.canonicalFile,lock,width,height,premultiplied,(cacheBytes/BYTES).toInt(),diskBudget,maxTiles,primeCommittedTile,boundIdentity,receiptEnabled,memoryStage,reuseEncoder,reuseDecoder,packedValidation,recoveryIndex,recoveryIndexMinBytes,orderedReceipts,deferTailRepair,borrowEncodedPrefix)
                 try { journal.recover() } catch(t:Throwable) {
                     try { journal.releaseCodecWorkspaces() } catch(cleanup:Throwable) { t.addSuppressed(cleanup) }
                     throw t
@@ -1191,19 +1193,19 @@ internal class SparseTileJournal private constructor(
                         val copy=if(primeCommittedTile && key==edits.last().key) IntArray(PIXELS) else null
                         encode(pixels,copy).also { if(copy!=null) primed=key to copy }
                     }
-                    val length = encoded?.first?.size ?: 0
+                    val length = encoded?.length ?: 0
                     require(lengthOnDisk <= diskBudget - start - transactionHeaderBytes - TX_FOOTER - ENTRY_HEADER - length) { "Tile document disk budget exceeded" }
                     writeLong(stage, crc, key.layer)
                     writeInt(stage, crc, key.col)
                     writeInt(stage, crc, key.row)
                     writeInt(stage, crc, length)
-                    writeInt(stage, crc, encoded?.second ?: 0)
+                    writeInt(stage, crc, encoded?.crc ?: 0)
                     lengthOnDisk += ENTRY_HEADER
                     if (encoded == null) staged[key] = null
                     else {
-                        staged[key] = Ref(start + transactionHeaderBytes + lengthOnDisk, length, encoded.second)
-                        stage.write(encoded.first)
-                        crc.update(encoded.first)
+                        staged[key] = Ref(start + transactionHeaderBytes + lengthOnDisk, length, encoded.crc)
+                        stage.write(encoded.bytes,0,length)
+                        crc.update(encoded.bytes,0,length)
                         lengthOnDisk += length
                     }
                 }
@@ -1332,7 +1334,8 @@ internal class SparseTileJournal private constructor(
     }
 
     /** Synchronized store owner uses at most one detached encoder workspace.
-     * Only the copied compressed prefix escapes; every raw byte is rewritten
+     * The compressed prefix is borrowed until the next encode; the commit
+     * synchronously copies it into its stage and updates CRC before reuse. Every raw byte is rewritten
      * before use, and zlib state is reset even after an exception.
      */
     private class TileEncoder:Closeable {
@@ -1343,7 +1346,9 @@ internal class SparseTileJournal private constructor(
     }
     private var encoder:TileEncoder?=null
 
-    private fun encode(pixels: IntArray, canonical:IntArray?=null): Pair<ByteArray, Int> {
+    private data class EncodedTile(val bytes:ByteArray,val length:Int,val crc:Int)
+
+    private fun encode(pixels: IntArray, canonical:IntArray?=null): EncodedTile {
         val scratch=if(reuseEncoder) encoder ?: TileEncoder().also { encoder=it } else TileEncoder()
         try {
             val raw=scratch.raw
@@ -1371,7 +1376,7 @@ internal class SparseTileJournal private constructor(
                 n+=written
             }
             check(deflater.finished())
-            return out.copyOf(n) to crc
+            return EncodedTile(if(borrowEncodedPrefix) out else out.copyOf(n),n,crc)
         } finally {
             if(reuseEncoder) scratch.deflater.reset() else scratch.close()
         }

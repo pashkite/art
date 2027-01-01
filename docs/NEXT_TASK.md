@@ -15,6 +15,12 @@
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
 - 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
 
+## 2026-12-29 최신 인계: 압축 prefix 복사 제거
+
+- ADR-0093: 실제 60 tx 3회 byte-identical 31.88MB, cumulative alloc 약 32–35MB 감소, dense p95 여전히 66–91ms. JVM 21 tests PASS; Android pending.
+- 다음: exact stamp bounds-only discovery, dense cold compositor, checkpoint Android hard-link 제약 검토; 기존 Studio 한도 불변.
+
+
 ## 2026-12-29 최신 인계: 대형 캔버스 53단계 이후
 
 - ADR-0088 optional verified ARI1 recovery index, native78 distinct PASS, direct AndroidTest compile. 10K reopen p50 1689→20ms, 100K 16611→187ms (exact 256 active tiles); actual appended-tail 256 tx 17.88s→254ms. First/invalid cache full validation unchanged. Buffered SHA actual brush pairs exact.

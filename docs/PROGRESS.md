@@ -750,6 +750,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - Native 85 regression tests passed. Tightly packed single-tile workspace borrowed synchronously; cache remains detached, complete source bytes and reopen exact, no extra retained array.
 - Three actual 240 paired edits (187 single tile each). Single p50 3.057→2.948 / 3.165→2.890 / 3.354→3.009ms; p95 12.945→11.399 / 9.626→8.951 / 10.475→10.824ms. Overall p95 mixed, cumulative allocations consistently ~294→244MB; no physical latency claim.
 
+## 2026-12-29 압축 tile prefix 복사 제거 (ADR-0093)
+- 동기 staging에서 재사용 압축 버퍼의 유효 범위만 write/CRC, persistent metadata/cache에 배열 escape 없음. JVM 21 tests PASS; dense 7-tile spill·late invalid·undo/redo·exact reopen.
+- 실제 60tx×3 paired, 각 31,881,345 byte exact. 누적 메모리 할당 약 32–35MB 감소; p50 0.86–1.01→0.74–0.93ms, p95 71.92–97.54→66.55–90.70ms. 실제 물리 펜 지연 아님. Android test CI 대기.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 
