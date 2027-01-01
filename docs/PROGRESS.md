@@ -765,6 +765,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 기본 OFF. quota worst-case 충분할 때만 opaque high entropy sample 판정 후 zlib stored block, 기존 CRC/fsync/codec 유지. JVM 22 tests PASS; quota fallback byte exact 및 lossless reopen.
 - 실제 60 tx×3 p95 68.95–89.74→12.56–24.80ms, cum allocation 24MB 내외 감소; 31.88→36.79MB 저장 +15.4%. 물리 pen 지연·Android CI·제품 적용 미검증.
 
+## 2026-12-29 bounded stage memory 재사용 (ADR-0097)
+- 동기 journal staging 전용 buffer 길이 reset, 1MiB 초과 capacity 보유 금지, close 해제, 기존 spill/CRC/fsync/rollback 불변. JVM23 tests PASS actual dense spill/late reject/shrink/reopen.
+- 실제 60 tx×3 journal/reopen exact 31.88MB, 누적 할당 19–22MB 감소, p95 72.47–80.56→69.87–73.34ms, p50 변동. Android CI 대기.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 

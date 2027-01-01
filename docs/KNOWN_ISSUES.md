@@ -239,3 +239,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0095: exact bounds-only discovery improves median in native raster brush workload; p95 varied (11.36–13.57ms), not physical pen or arbitrary dense canvas.
 
 - ADR-0096: dense stored-zlib experimental opt-in only (default legacy encoder). Actual random-dense p95 12.56–24.80ms, file +15.4%; heuristic may inflate other patterns further. Quota worst-case guarded, physical S펜 and product integration unverified.
+
+- ADR-0097: retained stage capacity <=1MiB/store (additional retained memory); cumulative alloc decreases ~19–22MB across 60 tx, p50 varies; dense CPU compression remains >10ms, actual S펜 separate.

@@ -19,6 +19,12 @@
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
 - 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
 
+## 2026-12-29 최신 인계: stage memory 재사용
+
+- ADR-0097 23 JVM tests PASS, 60 actual tx×3 exact, 누적 할당 19–22MB 감소. 1MiB 추가 retained/store, p50 변동.
+- 다음: opt-in dense mode 전용 <=2MiB stage 실측, spill/retention tradeoff, Android checkpoint 충돌 안전성 및 #105 harness CI 먼저 확인.
+
+
 ## 2026-12-29 최신 인계: 선택형 고엔트로피 저장 모드
 
 - ADR-0096 실제 60tx×3, dense p95 69–90→13–25ms, file +15.4%, decoded pixels exact, tight quota fallback byte exact. 기본 OFF, 제품 변경 아님.
