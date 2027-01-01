@@ -27,7 +27,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +111,7 @@ internal fun BlendModeButton(layer: DrawingLayer, viewModel: StudioViewModel) {
 /** The mask of the layer, the settings of an adjustment layer, and the button that adds one. */
 @Composable
 internal fun MaskAndAdjustment(layer: DrawingLayer, viewModel: StudioViewModel) {
-    val canvas by viewModel.drawingController.state.collectAsState()
+    val canvas by viewModel.drawingController.state.collectAsStateWithLifecycle()
     if (layer.type == LayerType.ADJUSTMENT) {
         layer.props.adjustment?.let { a ->
             AdjustmentEditor(a, onChange = { viewModel.previewAdjustment(layer.id, it) }, onDone = { viewModel.commitAdjustment(layer.id, it) })
