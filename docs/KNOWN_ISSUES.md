@@ -249,3 +249,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0100: private deterministic seed skip reduces allocation, actual 100K/10K hotspot cold p95 ~2.57s unchanged; not universal speedup or physical pen. Dense cold render remains major bottleneck.
 
 - ADR-0118: release 태블릿 Monkey seed9090 및 seed4242에서 별도 input-dispatch ANR 발생. 첫 재실행은 통과했지만 원인 미확정. 반복 증상에 대한 앱 스택 진단을 먼저 수행하고 회귀 검증 전 #111 이후 병합 보류.
+
+- ADR-0118 후속: 진단 head의 동일 tablet Monkey 총 24,000회 통과는 재현하지 못한 결과이며 원인 수정이 아님. 자료실 cold 이미지 decode의 UI thread 실행에 대한 독립 측정 대기.
