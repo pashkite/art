@@ -688,8 +688,12 @@ object StrokeRasterizer {
      * Version 2 (2026-12-06): stamps at even distances along the path and the paper-tooth pencil.
      * Strokes saved with version 1 keep the old per-point stamping and pencil, so existing vector
      * layers and timelapses look as they did.
+     *
+     * Version 3 (2026-12-31, ADR-0117): pencil and texture grain come from pre-rendered tiles, one
+     * oval per stamp instead of up to 48 or 24 small circles. Everything else draws as in version 2,
+     * and version-2 strokes keep their dots.
      */
-    const val CURRENT_BRUSH_VERSION = 2
+    const val CURRENT_BRUSH_VERSION = 3
 
     /** Width at pressure [p] (already mapped by the pressure curve). Shared by the final raster and the live preview. */
     fun pressureWidth(preset: BrushPreset, sizePx: Float, p: Float): Float =
@@ -805,6 +809,10 @@ object StrokeRasterizer {
 
         val strokeTiltSupported = stroke.rawPoints.any { it.tiltSupported }
         val legacy = stroke.style.brushVersion < 2
+        // Version 3: pencil and texture grain from pre-rendered tiles (ADR-0117). Erasers keep the dots.
+        val grainTiles = if (stroke.style.brushVersion >= 3 && !isEraser &&
+            (stroke.style.brushType == BrushType.PENCIL || stroke.style.brushType == BrushType.TEXTURE)
+        ) GrainStamper(baseColor, alphaLock, seedBase) else null
 
         fun drawOrientedOval(x: Float, y: Float, majorR: Float, minorR: Float, angleDeg: Float, p: Paint) {
             if (kotlin.math.abs(majorR - minorR) < 0.25f) {
@@ -858,6 +866,25 @@ object StrokeRasterizer {
             onStampBounds?.invoke(x, y, reach)
             val effectiveAlpha = (alpha * fp.opacityMultiplier).coerceIn(0.01f, 1f)
             val clampedAlpha = (effectiveAlpha * 255f).roundToInt().coerceIn(1, 255)
+            if (grainTiles != null) {
+                val r = Color.red(baseColor)
+                val g = Color.green(baseColor)
+                val b = Color.blue(baseColor)
+                if (stroke.style.brushType == BrushType.PENCIL) {
+                    // The same faint core as version 2, then the paper tile instead of the grains.
+                    val coreAlpha = (clampedAlpha * (0.03f + 0.08f * pressure) * (1f - 0.3f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
+                    paint.color = Color.argb(coreAlpha, r, g, b)
+                    drawOrientedOval(x, y, fp.majorRadiusPx * 0.8f, fp.minorRadiusPx * 0.8f, fp.rotationDegrees, paint)
+                    grainTiles.paper(canvas, x, y, fp, clampedAlpha, pressure)
+                } else {
+                    // The same core as the version-2 texture grain, then the speckle tile instead of the dots.
+                    val coreAlpha = (clampedAlpha * (0.62f - 0.24f * fp.normalizedTilt)).roundToInt().coerceIn(1, 255)
+                    paint.color = Color.argb(coreAlpha, r, g, b)
+                    drawOrientedOval(x, y, fp.majorRadiusPx * 0.88f, fp.minorRadiusPx * 0.88f, fp.rotationDegrees, paint)
+                    grainTiles.speckle(canvas, x, y, fp, clampedAlpha)
+                }
+                return
+            }
             when (stroke.style.brushType) {
                 BrushType.SMUDGE -> {
                     val ix = x.roundToInt().coerceIn(0, target.width - 1)
