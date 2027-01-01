@@ -22,7 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ComicToolBar(ui: StudioUiState, viewModel: StudioViewModel, modifier: Modifier = Modifier) {
     // Read, so that the bar follows undo and a change of layer.
-    val canvas by viewModel.drawingController.state.collectAsState()
+    val canvas by viewModel.drawingController.state.collectAsStateWithLifecycle()
     Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), tonalElevation = 4.dp) {
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp).testTag("comic_bar"),
@@ -157,7 +157,7 @@ private fun BalloonButton(now: BalloonShape, pick: (BalloonShape) -> Unit) = Men
 
 @Composable
 private fun FontButton(now: String, viewModel: StudioViewModel, pick: (String) -> Unit) {
-    val own by viewModel.ownFonts.collectAsState()
+    val own by viewModel.ownFonts.collectAsStateWithLifecycle()
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.importFont(uri, pick) }
     val all = FontBook.BUILT_IN + own
     MenuButton("글꼴 ${all.firstOrNull { it.id == now }?.name ?: "없는 글꼴"}", all.map { f -> f.name to { pick(f.id) } } + ("＋ 내 글꼴 파일 (TTF·OTF)" to { open.launch(arrayOf("*/*")) }))
