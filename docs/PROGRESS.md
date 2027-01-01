@@ -769,6 +769,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 동기 journal staging 전용 buffer 길이 reset, 1MiB 초과 capacity 보유 금지, close 해제, 기존 spill/CRC/fsync/rollback 불변. JVM23 tests PASS actual dense spill/late reject/shrink/reopen.
 - 실제 60 tx×3 journal/reopen exact 31.88MB, 누적 할당 19–22MB 감소, p95 72.47–80.56→69.87–73.34ms, p50 변동. Android CI 대기.
 
+## 2026-12-29 선택형 dense memory stage (ADR-0098)
+- fastDenseStorage와 denseMemoryStage 둘 다 ON, quota worst-case 및 5–7 tile/5개 이상 opaque varied sample 조건일 때 <2MiB transient buffer 한 번 예약. >1MiB 비보유, 기존 file spill/CRC/fsync/rollback 불변. JVM24 PASS.
+- 실제 60tx×3 dense storage 양쪽 ON exact 36.785MB, p95 12.69–20.35→8.89–14.10ms, 누적 할당 1.37–4.77MB 감소, p50 변동. 실제 S펜/Android CI 미검증.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 
