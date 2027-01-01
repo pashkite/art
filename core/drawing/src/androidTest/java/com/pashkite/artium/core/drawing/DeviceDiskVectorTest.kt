@@ -1134,4 +1134,32 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","optional dense transient memory stage matches spill and reopen byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceCheckpointWorksInPrivateStorageAndIncompleteFilesFailClosed() {
+        val dir=File(context.cacheDir,"checkpoint-exclusive-"+UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val source=File(dir,"source.atj");val target=File(dir,"target.atj");val other=File(dir,"exclusive.atj")
+            val empty=File(dir,"empty.atj");val incomplete=File(dir,"incomplete.atj")
+            fun open(path:File)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true)
+            val tile=IntArray(SparseTileJournal.PIXELS){0xff223344.toInt()}
+            open(source).use { r->
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),tile)))
+                val before=source.readBytes()
+                r.checkpoint(target);r.checkpoint(other,preferHardLink=false)
+                assertArrayEquals(target.readBytes(),other.readBytes())
+                assertTrue(runCatching { r.checkpoint(target,preferHardLink=false) }.isFailure)
+                assertArrayEquals(before,source.readBytes())
+            }
+            empty.createNewFile();assertTrue(runCatching { open(empty).close() }.isFailure);assertEquals(0L,empty.length())
+            incomplete.writeBytes(other.readBytes().apply { for(i in 0..3) this[i]=0 })
+            val bad=incomplete.readBytes()
+            assertTrue(runCatching { open(incomplete).close() }.isFailure)
+            assertArrayEquals(bad,incomplete.readBytes())
+            open(target).use { r->
+                val out=IntArray(SparseTileJournal.PIXELS)
+                r.readRegion(0,0,0,256,256,out);assertArrayEquals(tile,out)
+            }
+            Log.i("ArtiumDeviceTest","checkpoint private storage exclusive publish verified source intact and incomplete rejected")
+        } finally { dir.deleteRecursively() }
+    }
 }

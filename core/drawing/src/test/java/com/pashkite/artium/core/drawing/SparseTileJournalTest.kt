@@ -669,4 +669,33 @@ class SparseTileJournalTest {
             r.readRegion(0,256,0,256,256,out);assertArrayEquals(dense[1].argb,out)
         }
     }
+
+    @Test fun exclusiveCheckpointPublishesExactDataAndRejectsIncompleteReservations() {
+        val f=File(folder.root,"checkpoint-source.atj");val hard=File(folder.root,"checkpoint-hard.atj")
+        val exclusive=File(folder.root,"checkpoint-exclusive.atj");val foreign=File(folder.root,"foreign.atj")
+        val empty=File(folder.root,"empty.atj");val incomplete=File(folder.root,"incomplete.atj")
+        val original=IntArray(SparseTileJournal.PIXELS){0xff223344.toInt()}
+        open(f).use { r->
+            r.commit(listOf(Edit(Key(0,0,0),original)));r.commit(listOf(Edit(Key(0,1,0),tile(-1))))
+            val live=f.readBytes()
+            r.checkpoint(hard);r.checkpoint(exclusive,preferHardLink=false)
+            assertArrayEquals(hard.readBytes(),exclusive.readBytes())
+            foreign.writeBytes(byteArrayOf(4,3,2,1));val saved=foreign.readBytes()
+            assertThrows(IllegalArgumentException::class.java){r.checkpoint(foreign,preferHardLink=false)}
+            assertArrayEquals(saved,foreign.readBytes())
+            assertArrayEquals(live,f.readBytes())
+        }
+        empty.createNewFile()
+        assertThrows(IllegalArgumentException::class.java){open(empty).close()}
+        assertEquals(0L,empty.length())
+        incomplete.writeBytes(exclusive.readBytes().apply { for(i in 0..3) this[i]=0 })
+        val bad=incomplete.readBytes()
+        assertThrows(IllegalArgumentException::class.java){open(incomplete).close()}
+        assertArrayEquals(bad,incomplete.readBytes())
+        open(exclusive).use { r->
+            val out=IntArray(SparseTileJournal.PIXELS)
+            r.readRegion(0,0,0,256,256,out);assertArrayEquals(original,out)
+            r.readRegion(0,256,0,256,256,out);assertArrayEquals(tile(-1),out)
+        }
+    }
 }

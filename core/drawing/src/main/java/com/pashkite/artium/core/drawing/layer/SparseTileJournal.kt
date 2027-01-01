@@ -317,10 +317,12 @@ internal class SparseTileJournal private constructor(
             fastDenseStorage:Boolean=false,
             reuseStageMemory:Boolean=true,
             denseMemoryStage:Boolean=false,
+            createUnbound:Boolean=false,
         ): SparseTileJournal {
             require(width in 1..65_536 && height in 1..65_536)
             require(cacheBytes in BYTES.toLong()..(256L shl 20))
             require(!createBound || boundIdentity!=null)
+            require(!createUnbound || boundIdentity==null)
             require(boundIdentity==null || premultiplied)
             require(!receiptEnabled || boundIdentity!=null)
             require(!orderedReceipts || receiptEnabled && boundIdentity!=null)
@@ -329,7 +331,11 @@ internal class SparseTileJournal private constructor(
             require(recoveryIndexMinBytes>=0)
             require(diskBudget >= (if(boundIdentity==null) HEADER_BYTES else BOUND_HEADER_BYTES) + TX_HEADER + (if(receiptEnabled) RECEIPT_BYTES else 0L) + (if(orderedReceipts) ORDER_LINK_BYTES else 0L) + TX_FOOTER)
             require(maxTiles in 1..1_000_000)
-            if(boundIdentity==null) path.absoluteFile.parentFile?.mkdirs() else {
+            val createdUnbound=if(boundIdentity==null) {
+                path.absoluteFile.parentFile?.mkdirs()
+                require(!java.nio.file.Files.isSymbolicLink(path.toPath()))
+                path.createNewFile().also { if(createUnbound) require(it) { "Raster already exists" } }
+            } else {
                 require(path.absoluteFile.parentFile?.isDirectory==true)
                 require(!java.nio.file.Files.isSymbolicLink(path.toPath()))
                 if(createBound) require(path.createNewFile()) { "Bound raster already exists" }
@@ -337,6 +343,7 @@ internal class SparseTileJournal private constructor(
                     val header=inspectBoundHeader(path)
                     require(header.identity==boundIdentity && header.width==width && header.height==height && header.receiptEnabled==receiptEnabled && header.orderedReceipts==orderedReceipts) { "Wrong bound raster identity, dimensions or format" }
                 }
+                false
             }
             val f = RandomAccessFile(path, "rw")
             var lock: FileLock? = null
@@ -351,12 +358,14 @@ internal class SparseTileJournal private constructor(
                     val header=readBoundHeader(f)
                     require(header.identity==boundIdentity && header.width==width && header.height==height && header.receiptEnabled==receiptEnabled && header.orderedReceipts==orderedReceipts) { "Wrong bound raster identity, dimensions or format" }
                 } else {
-                    if (f.length() == 0L) {
+                    if(createdUnbound) {
+                        require(f.length()==0L) { "Unbound raster reservation changed" }
                         f.writeInt(magic)
                         f.writeInt(width)
                         f.writeInt(height)
                         f.fd.sync()
                     }
+                    require(f.length()>=HEADER_BYTES) { "Incomplete raster reservation" }
                     f.seek(0)
                     require(f.readInt() == magic && f.readInt() == width && f.readInt() == height) { "Wrong tile document dimensions or version" }
                 }
@@ -1335,14 +1344,25 @@ internal class SparseTileJournal private constructor(
      * The source remains open and intact, and the destination is never overwritten.
      */
     @Synchronized
-    fun checkpoint(destination: File) {
+    fun checkpoint(destination: File,preferHardLink:Boolean=true) {
         require(boundIdentity==null) { "Bound stores require paired checkpoint protocol" }
         requireSeparateOutput(destination)
         require(!destination.exists()) { "Use a new checkpoint path" }
         writeDocumentAtomically(destination, publish = { staged, target ->
-            // Same-directory hard link publishes the completed file without replacing an
-            // existing destination, even if another writer raced us; then helper unlinks staged.
-            java.nio.file.Files.createLink(target.toPath(), staged.toPath())
+            // Prefer the atomic no-replace hard link. Android app-private SELinux
+            // may forbid link(2); use an exclusive fail-closed publication instead.
+            if(preferHardLink) {
+                try {
+                    java.nio.file.Files.createLink(target.toPath(), staged.toPath())
+                    return@writeDocumentAtomically
+                } catch(exists:java.nio.file.FileAlreadyExistsException) { throw exists }
+                catch(_:java.nio.file.FileSystemException) {
+                    // CREATE_NEW below still rejects collisions, including symlinks.
+                } catch(_:UnsupportedOperationException) {
+                    // Filesystem has no link support.
+                }
+            }
+            publishCheckpointExclusive(staged,target)
         }) { stream ->
             val out = DataOutputStream(stream.buffered())
             out.writeInt(if (premultiplied) PREMUL_MAGIC else MAGIC)
@@ -1379,6 +1399,40 @@ internal class SparseTileJournal private constructor(
                 out.writeInt(DONE)
             }
             out.flush()
+        }
+    }
+
+    /**
+     * Publish into a newly created file, never a replaced destination. The
+     * valid magic is written LAST, only after the rest of the complete
+     * checkpoint is synced. A crash/failure leaves an invalid reservation,
+     * not a partly valid journal whose suffix could be repaired as artwork.
+     * Existing empty unbound paths are never auto-initialized on open.
+     */
+    private fun publishCheckpointExclusive(staged:File,target:File) {
+        java.nio.channels.FileChannel.open(target.toPath(),java.nio.file.StandardOpenOption.CREATE_NEW,
+            java.nio.file.StandardOpenOption.WRITE).use { destination ->
+            RandomAccessFile(staged,"r").use { source ->
+                val magic=source.readInt()
+                require(magic==if(premultiplied) PREMUL_MAGIC else MAGIC)
+                val input=source.channel
+                val buffer=java.nio.ByteBuffer.allocate(64*1024)
+                // Offset 0..3 remains zero (invalid magic) until the payload is durable.
+                destination.position(4L)
+                while(input.position()<input.size()) {
+                    buffer.clear()
+                    val n=input.read(buffer)
+                    check(n>0) { "Incomplete staged checkpoint" }
+                    buffer.flip()
+                    while(buffer.hasRemaining()) check(destination.write(buffer)>0)
+                }
+                check(destination.size()==input.size())
+                destination.force(true)
+                val header=java.nio.ByteBuffer.allocate(4).putInt(magic).apply { flip() }
+                destination.position(0L)
+                while(header.hasRemaining()) check(destination.write(header)>0)
+                destination.force(true)
+            }
         }
     }
 
