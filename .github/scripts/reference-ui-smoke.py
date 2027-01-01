@@ -62,15 +62,18 @@ def cards(nodes_):
 
 def wait(predicate, name, seconds=40):
     deadline = time.monotonic()+seconds
+    last = []
     while time.monotonic() < deadline:
         try:
             ns = nodes()
+            last = ns
             result = predicate(ns)
             if result:
                 return result
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             pass
         time.sleep(.25)
+    print(f"timeout={name} cards={cards(last)} scrollable={[(n.get('class'),n.get('bounds')) for n in last if n.get('scrollable')=='true']} labels={[(n.get('text'),n.get('content-desc'),n.get('bounds')) for n in last if any(labels(n))][:35]}",flush=True)
     raise RuntimeError(f"Expected reference UI not reached: {name}")
 
 
@@ -88,20 +91,56 @@ def tap_label(name):
 def open_grid():
     tap_label("자료")
     wait(lambda ns: match(ns,"큐레이션 자료실") and cards(ns), "bundled image grid")
-    return wait(cards,"image accessibility titles")
+    return wait(grid_state,"scrollable image grid with accessibility titles")
 
 
-def scroll_grid(cs):
-    # Gesture inside an observed card column, far from system navigation.
-    left = min(b[0] for _,b in cs)
-    right = max(b[2] for _,b in cs)
-    top = min(b[1] for _,b in cs)
-    bottom = max(b[3] for _,b in cs)
-    if bottom-top < 100:
-        raise RuntimeError("Reference grid does not have a usable scroll region")
-    x = (left+right)//2
-    adb("shell","input","swipe",str(x),str(top+(bottom-top)*4//5),
-        str(x),str(top+(bottom-top)//5),"180")
+def grid_state(ns):
+    if match(ns, "레퍼런스 보드에 고정"):
+        return None
+    cs = cards(ns)
+    if not cs:
+        return None
+    # Pick the actual vertical scroll container, not a union of image
+    # bounds (which can be clipped, separated by gutters or overlap a chip row).
+    choices = []
+    for n in ns:
+        if n.get("scrollable") != "true":
+            continue
+        try:
+            x0,y0,x1,y1 = bounds(n)
+        except ValueError:
+            continue
+        contains = sum(x0 <= (b[0]+b[2])//2 <= x1 and y0 <= (b[1]+b[3])//2 <= y1 for _,b in cs)
+        if contains and y1-y0>=100:
+            choices.append((contains,(x1-x0)*(y1-y0),(x0,y0,x1,y1)))
+    return (cs,max(choices)[2]) if choices else None
+
+
+def scroll_grid(state, direction=1):
+    cs,(left,top,right,bottom) = state
+    # Start inside a visible card column, not on the center gutter.
+    card = max((b for _,b in cs), key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
+    x = max(left+2,min(right-2,(card[0]+card[2])//2))
+    y0,y1 = top+(bottom-top)*4//5,top+(bottom-top)//5
+    if direction < 0:
+        y0,y1 = y1,y0
+    print(f"swipe   grid={(left,top,right,bottom)} visible={len(cs)} coordinates={(x,y0,x,y1)}",flush=True)
+    adb("shell","input","swipe",str(x),str(y0),str(x),str(y1),"450")
+
+
+def advance_grid(state, seen):
+    # A slow/missed gesture gets a bounded retry. Never count a swipe unless
+    # the resulting viewport includes an actual previously unseen image.
+    for attempt in range(3):
+        scroll_grid(state)
+        try:
+            return wait(lambda ns: g if (g:=grid_state(ns)) and {t for t,_ in g[0]}-seen else None,
+                        "new visible cards",seconds=12)
+        except RuntimeError:
+            if attempt==2:
+                raise
+            state = wait(grid_state,"grid before retry")
+    raise AssertionError("unreachable")
 
 
 def run(apk):
@@ -111,18 +150,23 @@ def run(apk):
     report=[]
     for cycle in range(3):
         adb("shell","am","force-stop",PACKAGE)
-        adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
+        launch=adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
+        print(f"cycle={cycle+1} launch={launch.strip()}",flush=True)
         wait(lambda ns: match(ns,"자료"),"home navigation")
+        startup=adb("shell","dumpsys","gfxinfo",PACKAGE,"framestats")
+        pathlib.Path(f"reference-ui-frames-startup-{cycle+1}.txt").write_text(startup,encoding="utf-8")
         adb("shell","dumpsys","gfxinfo",PACKAGE,"reset")
         started=time.monotonic()
-        cs=open_grid()
+        state=open_grid()
+        cs=state[0]
         seen={title for title,_ in cs}
+        print(f"cycle={cycle+1} start visible={len(cs)} grid={state[1]}",flush=True)
         opened=0
         for step in range(8):
-            scroll_grid(cs)
-            old={title for title,_ in cs}
-            cs=wait(lambda ns: cards(ns) if {t for t,_ in cards(ns)}-old else None,"new visible cards")
+            state=advance_grid(state,seen)
+            cs=state[0]
             seen.update(t for t,_ in cs)
+            print(f"cycle={cycle+1} step={step+1} unique_visible={len(seen)}",flush=True)
             if step in (1,3,5,7):
                 title,b=cs[len(cs)//2]
                 tap_bound(b)
@@ -130,8 +174,10 @@ def run(apk):
                 # Mirrors the DPAD key family from one intermittent ANR.
                 adb("shell","input","keyevent","21","22")
                 tap_label("닫기")
-                cs=wait(lambda ns: cards(ns) if not match(ns,"레퍼런스 보드에 고정") else None,"detail closed")
+                state=wait(grid_state,"detail closed")
+                cs=state[0]
                 opened+=1
+                print(f"cycle={cycle+1} detail_closed={opened}",flush=True)
         assert opened==4 and len(seen)>8,(opened,len(seen))
         frame=adb("shell","dumpsys","gfxinfo",PACKAGE,"framestats")
         if not re.search(r"Total frames rendered:\s*[1-9]\d*",frame):

@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-01 ADR-0118 자료실 고정 UI 1차
+
+기존 tablet Monkey 세 번째 12,000회 통과. 고정 UI 새 그림 스크롤 검증 실패; ANR/FATAL 없음. 실제 scrollable bounds와 단계별 신규 이미지·실패 로그 보강, 실제 재실행 대기.
+
 ## 2027-01-01 ADR-0118 자료실 고정 UI 진단
 
 동일 진단 head tablet Monkey 2회 24,000회 성공, 원인 미확정. 별도 release tablet grid/detail/DPAD 시나리오와 gfxinfo 및 실패 앱 스택 수집 추가; 실제 실행 대기. 기존 검사 불변.
