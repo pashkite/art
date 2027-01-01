@@ -2,11 +2,11 @@
 
 ## 2027-01-02 ADR-0122 동일 runner 비교
 
-ADR-0120 CI 5개/실제 24 scroll·12 detail 성공. 별도 runner B p95 350/300/350ms로 개선 미확인, startup도 느림. 고정 APK A-B-B-A 비교 후보/모의 검증 통과, 실제 CI 대기.
+동일 API36 tablet emulator exact APK A-B-B-A 4 arms 12 cold/96 scroll/48 detail 모두 성공 (run 53181588559 job 164688250796). A→B 6-cycle grid 경과 중앙값 81.795→76.72s, startup 1990.5→1739.5ms, frame p95 중앙값 250→250ms. 순서 효과/runner 부하 존재, 뚜렷한 frame 개선 미확인. UI thread 이미지 decode 제거와 exact parity 기준 후보 유지. 기존 CI 5개 성공, tablet Monkey 추가 12K(ANR 이후 96K 성공, 원인 미확정). 임시 paired CI job 제거, 기존 workflow 정확 복원; 재검증 대기.
 
 ## 2027-01-02 ADR-0121 레퍼런스 보드
 
-보드 전체 eager child를 개별 lazy item으로 변경한 독립 후보. 큰 보드 실제 UI 2,000개+두 번째 보드 스크롤/액션 회귀 추가, CI 대기. ADR-0119 실제 CI 5개 성공, cold TotalTime 3299/2304/1548ms (이전 3671/2112/2377ms, 별도 러너), ANR 미재현/원인 미확정.
+보드 전체 eager child를 개별 lazy item으로 변경한 독립 후보. 큰 보드 2,000개+두 번째 보드 스크롤/액션 Compose 회귀 추가, CI 5개 성공(uncached :app:testDebugUnitTest, :feature:library:testDebugUnitTest 실행; 개별 XML 미확인). ADR-0119 실제 CI 5개 성공, cold TotalTime 3299/2304/1548ms (이전 3671/2112/2377ms, 별도 러너), ANR 미재현/원인 미확정.
 
 ## 2027-01-02 ADR-0120 자료실 decode 후보
 

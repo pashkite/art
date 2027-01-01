@@ -256,8 +256,8 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 
 - ADR-0119: stream/IO 후보 host exact parity와 할당 감소 확인, 최초 JIT parse 시간 증가 가능. Android startup 및 ANR 근본 원인/실기기 측정 미완료.
 
-- ADR-0120: grid/detail cold decode background 후보, host parity만 확인. Compose/Android 실검증 및 레퍼런스 보드·다른 화면 동기 decode는 미완료. 기존 ANR 원인과 물리 S Pen 목표 미확정.
+- ADR-0120: grid/detail cold decode background 후보 host parity 및 Android CI/고정 UI 성공. 동일 runner 비교 frame p95 중앙값 불변. 다른 화면 동기 decode 남음. 기존 ANR 원인과 물리 S Pen 목표 미확정.
 
-- ADR-0121: board per-card lazy 후보. 실제 Android Compose 회귀 대기, 전체 board JSON 로딩 및 id 중복 검사 O(n)은 남음. 기존 ANR 원인 및 실기기 지연 미확정.
+- ADR-0121: board per-card lazy 후보 CI 5개 성공 및 uncached app test task 성공(개별 XML 미확인). 전체 board JSON 로딩 및 id 중복 검사 O(n)은 남음. 실제 장시간 대형 보드/ANR 원인 및 실기기 지연 미확정.
 
-- ADR-0122: 동일 runner paired 진단 실제 비교 미실행. 별도 runner frame 수치로 개선 또는 ANR 원인을 확정하지 않음. 임시 job은 병합 전 제거.
+- ADR-0122: 동일 runner paired 비교 12 cold/96 scroll/48 detail 성공, grid elapsed median 81.795→76.72s, per-cycle frame p95 median 250→250ms, 높은 jank와 순서 효과. 실제 별도 targeted cold startup 최대 6406ms. ANR 이후 원래 Monkey 96K 성공은 원인 해결 증거 아님. 임시 CI job 제거, 기존 release gate 복원 후 재검증. 병합 보류 및 물리 S Pen 미확인.
