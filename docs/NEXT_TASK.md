@@ -1,5 +1,9 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2027-01-01 브러시 v3 / bounds-only 통합 검증
+
+- 기존 v1/v2와 v3 결 타일 유지. v3 래스터 journal, alpha-lock, 벡터 canonical crop/Undo/Redo/reopen 회귀 테스트 통과 후 병합. 실제 S Pen 지연 및 전체 Studio 동등성 별도.
+
 ## 2026-12-31 최신 인계: 연필·질감 결 타일 이후
 
 - ADR-0117 브러시 버전 3: 연필·질감 결을 타일 한 번으로 그림. 버전 2 이하 획은 예전 점 방식 유지.
@@ -14,6 +18,12 @@
 
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
 - 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
+
+## 2026-12-29 최신 인계: stamp discovery
+
+- ADR-0095 native API35 23 tests PASS, 240 actual paint×3 exact, median 개선·누적 할당 11MB 감소. p95 일관 개선 아님.
+- 다음: 밀집 tile의 압축/저장 latency와 storage quota 비용을 동시에 측정, conservative 선택 검토. 정상 Studio cap/format 불변, S펜 실기기 별도.
+
 
 ## 2026-12-29 최신 인계: 압축 prefix 복사 제거
 

@@ -1012,4 +1012,34 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","raster borrowed compressed prefix spill and reopen byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceBoundsOnlyDiscoveryMatchesPaintedFootprintsAndJournal() {
+        val dir=File(context.cacheDir,"bounds-discovery-"+UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val a=File(dir,"draw.atj");val b=File(dir,"bounds.atj")
+            val types=BrushType.entries.filter { it !in setOf(BrushType.SMUDGE,BrushType.OIL_STYLE) }
+            fun open(path:File)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true)
+            open(a).use { old->open(b).use { next->
+                val slow=SparseTileBrushEngine(old,boundsOnlyDiscovery=false)
+                val fast=SparseTileBrushEngine(next,boundsOnlyDiscovery=true)
+                for(version in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION) for((i,type) in types.withIndex()) {
+                    val x=if(i%2==0) 247f else 39_918f;val y=x
+                    val pts=listOf(Vec2(x,y),Vec2(x+24,y+12))
+                    val row=record().copy(strokeId="bounds-$version-$i",layerId="0",rawPoints=pts.mapIndexed { index,p ->
+                        RawStylusPoint(p.x,p.y,index*10L,if(index==0) .2f else .9f,.4f,.5f,StylusToolType.STYLUS)
+                    },renderedPoints=pts,style=record().style.copy(brushType=type,brushVersion=version,sizePx=18f),
+                        vectorWidths=listOf(8f,29f),isVector=false,clipPolygon=listOf(Vec2(x-1,y-5),Vec2(x+40,y-5),Vec2(x+40,y+40),Vec2(x-1,y+40)))
+                    assertEquals(slow.paint(0,row,seed=13),fast.paint(0,row,seed=13))
+                    assertArrayEquals(a.readBytes(),b.readBytes())
+                }
+            } }
+            open(a).use { old->open(b).use { next->
+                for((x,y) in listOf(0 to 0,39_680 to 39_680)) {
+                    val p=IntArray(320*320);val q=IntArray(p.size)
+                    old.readRegion(0,x,y,320,320,p);next.readRegion(0,x,y,320,320,q);assertArrayEquals(p,q)
+                }
+            } }
+            Log.i("ArtiumDeviceTest","exact stamp bounds-only discovery all supported brush types and versions byteIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

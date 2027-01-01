@@ -126,6 +126,51 @@ class DiskVectorViewportTest {
         }
     }
 
+
+    @Test fun versionThreePencilCanonicalCropHistoryAndReopenMatchReference() {
+        val file=File(dir.root,"grain-v3-canonical.avdb")
+        val left=1024;val top=1024;val side=DiskVectorViewport.SIDE;val apron=VectorViewportAdmission.MARGIN
+        val pts=List(48) { i -> val t=i/47f;Vec2(32f+2000f*t,900f+500f*t+60f*kotlin.math.sin(t*12f)) }
+        val rows=(1..StrokeRasterizer.CURRENT_BRUSH_VERSION).map { version ->
+            stroke("pencil-version-$version",pts.map { it.copy(y=it.y+(version-2)*12f) },0xff334455,BrushType.PENCIL,18f)
+                .let { it.copy(style=it.style.copy(brushVersion=version)) }
+        }
+        fun reference(records:List<StrokeRecord>):IntArray {
+            val b=Bitmap.createBitmap(side+2*apron,side+2*apron,Bitmap.Config.ARGB_8888)
+            try {
+                val transform=Matrix().apply { setTranslate((apron-left).toFloat(),(apron-top).toFloat()) }
+                records.forEach { StrokeRasterizer.renderStroke(b,it,transform=transform) }
+                return IntArray(side*side).also { NativeRasterPixels.read(b,it,side,apron,apron,side,side) }
+            } finally { b.recycle() }
+        }
+        fun render(view:DiskVectorViewport):IntArray {
+            val b=view.render("v",left,top,side,side,40_000,40_000)
+            return try { IntArray(side*side).also { NativeRasterPixels.read(b,it,side) } } finally { b.recycle() }
+        }
+        val expectedLegacy=reference(rows.dropLast(1))
+        val expected=reference(rows)
+        assertTrue(expected.any { it ushr 24 != 0 })
+        assertFalse(expectedLegacy.contentEquals(expected))
+        DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->
+            val viewport=DiskVectorViewport(store)
+            store.append(rows.dropLast(1))
+            assertArrayEquals(expectedLegacy,render(viewport))
+            store.append(listOf(rows.last()))
+            assertArrayEquals(expected,render(viewport))
+            assertTrue(store.undo())
+            assertArrayEquals(expectedLegacy,render(viewport))
+            assertTrue(store.redo())
+            assertArrayEquals(expected,render(viewport))
+        }
+        DiskVectorStrokeStore.open(file,lineartOnly=true,historyEnabled=true).use { store ->
+            assertArrayEquals(expected,render(DiskVectorViewport(store)))
+            assertTrue(store.undo())
+            assertArrayEquals(expectedLegacy,render(DiskVectorViewport(store)))
+            assertTrue(store.redo())
+            assertArrayEquals(expected,render(DiskVectorViewport(store)))
+        }
+    }
+
     @Test fun oneViewportReusesDecodedRecordsButNeverAfterAnEdit() {
         val file=File(dir.root,"memo.avdb")
         DiskVectorStrokeStore.create(file,lineartOnly=true,historyEnabled=true).use { store ->

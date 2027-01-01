@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-01 ADR-0095와 브러시 v3 통합
+
+기존 v1/v2 렌더링을 보존하고 v3 결 타일도 bounds-only에서 생성·그리지 않도록 통합. 래스터 v1–3 journal/reopen, 연필·질감 bounds-only/alpha-lock, v3 벡터 canonical crop/Undo/Redo/reopen 회귀 테스트 추가. 통합 검증 대기.
+
 ## 2026-12-31 연필·질감 브러시 결을 미리 만든 타일로 찍기 (ADR-0117)
 
 브러시 버전 3: 연필은 필압 32단계 종이 결 알파 타일(255px 주기, 문서 고정), 질감은 점 무늬 타일로 스탬프마다 타원 한 번(질감은 최대 두 번)만 그림. 버전 1·2 획과 지우개는 그대로. GrainTilesTest(결정성, 분할 동일, 버전 2 대비 잉크 ±35%/±40%, 필압 반응, 지우개 동일) 추가, 전후 비교 PNG와 host 렌더 시간 출력. 실기기 미측정, Android CI 대기.
@@ -753,6 +757,9 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 압축 tile prefix 복사 제거 (ADR-0093)
 - 동기 staging에서 재사용 압축 버퍼의 유효 범위만 write/CRC, persistent metadata/cache에 배열 escape 없음. JVM 21 tests PASS; dense 7-tile spill·late invalid·undo/redo·exact reopen.
 - 실제 60tx×3 paired, 각 31,881,345 byte exact. 누적 메모리 할당 약 32–35MB 감소; p50 0.86–1.01→0.74–0.93ms, p95 71.92–97.54→66.55–90.70ms. 실제 물리 펜 지연 아님. Android test CI 대기.
+
+## 2026-12-29 래스터 stamp discovery 중복 렌더 제거 (ADR-0095)
+- 기존 version1/2 footprint 생성·압력·기울기 근거 그대로, bounds callback 이후 discovery 전용 draw/grain/seed 생략. Native API35 23 tests PASS, 실제 240 brush edits×3 journal/reopen exact, p50 5.06–5.23→4.86–4.93ms, 누적 할당 11MB 감소. p95 변동 명시. Android 기기 CI 대기.
 
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.

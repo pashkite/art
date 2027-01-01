@@ -15,7 +15,7 @@ import kotlin.math.floor
  * custom tips require cross-tile access to their inputs and are deliberately rejected for now.
  * This path is not yet selected by Studio: normal editor and .artium remain unchanged.
  */
-internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true,private val directFullTile:Boolean=true) {
+internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true,private val directFullTile:Boolean=true,private val boundsOnlyDiscovery:Boolean=true) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
     private companion object {
         const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024
@@ -40,7 +40,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
 
     /**
      * Render one stroke as a transaction, touching only tiles reached by actual stamps. The
-     * discovery pass uses a tiny scratch canvas and the same generator as the rendering pass.
+     * discovery pass enumerates the same generator footprints on a tiny scratch target without drawing.
      * A stroke covering more than the per-transaction budget is refused atomically.
      */
     fun paint(layer: Long, stroke: StrokeRecord, seed: Long = 0L, alphaLock: Boolean = false,operationId:java.util.UUID?=null,counterpart:MixedOrdering.Receipt?=null): Int = synchronized(store) {
@@ -59,7 +59,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
         val keys = linkedSetOf<SparseTileJournal.Key>()
         val scratch = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         try {
-            StrokeRasterizer.renderStroke(scratch, stroke, prngSeed = seed, alphaLock = alphaLock, onStampBounds = { x, y, radius ->
+            StrokeRasterizer.renderStroke(scratch, stroke, prngSeed = seed, alphaLock = alphaLock, boundsOnly=boundsOnlyDiscovery,onStampBounds = { x, y, radius ->
                 require(x.isFinite() && y.isFinite() && radius.isFinite() && radius >= 0f)
                 val left = floor(x - radius).toInt().coerceAtLeast(0)
                 val top = floor(y - radius).toInt().coerceAtLeast(0)
