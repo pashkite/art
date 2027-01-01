@@ -1042,4 +1042,37 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","exact stamp bounds-only discovery all supported brush types and versions byteIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceOptInDenseStorageIsLosslessAndHonorsQuota() {
+        val dir=File(context.cacheDir,"dense-storage-"+UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val a=File(dir,"baseline.atj");val b=File(dir,"fast.atj");val c=File(dir,"quota.atj")
+            val rng=java.util.Random(821)
+            val dense=List(7) { i->SparseTileJournal.Edit(SparseTileJournal.Key(0,i,0),
+                IntArray(SparseTileJournal.PIXELS){rng.nextInt() or 0xff000000.toInt()}) }
+            val sparse=List(7) { i->SparseTileJournal.Edit(SparseTileJournal.Key(0,i,0),
+                IntArray(SparseTileJournal.PIXELS){n->if(n%113==i) 0x80402010.toInt() else 0}) }
+            fun open(path:File,fast:Boolean,quota:Long=64L*1024*1024)=SparseTileJournal.open(path,40_000,40_000,
+                premultiplied=true,diskBudget=quota,fastDenseStorage=fast)
+            open(a,false).use { it.commit(dense) }
+            open(c,true,a.length()).use { it.commit(dense) }
+            assertArrayEquals(a.readBytes(),c.readBytes())
+            open(b,true).use { r->
+                r.commit(dense);assertTrue(b.length()>a.length())
+                r.commit(sparse);assertTrue(r.undo())
+            }
+            open(b,false).use { r->
+                for(e in dense) {
+                    val out=IntArray(SparseTileJournal.PIXELS)
+                    r.readRegion(0,e.key.col*256,0,256,256,out);assertArrayEquals(e.argb,out)
+                }
+                assertTrue(r.redo())
+                for(e in sparse) {
+                    val out=IntArray(SparseTileJournal.PIXELS)
+                    r.readRegion(0,e.key.col*256,0,256,256,out);assertArrayEquals(e.argb,out)
+                }
+            }
+            Log.i("ArtiumDeviceTest","opt-in dense stored zlib exact pixels and tight quota fallback")
+        } finally { dir.deleteRecursively() }
+    }
 }

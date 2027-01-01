@@ -761,6 +761,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 래스터 stamp discovery 중복 렌더 제거 (ADR-0095)
 - 기존 version1/2 footprint 생성·압력·기울기 근거 그대로, bounds callback 이후 discovery 전용 draw/grain/seed 생략. Native API35 23 tests PASS, 실제 240 brush edits×3 journal/reopen exact, p50 5.06–5.23→4.86–4.93ms, 누적 할당 11MB 감소. p95 변동 명시. Android 기기 CI 대기.
 
+## 2026-12-29 고엔트로피 dense tile 빠른 저장 선택 모드 (ADR-0096)
+- 기본 OFF. quota worst-case 충분할 때만 opaque high entropy sample 판정 후 zlib stored block, 기존 CRC/fsync/codec 유지. JVM 22 tests PASS; quota fallback byte exact 및 lossless reopen.
+- 실제 60 tx×3 p95 68.95–89.74→12.56–24.80ms, cum allocation 24MB 내외 감소; 31.88→36.79MB 저장 +15.4%. 물리 pen 지연·Android CI·제품 적용 미검증.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 

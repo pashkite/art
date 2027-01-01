@@ -579,4 +579,43 @@ class SparseTileJournalTest {
             }
         }
     }
+
+    @Test fun optionalDenseStorageKeepsPixelsAndFallsBackForTightQuota() {
+        val rng=java.util.Random(821)
+        val dense=List(7) { i->Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){rng.nextInt() or 0xff000000.toInt()}) }
+        val sparse=List(7) { i->Edit(Key(0,i,0),IntArray(SparseTileJournal.PIXELS){n->if(n%113==i) 0x80402010.toInt() else 0}) }
+        val a=File(folder.root,"dense-best-speed.atj");val b=File(folder.root,"dense-stored.atj")
+        val c=File(folder.root,"dense-quota.atj")
+        fun open(path:File,fast:Boolean,quota:Long=64L*1024*1024)=SparseTileJournal.open(path,40_000,40_000,
+            premultiplied=true,diskBudget=quota,fastDenseStorage=fast)
+        open(a,false).use { it.commit(dense) }
+        val denseBaselineSize=a.length()
+        // Just enough for actual conservative baseline, below worst case.
+        open(c,true,denseBaselineSize).use { it.commit(dense) }
+        assertArrayEquals(a.readBytes(),c.readBytes())
+        open(b,true).use { r->
+            r.commit(dense)
+            assertTrue(b.length()>denseBaselineSize)
+            for(e in dense) {
+                val out=IntArray(SparseTileJournal.PIXELS)
+                r.readRegion(0,e.key.col*256,0,256,256,out);assertArrayEquals(e.argb,out)
+            }
+            val before=r.bytesOnDisk
+            val invalid=Edit(Key(0,7,0),IntArray(SparseTileJournal.PIXELS){0x10203040})
+            assertThrows(IllegalArgumentException::class.java) { r.commit(dense+invalid) }
+            assertEquals(before,r.bytesOnDisk)
+            r.commit(sparse);assertTrue(r.undo())
+        }
+        open(b,false).use { r->
+            for(e in dense) {
+                val out=IntArray(SparseTileJournal.PIXELS)
+                r.readRegion(0,e.key.col*256,0,256,256,out);assertArrayEquals(e.argb,out)
+            }
+            assertTrue(r.redo())
+            for(e in sparse) {
+                val out=IntArray(SparseTileJournal.PIXELS)
+                r.readRegion(0,e.key.col*256,0,256,256,out);assertArrayEquals(e.argb,out)
+            }
+        }
+    }
 }

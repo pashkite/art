@@ -237,3 +237,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0093: actual dense 7-tile synchronous durable transactions remain far above 10ms (p95 66–91ms); compressed prefix copy removal lowers cumulative allocation without changing bytes. Physical pen latency not measured.
 
 - ADR-0095: exact bounds-only discovery improves median in native raster brush workload; p95 varied (11.36–13.57ms), not physical pen or arbitrary dense canvas.
+
+- ADR-0096: dense stored-zlib experimental opt-in only (default legacy encoder). Actual random-dense p95 12.56–24.80ms, file +15.4%; heuristic may inflate other patterns further. Quota worst-case guarded, physical S펜 and product integration unverified.
