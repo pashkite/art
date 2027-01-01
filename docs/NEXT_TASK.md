@@ -1,5 +1,7 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- ADR-0120: 커리큘럼 후보 CI 결과 확인 후 독립 grid/detail background decode 및 catalog index 후보 검증. 기존 동일 시나리오/실제 이미지 및 Android 픽셀 동등성; ANR 원인 미확정.
+
 - ADR-0119: baseline 진단 완료 후 독립적 커리큘럼 스트림/IO 후보 CI 및 동일 startup/grid 비교. 기존 ANR 원인 미확정.
 - ADR-0118 고정 UI 1차는 새 그림 스크롤 확인 단계에서 실패(앱 ANR/FATAL 없음). 실제 scrollable bounds 및 단계별 검증/오류 로그 보강 후 재실행.
 - ADR-0118 후속: 동일 tablet Monkey 2회 성공(24,000회). 별도 release 자료실 고정 UI 재현 및 프레임 측정, ANR 원인 확인 전 병합 보류.

@@ -30,6 +30,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -245,6 +246,27 @@ class LibraryViewModel @Inject constructor(
     }
 }
 
+private data class ReferenceBitmapState(val bitmap: android.graphics.Bitmap?, val loading: Boolean)
+
+/** Key both the state and the coroutine: recycled cards cannot display the previous image. */
+@Composable
+private fun rememberReferenceBitmap(
+    library: com.pashkite.artium.core.content.ReferenceImageLibrary,
+    image: com.pashkite.artium.core.content.ReferenceImage?,
+    maxSide: Int,
+): ReferenceBitmapState {
+    var state by remember(library, image, maxSide) {
+        val cached = image?.let { library.cachedBitmap(it, maxSide) }
+        mutableStateOf(ReferenceBitmapState(cached, image != null && cached == null))
+    }
+    LaunchedEffect(library, image, maxSide) {
+        if (image != null && state.loading) {
+            state = ReferenceBitmapState(library.bitmapInBackground(image, maxSide), false)
+        }
+    }
+    return state
+}
+
 /**
  * UI11–UI13 External Reference Library & PureRef-style Multi-Reference Board (BENCHMARK B11).
  */
@@ -312,7 +334,8 @@ fun LibraryScreen(
                         items(assets.size, key = { assets[it].id }) { i ->
                             val asset = assets[i]
                             val img = remember(asset.id) { viewModel.images.byId(asset.id) }
-                            val thumb = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 320) } }
+                            val thumbState = rememberReferenceBitmap(viewModel.images, img, 320)
+                            val thumb = thumbState.bitmap
                             Column(
                                 Modifier
                                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
@@ -330,6 +353,10 @@ fun LibraryScreen(
                                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
                                         )
+                                    } else if (thumbState.loading) {
+                                        // Reserve the same card bounds; expose the image title
+                                        // only when the actual thumbnail has been decoded.
+                                        Text("그림 불러오는 중", style = MaterialTheme.typography.labelSmall)
                                     } else {
                                         Text("링크 자료\n${asset.provider}", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF5A5A60), modifier = Modifier.padding(8.dp))
                                     }
@@ -342,7 +369,8 @@ fun LibraryScreen(
                 }
                 detail?.let { asset ->
                     val img = remember(asset.id) { viewModel.images.byId(asset.id) }
-                    val big = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 960) } }
+                    val bigState = rememberReferenceBitmap(viewModel.images, img, 960)
+                    val big = bigState.bitmap
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { detail = null },
@@ -356,6 +384,11 @@ fun LibraryScreen(
                                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                                         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                                     )
+                                }
+                                if (bigState.loading) {
+                                    Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                                        Text("그림 불러오는 중", style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                                 Text(img?.creditKo ?: "${asset.provider} · ${asset.licenseName}", style = MaterialTheme.typography.bodySmall)
                                 img?.modificationNote?.takeIf { it.isNotBlank() }?.let { Text("수정: $it", style = MaterialTheme.typography.labelSmall) }

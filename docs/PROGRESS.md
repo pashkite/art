@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0120 자료실 decode 후보
+
+실제 70 JPG host parity, caller asset opens 70→0, 동시 decode 최대2, 동일30요청1회 open; 384개 catalog index 조회 818–903→17.6–32.0ms. Android/Compose 실검증 대기. 진단 baseline 신규24 scroll/12 detail 모두 통과, p95 200–300ms. 기존 ANR hold.
+
 ## 2027-01-01 ADR-0119 커리큘럼 cold load
 
 18.92MB JSON 파싱을 스트림 및 IO로 이동하는 후보. 실제 파일 host 6회 전체 구조 동등성, 누적 할당 약60% 감소; background API 4회 모든 asset caller 밖, cache identity 유지. Android UI·CI 비교 대기, ANR 원인 미확정/병합 보류.
