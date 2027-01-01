@@ -837,4 +837,40 @@ class DeviceDiskVectorTest {
         }
         Log.i("ArtiumDeviceTest","packed raster alpha validation exact scalar parity")
     }
+
+    @Test fun deviceVerifiedRecoveryIndexRestoresExactTailAndHistory() {
+        val dir=File(context.cacheDir,"raster-index-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val path=File(dir,"paint.atj");val id=UUID.randomUUID()
+            fun open(create:Boolean=false,fast:Boolean=true)=SparseTileJournal.open(path,40_000,40_000,
+                premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,
+                recoveryIndex=fast,recoveryIndexMinBytes=0)
+            open(true).use { r ->
+                val a=r.addLayer("paint");val b=r.addLayer("second")
+                repeat(65) { n ->r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(a,0,0),
+                    IntArray(SparseTileJournal.PIXELS) { 0xff001100.toInt()+n }))) }
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(b,156,156),IntArray(SparseTileJournal.PIXELS){-1})))
+                r.removeLayer(b);assertTrue(r.undo())
+            }
+            val prefix=path.length()
+            val index=File(dir,path.name+".recovery-v1");assertTrue(index.isFile)
+            open(fast=false).use { r ->
+                assertTrue(r.redo());assertTrue(r.undo())
+                r.commit(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){0xff223344.toInt()})))
+            }
+            var receipt:SparseTileJournal.CommitReceipt?=null
+            open().use { r ->
+                assertEquals(prefix,r.recoveredPrefixBytes);receipt=r.commitReceipt()
+                val out=IntArray(1);r.readRegion(0,0,0,1,1,out);assertEquals(0xff223344.toInt(),out[0])
+                r.readRegion(1,39_999,39_999,1,1,out);assertEquals(-1,out[0])
+                assertTrue(r.canUndo);assertFalse(r.canRedo)
+            }
+            open().use { r ->
+                assertEquals(path.length(),r.recoveredPrefixBytes);assertEquals(receipt,r.commitReceipt())
+                assertTrue(r.undo());val out=IntArray(1);r.readRegion(0,0,0,1,1,out);assertEquals(0xff001140.toInt(),out[0])
+                assertTrue(r.redo());r.readRegion(0,0,0,1,1,out);assertEquals(0xff223344.toInt(),out[0])
+            }
+            Log.i("ArtiumDeviceTest","ATP3 verified recovery index exact prefix tail history pixelIdentical=true")
+        } finally { dir.deleteRecursively() }
+    }
 }

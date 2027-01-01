@@ -365,4 +365,188 @@ class SparseTileJournalTest {
         assertArrayEquals(files[0].readBytes(),files[1].readBytes())
 
     }
+
+    private fun indexPath(path:File)=File(path.parentFile,path.name+".recovery-v1")
+
+    @Test fun verifiedRecoveryIndexRestoresLayersHistoryReceiptAndExactAppendedTail() {
+        val source=File(folder.root,"indexed.atj")
+        val plain=File(folder.root,"plain-copy.atj")
+        val id=java.util.UUID.randomUUID()
+        fun open(path:File=source,create:Boolean=false,fast:Boolean=true)=SparseTileJournal.open(path,40_000,40_000,
+            cacheBytes=2*bytes,premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,
+            recoveryIndex=fast,recoveryIndexMinBytes=0)
+        open(create=true).use { r ->
+            val a=r.addLayer("paint");val b=r.addLayer("other");val c=r.addLayer("deleted")
+            repeat(75) { i->r.commit(listOf(Edit(Key(a,0,0),tile(0xff001100.toInt()+i)))) }
+            r.commit(listOf(Edit(Key(b,156,156),tile(0xffabcdef.toInt())),Edit(Key(c,1,1),tile(-1))))
+            r.moveLayer(b,0)
+            r.updateLayer(r.layers().first().copy(name="renamed",opacity=.5f,visible=false))
+            r.removeLayer(c)
+            assertTrue(r.undo());assertTrue(r.undo())
+        }
+        val cachedLength=source.length();assertTrue(indexPath(source).isFile)
+        source.copyTo(plain)
+        fun compare(a:SparseTileJournal,b:SparseTileJournal) {
+            assertEquals(a.commitReceipt(),b.commitReceipt());assertEquals(a.layers(),b.layers())
+            assertEquals(a.tileCount,b.tileCount);assertEquals(a.canUndo,b.canUndo);assertEquals(a.canRedo,b.canRedo)
+            assertEquals(a.occupiedLayersInRegion(0,0,512,512),b.occupiedLayersInRegion(0,0,512,512))
+            for(layer in a.layers()) for((x,y) in listOf(0 to 0,256 to 256,39_936 to 39_936)) {
+                val pa=IntArray(4);val pb=IntArray(4)
+                a.readRegion(layer.id,x,y,2,2,pa);b.readRegion(layer.id,x,y,2,2,pb);assertArrayEquals(pa,pb)
+            }
+        }
+        // Append using a legacy writer that does not update the sidecar.
+        open(fast=false).use { a ->open(plain,fast=false).use { b ->
+            val op=java.util.UUID.randomUUID()
+            assertEquals(a.redo(op),b.redo(op))
+            compare(a,b)
+        } }
+        open().use { a ->open(plain,fast=false).use { b ->
+            assertEquals(cachedLength,a.recoveredPrefixBytes)
+            compare(a,b)
+            repeat(5) {
+                val op=java.util.UUID.randomUUID();assertEquals(a.undo(op),b.undo(op));compare(a,b)
+            }
+            repeat(3) {
+                val op=java.util.UUID.randomUUID();assertEquals(a.redo(op),b.redo(op));compare(a,b)
+            }
+            val op=java.util.UUID.randomUUID()
+            a.commit(listOf(Edit(Key(0,1,1),tile(0x80402010.toInt()))),op)
+            b.commit(listOf(Edit(Key(0,1,1),tile(0x80402010.toInt()))),op)
+            compare(a,b)
+        } }
+        assertArrayEquals(plain.readBytes(),source.readBytes())
+        open().use { a ->open(plain,fast=false).use { b ->
+            assertEquals(source.length(),a.recoveredPrefixBytes);compare(a,b)
+            var undone=0
+            while(a.canUndo) {
+                val op=java.util.UUID.randomUUID();assertTrue(a.undo(op));assertTrue(b.undo(op));compare(a,b);undone++
+            }
+            assertTrue(undone in 1..64)
+            while(a.canRedo) {
+                val op=java.util.UUID.randomUUID();assertTrue(a.redo(op));assertTrue(b.redo(op));compare(a,b)
+            }
+        } }
+        assertArrayEquals(plain.readBytes(),source.readBytes())
+    }
+
+    @Test fun recoveryIndexRejectsCorruptCachePrefixAndCompleteTailButRecoversTornTail() {
+        val source=File(folder.root,"corrupt-index.atj");val id=java.util.UUID.randomUUID()
+        fun open(create:Boolean=false,fast:Boolean=true)=SparseTileJournal.open(source,40_000,40_000,
+            cacheBytes=2*bytes,premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,
+            recoveryIndex=fast,recoveryIndexMinBytes=0)
+        open(true).use { r -> r.commit(listOf(Edit(Key(1,0,0),tile(-1)))) }
+        val sidecar=indexPath(source);val prefix=source.readBytes();val cache=sidecar.readBytes()
+        // Damage only the cache body/checksum. Full journal validation and
+        // recognizable-cache replacement restore a usable sidecar.
+        sidecar.writeBytes(cache.copyOf().apply { this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte() })
+        open().use { r -> assertEquals(0L,r.recoveredPrefixBytes);assertEquals(1L,r.commitReceipt()!!.sequence) }
+        open().use { r -> assertEquals(source.length(),r.recoveredPrefixBytes) }
+        val stableCache=sidecar.readBytes()
+        val brokenPrefix=prefix.copyOf().apply { this[110]=(this[110].toInt() xor 1).toByte() }
+        source.writeBytes(brokenPrefix)
+        assertTrue(runCatching { open().close() }.isFailure)
+        assertArrayEquals(brokenPrefix,source.readBytes());assertArrayEquals(stableCache,sidecar.readBytes())
+        source.writeBytes(prefix)
+        open(fast=false).use { r ->r.commit(listOf(Edit(Key(2,0,0),tile(0xff123456.toInt())))) }
+        val complete=source.readBytes()
+        val brokenTail=complete.copyOf().apply { this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte() }
+        source.writeBytes(brokenTail)
+        assertTrue(runCatching { open().close() }.isFailure)
+        assertArrayEquals(brokenTail,source.readBytes());assertArrayEquals(stableCache,sidecar.readBytes())
+        source.writeBytes(complete.copyOf(complete.size-3))
+        open().use { r ->
+            assertEquals(prefix.size.toLong(),r.recoveredPrefixBytes)
+            assertEquals(1L,r.commitReceipt()!!.sequence)
+            val out=IntArray(1);r.readRegion(1,0,0,1,1,out);assertEquals(-1,out[0])
+        }
+        assertArrayEquals(prefix,source.readBytes())
+        assertArrayEquals(stableCache,sidecar.readBytes())
+    }
+
+    @Test fun recoveryIndexDoesNotBindMutatedSourceOrReplaceForeignCollisionOrBypassCap() {
+        val id=java.util.UUID.randomUUID();val changed=File(folder.root,"mutated-open.atj")
+        fun open(path:File,create:Boolean=false,cap:Int=2048)=SparseTileJournal.open(path,40_000,40_000,
+            cacheBytes=2*bytes,maxTiles=cap,premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,
+            recoveryIndex=true,recoveryIndexMinBytes=0)
+        open(changed,true).use { r ->
+            r.commit(listOf(Edit(Key(1,0,0),tile(-1))))
+            r.commit(listOf(Edit(Key(1,0,0),tile(0xff123456.toInt()))))
+            // Incidental changed source byte after a successful append: the
+            // index digest is from intended serialized writes, not rescanned
+            // unverified data on close.
+            RandomAccessFile(changed,"rw").use { file ->
+                file.seek(110);val b=file.read();file.seek(110);file.write(b xor 1)
+            }
+        }
+        val damaged=changed.readBytes();assertTrue(indexPath(changed).isFile)
+        assertTrue(runCatching { open(changed).close() }.isFailure);assertArrayEquals(damaged,changed.readBytes())
+        val collision=File(folder.root,"collision.atj")
+        val unrelated=byteArrayOf(8,7,6,5,4)
+        indexPath(collision).writeBytes(unrelated)
+        open(collision,true).use { it.commit(listOf(Edit(Key(0,0,0),tile(-1)))) }
+        open(collision).use { assertEquals(0L,it.recoveredPrefixBytes) }
+        assertArrayEquals(unrelated,indexPath(collision).readBytes())
+        val budget=File(folder.root,"historic-cap.atj")
+        open(budget,true,cap=8).use {
+            it.commit(listOf(Edit(Key(0,0,0),tile(-1)),Edit(Key(1,0,0),tile(-1))))
+            it.commit(listOf(Edit(Key(1,0,0),null)))
+        }
+        val bytes=budget.readBytes()
+        assertTrue(runCatching { open(budget,cap=1).close() }.isFailure)
+        assertArrayEquals(bytes,budget.readBytes())
+    }
+
+    @Test fun recoveryIndexPublicationSkipsAbandonedSessionAndSymlink() {
+        val id=java.util.UUID.randomUUID()
+        val path=File(folder.root,"abandon.atj")
+        fun open(create:Boolean=false)=SparseTileJournal.open(path,40_000,40_000,premultiplied=true,
+            boundIdentity=id,createBound=create,receiptEnabled=true,recoveryIndex=true,recoveryIndexMinBytes=0)
+        open(true).use { r ->
+            r.commit(listOf(Edit(Key(0,0,0),tile(-1))))
+            r.abandonRecoveryIndexWrite()
+        }
+        assertFalse(indexPath(path).exists())
+        val unrelated=File(folder.root,"protected-peer").apply { writeBytes(byteArrayOf(9,8,7)) }
+        java.nio.file.Files.createSymbolicLink(indexPath(path).toPath(),unrelated.toPath())
+        open().use { assertEquals(0L,it.recoveredPrefixBytes) }
+        assertTrue(java.nio.file.Files.isSymbolicLink(indexPath(path).toPath()))
+        assertArrayEquals(byteArrayOf(9,8,7),unrelated.readBytes())
+    }
+
+    @Test fun recoveryIndexDigestIncludesSpilledLargePayloadAndPreservesExactJournalBytes() {
+        val a=File(folder.root,"large-digest.atj");val b=File(folder.root,"large-plain.atj")
+        val id=java.util.UUID.randomUUID();val op=java.util.UUID.randomUUID()
+        fun open(path:File,create:Boolean=false,fast:Boolean)=SparseTileJournal.open(path,40_000,40_000,
+            premultiplied=true,boundIdentity=id,createBound=create,receiptEnabled=true,recoveryIndex=fast,recoveryIndexMinBytes=0)
+        val random=java.util.Random(183)
+        val edits=List(8) { n->Edit(Key(n.toLong(),0,0),IntArray(SparseTileJournal.PIXELS){random.nextInt() or 0xff000000.toInt()}) }
+        open(a,true,true).use { it.commit(edits,op) }
+        open(b,true,false).use { it.commit(edits,op) }
+        assertTrue(a.length()>1024*1024)
+        assertArrayEquals(a.readBytes(),b.readBytes())
+        open(a,fast=true).use { r ->
+            assertEquals(a.length(),r.recoveredPrefixBytes)
+            val pixels=IntArray(SparseTileJournal.PIXELS)
+            for(edit in edits) { r.readRegion(edit.key.layer,0,0,256,256,pixels);assertArrayEquals(edit.argb,pixels) }
+        }
+    }
+
+    @Test fun exclusiveRecoveryCacheCreateRejectsPartialAndOnlyReplacesRecognizedBinding() {
+        val path=File(folder.root,"exclusive.recovery-v1")
+        val index=com.pashkite.artium.core.drawing.layer.RasterRecoveryIndex
+        val binding=com.pashkite.artium.core.drawing.layer.RasterRecoveryIndex.Binding(java.util.UUID.randomUUID(),40000,40000)
+        val header=com.pashkite.artium.core.drawing.layer.RasterRecoveryIndex.Header(32,ByteArray(32))
+        assertTrue(runCatching { index.save(path,binding,header) {
+            it.write(ByteArray(32768));it.flush();error("interrupted cache publication")
+        } }.isFailure)
+        assertTrue(path.isFile)
+        assertTrue(runCatching { index.load(path,binding) { input,_-> input.readInt() } }.isFailure)
+        index.save(path,binding,header) { it.writeInt(1234) }
+        assertEquals(1234,index.load(path,binding) { input,_->input.readInt() }.state)
+        val stable=path.readBytes()
+        val foreign=binding.copy(id=java.util.UUID.randomUUID())
+        assertTrue(runCatching { index.save(path,foreign,header) { it.writeInt(5678) } }.isFailure)
+        assertArrayEquals(stable,path.readBytes())
+    }
 }
