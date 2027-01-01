@@ -734,6 +734,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 신규 .mixlab exclusive directory, AMB1 64-byte UUID/dims/CRC manifest 마지막 발행. 기존 layout lock, 양쪽 read-only ID preflight 후 writable open, 정확한 pair만 mixed 렌더. 개별 raster/vector 편집·layout 변경 지원, global atomic undo 미완.
 - Native53 회귀 PASS. 같은 크기 foreign vector로 교체 + raster torn suffix에서 잘못된 pair 거부 전 바이트 변경 없음, 올바른 pair 복구 후 exact pixel reopen. 손상 manifest/누락/동시 owner/잘못된 source fail closed. Android 실제 테스트 추가.
 
+## Private AVH4 ordered receipt (ADR-0089)
+- Vector receipt + observed raster receipt + exact local action ID in one SQLite transaction. Explicit mode, no migration; rollback and wrong history ID fail closed. 80 native regressions passed; Android test source compiled.
+- Two 240-edit AVH3/AVH4 probes with synthetic fixed counterpart: identical records/receipts; p50 1.903→2.161 / 2.062→2.359ms, p95 4.07→4.95 / 5.19→7.46ms. No standalone speedup; future real paired editor can remove separate intent fsync.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 
