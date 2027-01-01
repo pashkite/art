@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0122 동일 runner 비교
+
+ADR-0120 CI 5개/실제 24 scroll·12 detail 성공. 별도 runner B p95 350/300/350ms로 개선 미확인, startup도 느림. 고정 APK A-B-B-A 비교 후보/모의 검증 통과, 실제 CI 대기.
+
 ## 2027-01-02 ADR-0121 레퍼런스 보드
 
 보드 전체 eager child를 개별 lazy item으로 변경한 독립 후보. 큰 보드 실제 UI 2,000개+두 번째 보드 스크롤/액션 회귀 추가, CI 대기. ADR-0119 실제 CI 5개 성공, cold TotalTime 3299/2304/1548ms (이전 3671/2112/2377ms, 별도 러너), ANR 미재현/원인 미확정.

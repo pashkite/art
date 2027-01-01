@@ -259,3 +259,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0120: grid/detail cold decode background 후보, host parity만 확인. Compose/Android 실검증 및 레퍼런스 보드·다른 화면 동기 decode는 미완료. 기존 ANR 원인과 물리 S Pen 목표 미확정.
 
 - ADR-0121: board per-card lazy 후보. 실제 Android Compose 회귀 대기, 전체 board JSON 로딩 및 id 중복 검사 O(n)은 남음. 기존 ANR 원인 및 실기기 지연 미확정.
+
+- ADR-0122: 동일 runner paired 진단 실제 비교 미실행. 별도 runner frame 수치로 개선 또는 ANR 원인을 확정하지 않음. 임시 job은 병합 전 제거.
