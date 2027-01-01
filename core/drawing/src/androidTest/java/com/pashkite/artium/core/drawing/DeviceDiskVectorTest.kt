@@ -907,4 +907,43 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","AVH4 atomic ordered link exact target history and receipt reopen")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceAtp4Avh4MixedOrderedPairRecoveryAndHistory() {
+        val dir=File(context.cacheDir,"ordered-pair-"+UUID.randomUUID()).apply { mkdir() }
+        try {
+            val rasterPath=File(dir,"paint.atj");val vectorPath=File(dir,"ink.avdb")
+            val rid=UUID.randomUUID();val vid=UUID.randomUUID()
+            fun raster(create:Boolean=false)=SparseTileJournal.open(rasterPath,40_000,40_000,premultiplied=true,
+                boundIdentity=rid,createBound=create,receiptEnabled=true,orderedReceipts=true,
+                recoveryIndex=true,recoveryIndexMinBytes=0)
+            fun vector(create:Boolean=false)=if(create) DiskVectorStrokeStore.create(vectorPath,lineartOnly=true,
+                historyEnabled=true,boundIdentity=vid,orderedReceipts=true) else DiskVectorStrokeStore.open(vectorPath,
+                lineartOnly=true,historyEnabled=true,boundIdentity=vid,orderedReceipts=true)
+            val key=SparseTileJournal.Key(0,0,0)
+            val row=record().copy(layerId="lineart")
+            var action=0L
+            raster(true).use { r -> vector(true).use { v ->
+                r.addLayer("Paint")
+                assertEquals(0L,MixedOrdering.validatePair(r.orderedState(),v.orderedState().stamp))
+                r.commit(listOf(SparseTileJournal.Edit(key,IntArray(SparseTileJournal.PIXELS){-1})),
+                    counterpart=v.orderedState().stamp.local)
+                action=r.orderedHistoryTarget(false)!!
+                v.append(listOf(row),counterpart=r.orderedState().local)
+                assertEquals(2L,MixedOrdering.validatePair(r.orderedState(),v.orderedState().stamp))
+                assertTrue(runCatching { r.undo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=action+1) }.isFailure)
+                assertTrue(r.undo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=action))
+                assertEquals(3L,MixedOrdering.validatePair(r.orderedState(),v.orderedState().stamp))
+            } }
+            raster().use { r -> vector().use { v ->
+                assertEquals(rasterPath.length(),r.recoveredPrefixBytes)
+                assertEquals(1,r.lastOrderedEvent()!!.kind)
+                assertEquals(action,r.lastOrderedEvent()!!.historyOffset)
+                assertTrue(r.redo(counterpart=v.orderedState().stamp.local,expectedHistoryOffset=action))
+                assertEquals(4L,MixedOrdering.validatePair(r.orderedState(),v.orderedState().stamp))
+                val pixels=IntArray(1);r.readRegion(0,0,0,1,1,pixels);assertEquals(-1,pixels[0])
+                assertEquals(listOf(row),v.read("lineart").records)
+            } }
+            Log.i("ArtiumDeviceTest","ATP4 AVH4 actual ordered pair exact pixels and history index reopen")
+        } finally { dir.deleteRecursively() }
+    }
 }

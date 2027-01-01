@@ -738,6 +738,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - Vector receipt + observed raster receipt + exact local action ID in one SQLite transaction. Explicit mode, no migration; rollback and wrong history ID fail closed. 80 native regressions passed; Android test source compiled.
 - Two 240-edit AVH3/AVH4 probes with synthetic fixed counterpart: identical records/receipts; p50 1.903→2.161 / 2.062→2.359ms, p95 4.07→4.95 / 5.19→7.46ms. No standalone speedup; future real paired editor can remove separate intent fsync.
 
+## Private ATP4 ordered pairing primitive (ADR-0090)
+- Native API35 83 tests passed. Raster exact counterpart/order + existing atomic receipt, explicit bootstrap and exact history target. AVH4 actual paired native regression includes recovery-index prefix/tail and corrupted-sidecar fallback, pixel and record parity; no cross-store atomic multi-edit or global undo.
+- Android index publication hard-link rejection verified via API36 logcat; fixed by exclusive CREATE_NEW with checksum verification and safe existing-cache atomic replacement. No source changes. Re-test pending.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 
