@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0124 빠른 자료실/레슨 참고
+
+ADR-0123 CI 5개 성공, 실제 Home cover 3회/24 scroll/12 detail 및 12K tablet Monkey(ANR 이후 120K). Cold TotalTime 2980/2209/2247ms, 별도 runner 비교임. 자료실 cold manifest 완료 후 Hilt VM 생성 및 레슨 reference image background 후보, 실제 Compose/빠른 cold navigation 검증 추가. CI 대기.
+
 ## 2027-01-02 ADR-0123 홈 참고 이미지
 
 ADR-0122 cleanup CI 5개 성공, tablet cold 6054/2906/2916ms, 추가 Monkey 12K 성공(ANR 이후 108K). manifest stream/IO, 홈/레슨 thumbnail cold decode 분리 후보. 실제 384개 manifest exact, 8×24 동시 cold 요청 read1/caller0, 24 actual JPEG pairs exact(host). Android CI 및 실제 warmup cover 검증 대기.

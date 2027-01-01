@@ -274,8 +274,32 @@ private fun rememberReferenceBitmap(
 @Composable
 fun LibraryScreen(
     modifier: Modifier = Modifier,
-    viewModel: LibraryViewModel = hiltViewModel(),
+    viewModel: LibraryViewModel? = null,
 ) {
+    // Home may still be loading the manifest when a user immediately opens
+    // the library. Do not construct the ViewModel (which maps catalog assets)
+    // on Main until the shared manifest has been loaded on the IO worker.
+    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(
+        androidx.compose.ui.platform.LocalContext.current,
+    )
+    var catalogReady by remember(images) { mutableStateOf(images.cachedAll() != null) }
+    LaunchedEffect(images) {
+        if (!catalogReady) {
+            images.allInBackground()
+            catalogReady = true
+        }
+    }
+    if (viewModel == null && !catalogReady) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("자료 목록 불러오는 중", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    LibraryLoadedScreen(modifier, viewModel ?: hiltViewModel())
+}
+
+@Composable
+private fun LibraryLoadedScreen(modifier: Modifier, viewModel: LibraryViewModel) {
     val ui by viewModel.uiState.collectAsState()
     val boards by viewModel.boards.collectAsState()
 

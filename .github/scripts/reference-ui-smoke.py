@@ -211,6 +211,13 @@ def run(apk):
         report.append((len(seen),opened))
     assert len(report)==3
     print("Reference UI: 3 cold processes, 24 scrolls, 12 detail open/close cycles verified.",flush=True)
+    # Separate cold navigation, without waiting for the Home cover. This
+    # exercises entry while the shared manifest may still be loading.
+    adb("shell","am","force-stop",PACKAGE)
+    print("rapid_navigation_launch="+adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity").strip(),flush=True)
+    state = open_grid()
+    assert state[0], "Rapid navigation must display actual bundled pictures"
+    print(f"Rapid cold navigation: {len(state[0])} actual visible reference cards verified.",flush=True)
 
 
 if __name__=="__main__":

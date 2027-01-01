@@ -263,3 +263,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0122: 동일 runner paired 비교 12 cold/96 scroll/48 detail 성공, grid elapsed median 81.795→76.72s, per-cycle frame p95 median 250→250ms, 높은 jank와 순서 효과. 실제 별도 targeted cold startup 최대 6406ms. ANR 이후 원래 Monkey 96K 성공은 원인 해결 증거 아님. 임시 CI job 제거, 기존 release gate 복원 후 재검증. 병합 보류 및 물리 S Pen 미확인.
 
 - ADR-0123: manifest/홈 및 lesson thumbnail candidate host parity 성공, Android native/실제 화면 대기. Async completion까지 기존 fallback, 다른 sync callers 남음. 108K 이후에도 ANR 원인 미확정. 물리 S Pen 미검증.
+
+- ADR-0124: cold 자료실 진입 및 레슨 reference IO 분리 후보 CI 대기. 다른 동기 Course/Practice load 남음. 120K 원래 Monkey 성공 후에도 ANR 원인 미확정, 실제 펜 별도.
