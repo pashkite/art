@@ -244,48 +244,30 @@ object DrawingGuides {
      */
     fun snapToRuler(points: List<Vec2>, ruler: RulerGuide?): List<Vec2> {
         if (ruler == null || points.isEmpty()) return points
-        return when (ruler.kind) {
-            RulerKind.STRAIGHT, RulerKind.PARALLEL -> {
-                val dx = ruler.b.x - ruler.a.x
-                val dy = ruler.b.y - ruler.a.y
-                val len = hypot(dx, dy)
-                if (len < 1f) return points
-                val ux = dx / len
-                val uy = dy / len
-                val origin = if (ruler.kind == RulerKind.STRAIGHT) ruler.a else points.first()
-                points.map { p ->
-                    val t = (p.x - origin.x) * ux + (p.y - origin.y) * uy
-                    Vec2(origin.x + ux * t, origin.y + uy * t)
-                }
-            }
-            RulerKind.ELLIPSE -> {
-                val cx = (ruler.a.x + ruler.b.x) / 2f
-                val cy = (ruler.a.y + ruler.b.y) / 2f
-                val rx = abs(ruler.b.x - ruler.a.x) / 2f
-                val ry = abs(ruler.b.y - ruler.a.y) / 2f
-                if (rx < 1f || ry < 1f) return points
-                points.map { p ->
-                    // Point on the ellipse in the direction of p (exact on circles, close on ellipses).
-                    val a = kotlin.math.atan2((p.y - cy) / ry, (p.x - cx) / rx)
-                    Vec2(cx + rx * cos(a), cy + ry * sin(a))
-                }
-            }
-        }
+        val snap = RulerSnap.of(ruler, points.first()) ?: return points
+        return points.map(snap::snap)
     }
 
     /**
      * Snaps a stroke's rendered points onto the closest vanishing-point ray (or horizontal/vertical axis).
      */
     fun snapToPerspective(points: List<Vec2>, config: PerspectiveGuideConfig): List<Vec2> {
-        if (!config.enabled || !config.snapEnabled || config.vanishingPoints.isEmpty() || points.size < 2) {
-            return points
-        }
+        if (points.size < 2) return points
         val origin = points.first()
-        val end = points.last()
+        val dir = perspectiveSnapDirection(origin, points.last(), config) ?: return points
+        return points.map { p -> snapAlong(p, origin, dir) }
+    }
+
+    /**
+     * The direction [snapToPerspective] lays a stroke from [origin] to [end] along (toward a
+     * vanishing point, or horizontal/vertical), or null when it leaves the stroke as it is.
+     */
+    fun perspectiveSnapDirection(origin: Vec2, end: Vec2, config: PerspectiveGuideConfig): Vec2? {
+        if (!config.enabled || !config.snapEnabled || config.vanishingPoints.isEmpty()) return null
         val strokeDx = end.x - origin.x
         val strokeDy = end.y - origin.y
         val strokeLen = hypot(strokeDx, strokeDy)
-        if (strokeLen < 4f) return points
+        if (strokeLen < 4f) return null
 
         val ux = strokeDx / strokeLen
         val uy = strokeDy / strokeLen
@@ -301,12 +283,63 @@ object DrawingGuides {
 
         val bestDir = candidates.maxBy { c -> abs(c.x * ux + c.y * uy) }
         val sign = if (bestDir.x * ux + bestDir.y * uy >= 0f) 1f else -1f
-        val dirX = bestDir.x * sign
-        val dirY = bestDir.y * sign
+        return Vec2(bestDir.x * sign, bestDir.y * sign)
+    }
 
-        return points.map { p ->
-            val proj = (p.x - origin.x) * dirX + (p.y - origin.y) * dirY
-            Vec2(origin.x + dirX * proj, origin.y + dirY * proj)
+    /** [p] moved onto the line through [origin] along [dir] (a [perspectiveSnapDirection]). */
+    fun snapAlong(p: Vec2, origin: Vec2, dir: Vec2): Vec2 {
+        val proj = (p.x - origin.x) * dir.x + (p.y - origin.y) * dir.y
+        return Vec2(origin.x + dir.x * proj, origin.y + dir.y * proj)
+    }
+}
+
+/**
+ * [DrawingGuides.snapToRuler] one point at a time, set up once for a stroke that began at a given
+ * point (the line a parallel ruler goes through), so a stroke in progress can snap only its new points.
+ */
+class RulerSnap private constructor(
+    private val kind: RulerKind,
+    private val ax: Float,
+    private val ay: Float,
+    private val ux: Float,
+    private val uy: Float,
+    private val rx: Float,
+    private val ry: Float,
+) {
+    fun snap(p: Vec2): Vec2 = when (kind) {
+        RulerKind.STRAIGHT, RulerKind.PARALLEL -> {
+            val t = (p.x - ax) * ux + (p.y - ay) * uy
+            Vec2(ax + ux * t, ay + uy * t)
+        }
+        RulerKind.ELLIPSE -> {
+            // Point on the ellipse in the direction of p (exact on circles, close on ellipses).
+            val a = kotlin.math.atan2((p.y - ay) / ry, (p.x - ax) / rx)
+            Vec2(ax + rx * cos(a), ay + ry * sin(a))
+        }
+    }
+
+    companion object {
+        /** The snap for a stroke starting at [strokeStart], or null when [ruler] leaves points where they are. */
+        fun of(ruler: RulerGuide?, strokeStart: Vec2): RulerSnap? {
+            if (ruler == null) return null
+            return when (ruler.kind) {
+                RulerKind.STRAIGHT, RulerKind.PARALLEL -> {
+                    val dx = ruler.b.x - ruler.a.x
+                    val dy = ruler.b.y - ruler.a.y
+                    val len = hypot(dx, dy)
+                    if (len < 1f) return null
+                    val origin = if (ruler.kind == RulerKind.STRAIGHT) ruler.a else strokeStart
+                    RulerSnap(ruler.kind, origin.x, origin.y, dx / len, dy / len, 0f, 0f)
+                }
+                RulerKind.ELLIPSE -> {
+                    val cx = (ruler.a.x + ruler.b.x) / 2f
+                    val cy = (ruler.a.y + ruler.b.y) / 2f
+                    val rx = abs(ruler.b.x - ruler.a.x) / 2f
+                    val ry = abs(ruler.b.y - ruler.a.y) / 2f
+                    if (rx < 1f || ry < 1f) return null
+                    RulerSnap(RulerKind.ELLIPSE, cx, cy, 0f, 0f, rx, ry)
+                }
+            }
         }
     }
 }
