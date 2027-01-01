@@ -253,3 +253,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0118 후속: 진단 head의 동일 tablet Monkey 총 24,000회 통과는 재현하지 못한 결과이며 원인 수정이 아님. 자료실 cold 이미지 decode의 UI thread 실행에 대한 독립 측정 대기.
 
 - ADR-0118 고정 UI 첫 실행은 스크롤 검증 실패(ANR/FATAL 없음); cold startup 프레임 지연 관측, 원인 미확정. 별도 재현 계속.
+
+- ADR-0119: stream/IO 후보 host exact parity와 할당 감소 확인, 최초 JIT parse 시간 증가 가능. Android startup 및 ANR 근본 원인/실기기 측정 미완료.

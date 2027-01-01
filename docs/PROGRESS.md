@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-01 ADR-0119 커리큘럼 cold load
+
+18.92MB JSON 파싱을 스트림 및 IO로 이동하는 후보. 실제 파일 host 6회 전체 구조 동등성, 누적 할당 약60% 감소; background API 4회 모든 asset caller 밖, cache identity 유지. Android UI·CI 비교 대기, ANR 원인 미확정/병합 보류.
+
 ## 2027-01-01 ADR-0118 자료실 고정 UI 1차
 
 기존 tablet Monkey 세 번째 12,000회 통과. 고정 UI 새 그림 스크롤 검증 실패; ANR/FATAL 없음. 실제 scrollable bounds와 단계별 신규 이미지·실패 로그 보강, 실제 재실행 대기.

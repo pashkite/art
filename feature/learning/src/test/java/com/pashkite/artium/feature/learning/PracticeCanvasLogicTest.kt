@@ -27,6 +27,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -129,9 +130,11 @@ class PracticeCanvasLogicTest {
         RawStylusPoint(100f + i * 20f, y, i * 10L, 0.6f, 0f, 0f, StylusToolType.STYLUS)
     }
 
-    private fun newVm(repo: FakeCurriculumRepository): LearningViewModel {
+    private suspend fun newVm(repo: FakeCurriculumRepository): LearningViewModel {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        return LearningViewModel(CurriculumLoader(ctx), repo, FakeSettingsRepository())
+        return LearningViewModel(CurriculumLoader(ctx), repo, FakeSettingsRepository()).also {
+            it.uiState.first { state -> state.isLoaded }
+        }
     }
 
     private val colorSpecJson = """{"targetType":"COLOR_REGIONS","palette":["#E8731C","#2F6FD6"],"freeColor":false,"brushPx":40,

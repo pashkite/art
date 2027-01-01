@@ -1,5 +1,6 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- ADR-0119: baseline 진단 완료 후 독립적 커리큘럼 스트림/IO 후보 CI 및 동일 startup/grid 비교. 기존 ANR 원인 미확정.
 - ADR-0118 고정 UI 1차는 새 그림 스크롤 확인 단계에서 실패(앱 ANR/FATAL 없음). 실제 scrollable bounds 및 단계별 검증/오류 로그 보강 후 재실행.
 - ADR-0118 후속: 동일 tablet Monkey 2회 성공(24,000회). 별도 release 자료실 고정 UI 재현 및 프레임 측정, ANR 원인 확인 전 병합 보류.
 - ADR-0118: 재발한 태블릿 ANR 원인 확보 전 #111 이후 병합 중단. 앱 코드/Monkey 기준 유지, ANR 전용 스택 수집 후 원인 수정·회귀 검증.

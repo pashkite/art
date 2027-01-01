@@ -47,6 +47,26 @@ class CurriculumAndEvaluatorTest {
     }
 
     @Test
+    fun streamedCurriculumEqualsOriginalStringDecodeAndCachesBackgroundResult() = kotlinx.coroutines.runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val loader = CurriculumLoader(ctx)
+        val bundle = loader.loadInBackground()
+        fun text(name: String) = ctx.assets.open("curriculum/$name.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        assertThat(bundle.lessons).isEqualTo(ArtiumJson.decodeFromString<List<com.pashkite.artium.core.model.Lesson>>(text("lessons")))
+        assertThat(bundle.exercises).isEqualTo(ArtiumJson.decodeFromString<List<com.pashkite.artium.core.model.Exercise>>(text("exercises")))
+        assertThat(bundle.skills).isEqualTo(ArtiumJson.decodeFromString<List<com.pashkite.artium.core.model.Skill>>(text("skills")))
+        assertThat(bundle.demosByAssetId).isEqualTo(ArtiumJson.decodeFromString<List<DemoStrokeSequence>>(text("demos")).associateBy { it.assetId })
+        assertThat(bundle.diagramsByAssetId).isEqualTo(ArtiumJson.decodeFromString<List<DiagramSpec>>(text("diagrams")).associateBy { it.assetId })
+        assertThat(bundle.manifestEntries).isEqualTo(ArtiumJson.decodeFromString<List<ContentAssetManifestEntry>>(text("assets_manifest")))
+        assertThat(bundle.referencesByLessonId).isEqualTo(ArtiumJson.decodeFromString<List<LessonReference>>(text("references"))
+            .filter { it.sourceUrl.startsWith("https://") }
+            .flatMap { ref -> ref.lessonIds.map { it to ref } }
+            .groupBy({ it.first }, { it.second }))
+        assertThat(loader.load()).isSameInstanceAs(bundle)
+        assertThat(loader.loadInBackground()).isSameInstanceAs(bundle)
+    }
+
+    @Test
     fun objectiveEvaluator_scoresAccurateGeometryHigh_andReturnsNullForRubricOnly() {
         val style = StrokeStyle("b1", BrushType.PENCIL, 1, 0xFF000000, 6f)
 
