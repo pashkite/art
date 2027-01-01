@@ -946,4 +946,39 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","ATP4 AVH4 actual ordered pair exact pixels and history index reopen")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun deviceAmb4OrderedMixedWorkerExactReopenAndSafeTailRepair() {
+        val dir=File(context.cacheDir,"ordered-worker-"+UUID.randomUUID()+".mixlab")
+        try {
+            val raster=File(dir,"paint.atj")
+            val row=record().copy(layerId="lineart")
+            var expected=IntArray(0)
+            lateinit var stale:ByteArray
+            BoundMixedDocument.create(dir,40_000,40_000,ordered=true).use { d ->
+                assertEquals(0L,d.orderedOrdinal())
+                fun paint(color:Int)=d.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),
+                    IntArray(SparseTileJournal.PIXELS){color})))
+                paint(-1);stale=raster.readBytes();paint(0xff223344.toInt())
+                d.appendVector(listOf(row));assertEquals(3L,d.orderedOrdinal())
+                assertTrue(runCatching { d.appendVector(listOf(row)) }.isFailure)
+                assertEquals(3L,d.orderedOrdinal())
+                val frame=d.render(0,0,512,512)
+                try { expected=IntArray(512*512);NativeRasterPixels.read(frame,expected,512) } finally { frame.recycle() }
+            }
+            assertFalse(File(dir,"actions.amj").exists())
+            val stable=raster.readBytes()
+            raster.writeBytes(stale);raster.appendBytes(byteArrayOf(1,2,3));val suspect=raster.readBytes()
+            assertTrue(runCatching { BoundMixedDocument.open(dir).close() }.isFailure)
+            assertArrayEquals(suspect,raster.readBytes())
+            raster.writeBytes(stable);raster.appendBytes(byteArrayOf(1,2,3))
+            BoundMixedDocument.open(dir).use { d ->
+                assertEquals(3L,d.orderedOrdinal())
+                val frame=d.render(0,0,512,512)
+                try { val pixels=IntArray(512*512);NativeRasterPixels.read(frame,pixels,512);assertArrayEquals(expected,pixels) }
+                finally { frame.recycle() }
+            }
+            assertArrayEquals(stable,raster.readBytes())
+            Log.i("ArtiumDeviceTest","AMB4 ordered worker actual mixed pixels and preflight-before-tail-repair")
+        } finally { dir.deleteRecursively() }
+    }
 }

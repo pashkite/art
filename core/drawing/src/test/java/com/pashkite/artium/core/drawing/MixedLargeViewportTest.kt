@@ -977,4 +977,56 @@ class MixedLargeViewportTest {
         }
         assertFalse(File(a,"actions.amj").exists())
     }
+
+    @Test fun orderedAmb4SingleStoreCommitsMatchAmb3AndRefuseDivergedPairBeforeTailRepair() {
+        val legacy=File(folder.root,"amb3-baseline.mixlab")
+        val ordered=File(folder.root,"amb4-ordered.mixlab")
+        val rasterPath=File(ordered,"paint.atj")
+        val vectorPath=File(ordered,"ink.avdb")
+        val row=stroke("ordered-vector","lineart",0xff5544bb,0)
+        val edit=SparseTileJournal.Edit(SparseTileJournal.Key(0,155,155),
+            IntArray(SparseTileJournal.PIXELS){0xff778899.toInt()})
+        lateinit var stale:ByteArray
+        lateinit var expected:IntArray
+        BoundMixedDocument.create(legacy,40000,40000).use { a ->
+            BoundMixedDocument.create(ordered,40000,40000,ordered=true).use { b ->
+                assertEquals(0L,b.orderedOrdinal())
+                assertFalse(File(ordered,"actions.amj").exists())
+                assertTrue(File(legacy,"actions.amj").isFile)
+                val rasterOp=java.util.UUID.randomUUID()
+                a.commitRaster(listOf(edit),rasterOp);b.commitRaster(listOf(edit),rasterOp)
+                assertEquals(1L,b.orderedOrdinal());stale=rasterPath.readBytes()
+                val second=edit.copy(argb=IntArray(SparseTileJournal.PIXELS){0xff123456.toInt()})
+                a.commitRaster(listOf(second));b.commitRaster(listOf(second))
+                val vectorOp=java.util.UUID.randomUUID()
+                a.appendVector(listOf(row),vectorOp);b.appendVector(listOf(row),vectorOp)
+                assertEquals(3L,b.orderedOrdinal())
+                assertTrue(runCatching { b.appendVector(listOf(row)) }.isFailure)
+                assertTrue(runCatching { b.commitRaster(listOf(edit,edit)) }.isFailure)
+                assertEquals(3L,b.orderedOrdinal())
+                b.commitRaster(emptyList());assertEquals(3L,b.orderedOrdinal())
+                assertTrue(runCatching { b.replaceLayout(b.snapshot().revision,b.snapshot().entries) }.isFailure)
+                val ap=a.render(originX,originY,w,h);val bp=b.render(originX,originY,w,h)
+                try { expected=pixels(ap);assertArrayEquals(expected,pixels(bp)) }
+                finally { ap.recycle();bp.recycle() }
+            }
+        }
+        val stable=rasterPath.readBytes()
+        // Stale raster doesn't contain the receipt observed by the latest ink action.
+        rasterPath.writeBytes(stale);rasterPath.appendBytes(byteArrayOf(1,2,3))
+        val tornStale=rasterPath.readBytes();val vectorBytes=vectorPath.readBytes()
+        assertTrue(runCatching { BoundMixedDocument.open(ordered).close() }.isFailure)
+        assertArrayEquals(tornStale,rasterPath.readBytes());assertArrayEquals(vectorBytes,vectorPath.readBytes())
+        rasterPath.writeBytes(stable);rasterPath.appendBytes(byteArrayOf(1,2,3))
+        BoundMixedDocument.open(ordered).use { b ->
+            assertEquals(3L,b.orderedOrdinal())
+            val bp=b.render(originX,originY,w,h);try { assertArrayEquals(expected,pixels(bp)) } finally { bp.recycle() }
+        }
+        assertArrayEquals(stable,rasterPath.readBytes())
+        // Unexpected intent log must not be overwritten or interpreted as AMB3.
+        File(ordered,"actions.amj").writeBytes(byteArrayOf(1,2,3))
+        assertTrue(runCatching { BoundMixedDocument.open(ordered).close() }.isFailure)
+        assertArrayEquals(byteArrayOf(1,2,3),File(ordered,"actions.amj").readBytes())
+        assertArrayEquals(stable,rasterPath.readBytes())
+    }
 }

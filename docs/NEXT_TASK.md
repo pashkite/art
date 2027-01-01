@@ -340,4 +340,7 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 ## ATP4/AVH4 pairing (ADR-0090)
 - Opt-in AMB4 with actual pair proof and deferred torn-tail repair, no extra intent fsync. Compare real durable brush/vector edits against AMB3, and keep AMB3 default until validated. Global history and layout tracking are subsequent work.
 
+## AMB4 ordered mixed editor (ADR-0091)
+- Keep opt-in; verify device CI and add exact durable bounded global history + layout ordering separately before default selection. Continue reducing raster p95 and cold/dense viewport cost; physical S Pen test remains required.
+
 - ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.

@@ -30,6 +30,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
 
     internal data class OrderedEvent(val link:MixedOrdering.Link,val historyAction:Long,val kind:Int)
     internal data class OrderedState(val stamp:MixedOrdering.Stamp,val event:OrderedEvent?)
+    // The same immutable values written in the SQL transaction, published
+    // only after endTransaction succeeds. An uncertain failure still reads
+    // the actual database; this is not a replacement for open-time proof.
+    private var lastCommittedOrder:OrderedState?=null
+    @Synchronized internal fun committedOrderedState():OrderedState {
+        check(db.isOpen && orderedReceipts)
+        return checkNotNull(lastCommittedOrder)
+    }
     @Synchronized internal fun orderedState():OrderedState {
         check(db.isOpen && orderedReceipts)
         return readOrderedState(db)
@@ -249,6 +257,14 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 identity
             }
         }
+        internal fun inspectOrderedState(path:File,expectedIdentity:UUID):OrderedState {
+            require(path.extension=="avdb" && path.isFile && !java.nio.file.Files.isSymbolicLink(path.toPath()))
+            return SQLiteDatabase.openDatabase(path.absolutePath,null,SQLiteDatabase.OPEN_READONLY,preserveCorruptStore).use { db ->
+                require(readBoundIdentity(db,ordered=true)==expectedIdentity) { "Wrong ordered vector identity" }
+                readOrderedState(db)
+            }
+        }
+
         fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false,
                  boundIdentity:UUID?=null,orderedReceipts:Boolean=false): DiskVectorStrokeStore {
             require(!orderedReceipts || boundIdentity!=null)
@@ -331,6 +347,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                               historyAction: () -> Long? = { null }, replaying:Boolean?=null,operationId:UUID?=null,counterpart:MixedOrdering.Receipt?=null, block: () -> Unit) {
         require(operationId==null || receiptEnabled) { "Durable operation receipts not enabled" }
         require((counterpart!=null)==orderedReceipts) { "Ordered mutation counterpart required only in AVH4" }
+        var committedOrder:OrderedState?=null
         db.beginTransaction()
         try {
             val before=if(receiptEnabled) readReceiptRow(db) else null
@@ -353,9 +370,13 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 val kind=when(replaying) { null->0;false->1;true->2 }
                 db.execSQL("INSERT OR REPLACE INTO mixed_ordered_link VALUES(1,?,?,?,?,?)",
                     arrayOf<Any>(ordered.ordinal,ordered.other.sequence,ordered.other.nonce.toString(),action,kind))
+                val event=OrderedEvent(ordered,action,kind)
+                committedOrder=OrderedState(MixedOrdering.Stamp(MixedOrdering.Receipt(checkNotNull(before).sequence+1,
+                    checkNotNull(nonce)),ordered),event)
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        if(committedOrder!=null) lastCommittedOrder=committedOrder
         revision++
         advanceRenderState(historyAction(),replaying)
         if (dirty == null) {
