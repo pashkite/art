@@ -57,6 +57,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -389,54 +390,9 @@ internal fun ProBottomPanel(ui: StudioUiState, canvas: CanvasState, viewModel: S
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
-        // Layers: thumbnails (top layer first), then the active layer's opacity and blend mode.
-        val layersTopFirst = canvas.layers.asReversed()
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(Modifier.weight(1f).testTag("pro_layer_strip"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(layersTopFirst, key = { it.id }) { layer ->
-                    val active = layer.id == canvas.activeLayerId
-                    Box(
-                        Modifier
-                            .size(StudioTouchTarget)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White)
-                            .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else StudioRaised, RoundedCornerShape(6.dp))
-                            .clickable { viewModel.drawingController.selectLayer(layer.id) }
-                            .semantics { contentDescription = layer.props.name; this.selected = active },
-                    ) {
-                        layer.rasterBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
-                            Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                        }
-                    }
-                }
-            }
-            IconButtonLike(Icons.Filled.Layers, "레이어 패널") { viewModel.toggleLayerPanel() }
-        }
-        val active = canvas.layers.firstOrNull { it.id == canvas.activeLayerId }
-        if (active != null) {
-            var opacityDraft by remember(active.id, active.props.opacity) { mutableFloatStateOf(active.props.opacity) }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${(opacityDraft * 100).toInt()}%", style = MaterialTheme.typography.labelSmall.tnum(), modifier = Modifier.width(40.dp))
-                Slider(
-                    value = opacityDraft,
-                    onValueChange = { opacityDraft = it },
-                    onValueChangeFinished = { viewModel.setLayerOpacity(active.id, opacityDraft) },
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "레이어 불투명도" },
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                BLEND_ORDER.forEach { mode ->
-                    FilterChip(
-                        selected = active.props.blendMode == mode,
-                        onClick = { viewModel.setLayerBlendMode(active.id, mode) },
-                        label = { Text(blendLabelKo(mode)) },
-                    )
-                }
-            }
-        }
+        // Layers: thumbnails (top layer first), then the active layer's opacity and blend mode. They follow
+        // each stroke, so they read the controller themselves and the brush strip above stays put (ADR-0116).
+        ProLayerControls(viewModel)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
         // Extended tool bar.
         Row(
@@ -471,6 +427,59 @@ internal fun ProBottomPanel(ui: StudioUiState, canvas: CanvasState, viewModel: S
             }
             IconButtonLike(Icons.Filled.Brush, "브러시 설정") { viewModel.toggleBrushPanel() }
             IconButtonLike(Icons.Filled.AutoAwesome, "선택·필터·불러오기·가이드") { viewModel.toggleEditPanel() }
+        }
+    }
+}
+
+/** Pro panel's layer thumbnails and the active layer's opacity and blend mode. */
+@Composable
+private fun ProLayerControls(viewModel: StudioViewModel) {
+    val canvas by viewModel.drawingController.state.collectAsStateWithLifecycle()
+    val layersTopFirst = canvas.layers.asReversed()
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(Modifier.weight(1f).testTag("pro_layer_strip"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(layersTopFirst, key = { it.id }) { layer ->
+                val active = layer.id == canvas.activeLayerId
+                Box(
+                    Modifier
+                        .size(StudioTouchTarget)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White)
+                        .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else StudioRaised, RoundedCornerShape(6.dp))
+                        .clickable { viewModel.drawingController.selectLayer(layer.id) }
+                        .semantics { contentDescription = layer.props.name; this.selected = active },
+                ) {
+                    layer.rasterBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
+                        Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+        IconButtonLike(Icons.Filled.Layers, "레이어 패널") { viewModel.toggleLayerPanel() }
+    }
+    val active = canvas.layers.firstOrNull { it.id == canvas.activeLayerId }
+    if (active != null) {
+        var opacityDraft by remember(active.id, active.props.opacity) { mutableFloatStateOf(active.props.opacity) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${(opacityDraft * 100).toInt()}%", style = MaterialTheme.typography.labelSmall.tnum(), modifier = Modifier.width(40.dp))
+            Slider(
+                value = opacityDraft,
+                onValueChange = { opacityDraft = it },
+                onValueChangeFinished = { viewModel.setLayerOpacity(active.id, opacityDraft) },
+                modifier = Modifier.weight(1f).semantics { contentDescription = "레이어 불투명도" },
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BLEND_ORDER.forEach { mode ->
+                FilterChip(
+                    selected = active.props.blendMode == mode,
+                    onClick = { viewModel.setLayerBlendMode(active.id, mode) },
+                    label = { Text(blendLabelKo(mode)) },
+                )
+            }
         }
     }
 }

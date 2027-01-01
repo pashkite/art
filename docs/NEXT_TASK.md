@@ -1,5 +1,24 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+## 2027-01-01 브러시 v3 / bounds-only 통합 검증
+
+- 기존 v1/v2와 v3 결 타일 유지. v3 래스터 journal, alpha-lock, 벡터 canonical crop/Undo/Redo/reopen 회귀 테스트 통과 후 병합. 실제 S Pen 지연 및 전체 Studio 동등성 별도.
+
+## 2026-12-31 최신 인계: 연필·질감 결 타일 이후
+
+- ADR-0117 브러시 버전 3: 연필·질감 결을 타일 한 번으로 그림. 버전 2 이하 획은 예전 점 방식 유지.
+- 다음: 실제 S Pen으로 큰 연필 긴 획 프레임 시간과 질감 비교(소유자 눈 확인). 종이 결 255px 반복이 넓은 음영에서 보이면 주기 확대(510px, 단계 수 조정) 검토.
+
+## 2026-12-31 최신 인계: Studio 바·팔레트 재구성 줄이기 이후
+
+- ADR-0116 chrome view: 바·팔레트는 획 커밋에 재구성되지 않음. 레이어를 보여 주는 패널만 컨트롤러를 직접 읽음. 수명주기 수집으로 백그라운드에서 수집 중단.
+- 다음: 실기기에서 긴 획 연속 커밋 시 프레임 시간 비교(Layout Inspector 재구성 횟수 포함). 새 패널은 chrome view에서 layers/commandCount/revision을 읽지 말 것.
+
+## 2026-12-31 최신 인계: Studio 캔버스 미리보기 최적화 이후
+
+- ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
+- 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
+
 ## 2026-12-29 최신 인계: 선택형 dense memory stage
 
 - ADR-0098 actual 60tx×3 exact, p95 8.89–14.10ms, 두 flag 기본 OFF. transient <2MiB, 1MiB 초과 retained 금지.
@@ -117,6 +136,7 @@
 
 ## 2026-12-29 최신 인계: 대형 캔버스 36단계 이후
 
+- ADR-0071 review follow-up: SQLite 비삭제 손상 처리기 및 손상된 벡터 원본 보존 회귀 테스트. CI 검증 후 다음 단계.
 - ADR-0071: 새 bound-only raster/vector UUID primitive, read-only mode preflight 및 no reset. Native52 PASS (최초 WAL byte 변경 실패 수정), 정확한 reopen 및 wrong mode/identity no byte mutation 검증.
 - 다음: 고정 .mixlab manifest로 document UUID + 두 store UUID + dims binding, layout owner lock과 양쪽 read-only preflight 후에만 recover/open. 완전히 새로운 directory exclusive create, 중간 생성 실패/누락/손상 fail closed. Pair wrapper의 실제 혼합 viewport reopen/교환 파일 거부, no cross-file atomicity 주장. 기존 제품 한도 유지.
 
@@ -359,3 +379,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 
 ## Further raster commit optimization (ADR-0092)
 - Test zero-copy compressed prefix staging and exact faster bounds-only discovery separately; compare dense/seam and single tile with byte-identical journals and bounded allocation. Do not relax validation or durability.
+
+- ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.
