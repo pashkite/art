@@ -1,5 +1,21 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-01 ADR-0095와 브러시 v3 통합
+
+기존 v1/v2 렌더링을 보존하고 v3 결 타일도 bounds-only에서 생성·그리지 않도록 통합. 래스터 v1–3 journal/reopen, 연필·질감 bounds-only/alpha-lock, v3 벡터 canonical crop/Undo/Redo/reopen 회귀 테스트 추가. 통합 검증 대기.
+
+## 2026-12-31 연필·질감 브러시 결을 미리 만든 타일로 찍기 (ADR-0117)
+
+브러시 버전 3: 연필은 필압 32단계 종이 결 알파 타일(255px 주기, 문서 고정), 질감은 점 무늬 타일로 스탬프마다 타원 한 번(질감은 최대 두 번)만 그림. 버전 1·2 획과 지우개는 그대로. GrainTilesTest(결정성, 분할 동일, 버전 2 대비 잉크 ±35%/±40%, 필압 반응, 지우개 동일) 추가, 전후 비교 PNG와 host 렌더 시간 출력. 실기기 미측정, Android CI 대기.
+
+## 2026-12-31 Studio 바·팔레트 재구성 줄이기 (ADR-0116)
+
+상단 바·팔레트·하단 패널이 획마다 바뀌는 값(레이어 비트맵, 실행 취소 깊이, 명령 수, revision)을 뺀 캔버스 상태만 읽도록 변경. 레이어 목록·썸네일·타임랩스 단계 수는 각자 컨트롤러를 읽음. `feature/studio`의 collectAsState 14곳을 collectAsStateWithLifecycle로 교체. CanvasChromeStateTest(획 5번에 전체 상태 리더 5회, chrome 리더 0회 재구성) 추가. 실기기 프레임 시간 미측정, Android CI 대기.
+
+## 2026-12-31 Studio 캔버스 미리보기 최적화 (ADR-0115)
+
+지우개·문지르기류 경로 미리보기를 새 점만 이어 붙이는 방식으로 변경(뷰포트·가이드·원근 방향 변경 시 전체 재구성), 변형 미리보기 Paint/Matrix 재사용, 펜 뗄 때 리스트 1회 생성. Host JVM GuidedStrokeLineTest(이전 전체 재구성과 float 단위 동일) PASS, snap 리팩터 무작위 3,000건 동일. 실기기 미측정, Android CI 대기.
+
 ## 2026-12-29 대형 캔버스 53단계 (ADR-0088)
 
 ATP3/AMB3 검증된 prefix SHA+ARI1 sidecar, live/inactive ref/metadata/history/receipt 복원, 실제 tail 검증. Native78 distinct + direct AndroidTest compile, actual 10K/100K durable tx (256 active tile) exact reopen pairs. 100K 16.61→0.187초, 10K 1.69→0.020초; tail256 17.88→0.254초. Cache corrupt/mismatch full fallback, source 검증 유지. Android CI 대기.
@@ -762,3 +778,6 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
+
+## ADR-0071 review follow-up
+- Android SQLite corruption callbacks no longer delete private vector databases, including read-only identity inspection; damaged-copy byte-preservation regression added to native and device tests. CI pending.
