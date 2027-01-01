@@ -1,0 +1,8 @@
+# ADR-0087 — Packed premultiplied validation of raster history
+Status: private sparse raster engine. No validation removed or format change.
+
+Raw on-disk pixel bytes are big-endian ARGB. Use an explicit big-endian packed IntBuffer view; skip only exactly zero or fully opaque pixels (always valid). Every other pixel checks R/G/B <= alpha, including nonzero RGB at alpha zero. Encoder skips the same provably valid canonical zero and opaque pixels. Scalar validation baseline switch retained. CRC, decompression, expanded length, rollback/recovery and detached cache semantics unchanged.
+
+One million random scalar-vs-packed candidate comparisons in isolated preliminary probe, then targeted native73 PASS and final SparseTileJournalTest 12 PASS including exhaustive 256 alpha levels with boundary channel combinations, 100K random values, and exact committed journal bytes for mixed transparent/opaque/partial pixels. Direct AndroidTest compile PASS, runtime parity regression added. Two actual 10,000-transaction histories, 256 active tiles, three reopen pairs each (6/6 exact), scalar vs packed validation with both decoder reuse: p50 2.782→1.960s and 2.460→2.014s; max 3.007→1.995s and 3.496→2.024s (3 samples, not robust p95). Thread allocations per three 72.96→74.64MB (+1.68MB, small wrappers). Big speed improvement on sparse/opaque, still linear and not physical display timing. No 100K timing extrapolation. Android CI pending.
+
+Next: verified optional recovery index storing bounded metadata/live references/history/receipts; prefix hash, tail replay, corruption fallback. Remove extra intent fsync via linked store commits and safe global history later. Keep normal Studio caps.

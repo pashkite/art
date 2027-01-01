@@ -1,5 +1,9 @@
 # 알려진 문제 및 실기기 검증 추적 (`KNOWN_ISSUES.md`)
 
+## 2026-12-29 packed raster 검증 (ADR-0087)
+
+10K actual history 6 pairs exact, 재열기 p50 1.96~2.01초; 100K 후속 미측정, 순차 전체 이력 replay 여전히 병목. Android CI/physical S Pen 미검증. Optional index 다음 단계.
+
 ## 2026-12-29 래스터 decoder/reopen (ADR-0086)
 
 100K 실제 raster transaction (256 active tile; 전부 distinct stroke/full render 아님) 2 reopen pairs exact, host 25.12~25.51초로 여전히 느림. 누적 allocation -99.1%는 RSS가 아님. Bounded index checkpoint 필요, normal Studio/실기기/Android 신규 CI 미완.

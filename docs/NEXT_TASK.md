@@ -15,6 +15,11 @@
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
 - 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
 
+## 2026-12-29 최신 인계: 대형 캔버스 52단계 이후
+
+- ADR-0087 packed big-endian alpha validation (zero/opaque only provably valid skip), native73/최종 journal12 PASS, 6 actual 10K reopen pairs exact p50 2.78→1.96/2.46→2.01s.
+- 다음: verified recovery index (compressed prefix SHA-256, bounded metadata/ref/history/receipt snapshot, exact tail replay, corrupt fallback), global linked receipts, dense cold parallel proof. Normal Studio/physical S Pen 미완.
+
 ## 2026-12-29 최신 인계: 대형 캔버스 51단계 이후
 
 - ADR-0086 decoder raw/Inflater reuse, native72 PASS, AndroidTest direct compile PASS. 100,000 actual raster tx/256 active tiles exact on two reopen pairs, 52.94GB→0.479GB cumulative allocation (-99.1%), 29.47~29.80→25.12~25.51s (still linear).

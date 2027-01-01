@@ -816,4 +816,25 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","raster decoder reusable raw scratch detached cache pixelIdentical=true")
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun devicePackedRasterValidationMatchesScalarForRandomAndBoundaryChannels() {
+        val bytes=java.nio.ByteBuffer.allocate(4)
+        val random=java.util.Random(834)
+        repeat(12000) { n ->
+            val pixel=if(n%4==0) 0 else if(n%4==1) random.nextInt() or 0xff000000.toInt()
+                else random.nextInt()
+            bytes.putInt(0,pixel)
+            assertEquals(runCatching { SparseTileJournal.validatePremultiplied(bytes.array(),false) }.isSuccess,
+                runCatching { SparseTileJournal.validatePremultiplied(bytes.array(),true) }.isSuccess)
+        }
+        for(alpha in 0..255) {
+            val v=(alpha shl 24) or (alpha shl 16) or (alpha shl 8) or alpha
+            bytes.putInt(0,v);SparseTileJournal.validatePremultiplied(bytes.array(),true)
+            if(alpha<255) {
+                bytes.putInt(0,(alpha shl 24) or (alpha+1))
+                assertTrue(runCatching { SparseTileJournal.validatePremultiplied(bytes.array(),true) }.isFailure)
+            }
+        }
+        Log.i("ArtiumDeviceTest","packed raster alpha validation exact scalar parity")
+    }
 }

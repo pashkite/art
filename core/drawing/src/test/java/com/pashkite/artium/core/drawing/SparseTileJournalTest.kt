@@ -334,4 +334,35 @@ class SparseTileJournalTest {
         a.writeBytes(complete)
         open().use { r -> assertEquals(3,r.tileCount);assertEquals(2L,r.commitReceipt()!!.sequence) }
     }
+
+    @Test fun packedPremultipliedValidationMatchesScalarForAllAlphaAndRandomChannels() {
+        val random=java.util.Random(73621)
+        val buffer=java.nio.ByteBuffer.allocate(4)
+        for(alpha in 0..255) {
+            val cases=intArrayOf(alpha, (alpha+1).coerceAtMost(255), 0,255)
+            for(r in cases) for(g in cases) for(b in cases) {
+                buffer.putInt(0,(alpha shl 24) or (r shl 16) or (g shl 8) or b)
+                val valid=r<=alpha && g<=alpha && b<=alpha
+                assertEquals(valid,runCatching { SparseTileJournal.validatePremultiplied(buffer.array(),false) }.isSuccess)
+                assertEquals(valid,runCatching { SparseTileJournal.validatePremultiplied(buffer.array(),true) }.isSuccess)
+            }
+        }
+        repeat(100_000) {
+            buffer.putInt(0,random.nextInt())
+            assertEquals(runCatching { SparseTileJournal.validatePremultiplied(buffer.array(),false) }.isSuccess,
+                runCatching { SparseTileJournal.validatePremultiplied(buffer.array(),true) }.isSuccess)
+        }
+        val id=java.util.UUID.randomUUID();val op=java.util.UUID.randomUUID()
+        val files=listOf(File(folder.root,"scalar.atj"),File(folder.root,"packed.atj"))
+        val valid=IntArray(SparseTileJournal.PIXELS) { i->
+            if(i%3==0) 0x00123456 else if(i%3==1) random.nextInt() or 0xff000000.toInt()
+            else 0x80402010.toInt()
+        }
+        for((n,path) in files.withIndex()) SparseTileJournal.open(path,40_000,40_000,premultiplied=true,
+            boundIdentity=id,createBound=true,receiptEnabled=true,packedValidation=n==1).use { r ->
+            r.commit(listOf(Edit(Key(0,0,0),valid)),op)
+        }
+        assertArrayEquals(files[0].readBytes(),files[1].readBytes())
+
+    }
 }
