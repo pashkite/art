@@ -231,3 +231,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ATP4/AVH4 ordered pair primitive is not a coordinated editor yet; no normal Studio migration or cross-store transactional guarantee. Physical pen latency still requires hardware.
 
 - AMB4 is an opt-in isolated worker; global undo/redo and layout changes disabled. Host raster commit p95 remains above 10ms; no physical pen/display guarantee.
+
+- Direct full-tile brush path lowers cumulative allocation and median, but mixed-workload p95 varies; real Android and physical pen latency remain unverified.

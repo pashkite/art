@@ -746,6 +746,10 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - Native 84 regressions PASS. Verified ordered pair, one target transaction without intent fsync, deferred repair until valid pair; actual Android test added. Existing AMB3 default retained; ordered layout/global history not implemented.
 - Two actual 240-edit paired probes, 40K, exact four visible frames and reopen. Raster p50 4.645→3.796 / 4.295→3.284ms, p95 17.018→13.531 / 12.937→12.809ms. Vector p50 2.351→2.253 / 2.322→2.159ms, p95 6.559→5.453 / 6.086→5.280ms. Cumulative allocation ~208→195MB; intent log 19304→0 bytes. First redundant SQL readback candidate regressed, corrected. Not physical pen latency.
 
+## Private direct full-tile brush workspace (ADR-0092)
+- Native 85 regression tests passed. Tightly packed single-tile workspace borrowed synchronously; cache remains detached, complete source bytes and reopen exact, no extra retained array.
+- Three actual 240 paired edits (187 single tile each). Single p50 3.057→2.948 / 3.165→2.890 / 3.354→3.009ms; p95 12.945→11.399 / 9.626→8.951 / 10.475→10.824ms. Overall p95 mixed, cumulative allocations consistently ~294→244MB; no physical latency claim.
+
 ## 2026-12-29 Studio Phase3 테스트 수명 정리 (ADR-0094)
 - main Android CI 52418477429 XML에서 Compose @After resetMain과 late autosave delay 동시 접근 확인. 테스트 Main 정리를 Compose rule 바깥으로 이동하고 생성된 VM scope를 취소·join 후 reset. 제품 코드/검증 assertion 불변. CI 재검증 대기.
 

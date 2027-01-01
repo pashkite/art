@@ -15,7 +15,7 @@ import kotlin.math.floor
  * custom tips require cross-tile access to their inputs and are deliberately rejected for now.
  * This path is not yet selected by Studio: normal editor and .artium remain unchanged.
  */
-internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true) {
+internal class SparseTileBrushEngine(private val store: SparseTileJournal,private val reuseWorkArrays:Boolean=true,private val directFullTile:Boolean=true) {
     data class LayerView(val id: Long, val opacity: Float = 1f)
     private companion object {
         const val MAX_STROKE_WORK_PIXELS = 6L * 1024 * 1024
@@ -87,7 +87,7 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
         require(workW.toLong() * workH <= MAX_STROKE_WORK_PIXELS) { "Stroke work region exceeds temporary pixel budget" }
         val workspace=arrays(workW*workH)
         val previous=workspace.previous
-        store.readRegion(layer, workLeft, workTop, workW, workH, previous)
+        store.readRegion(layer, workLeft, workTop, workW, workH, previous,fastFullTile=directFullTile)
         val bitmap = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
         val after=workspace.after
         try {
@@ -99,6 +99,14 @@ internal class SparseTileBrushEngine(private val store: SparseTileJournal,privat
                 })
             NativeRasterPixels.read(bitmap, after, workW,scratchBytes=transfer)
         } finally { bitmap.recycle() }
+        // A single complete tile already occupies a tightly packed workspace.
+        // Commit synchronously borrows its array and publishes only detached
+        // canonical data, so a redundant 256KiB copy is unnecessary.
+        if(directFullTile && keys.size==1 && workW==side && workH==side) {
+            if(previous.contentEquals(after)) return@synchronized 0
+            store.commit(listOf(SparseTileJournal.Edit(keys.single(),after)),operationId,counterpart)
+            return@synchronized 1
+        }
         val edits = keys.mapNotNull { key ->
             val left = key.col * side
             val top = key.row * side
