@@ -247,3 +247,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0099: exclusive checkpoint fallback on denied hard links uses invalid magic until full payload synced; interrupted destination may remain invalid and needs a new path, source unchanged. Android actual runtime CI pending; directory-entry power loss not guaranteed.
 
 - ADR-0100: private deterministic seed skip reduces allocation, actual 100K/10K hotspot cold p95 ~2.57s unchanged; not universal speedup or physical pen. Dense cold render remains major bottleneck.
+
+- ADR-0118: release 태블릿 Monkey seed9090 및 seed4242에서 별도 input-dispatch ANR 발생. 첫 재실행은 통과했지만 원인 미확정. 반복 증상에 대한 앱 스택 진단을 먼저 수행하고 회귀 검증 전 #111 이후 병합 보류.

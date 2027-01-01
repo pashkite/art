@@ -145,5 +145,8 @@ jobs:
           path: |
             smoke-logcat.txt
             smoke-monkey.txt
+            smoke-anr-app.txt
+            smoke-anr-retraced.txt
+            smoke-anr-status.txt
           if-no-files-found: ignore
           retention-days: 14
