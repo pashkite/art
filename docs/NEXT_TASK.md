@@ -1,5 +1,7 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- ADR-0121: ADR-0120 독립 후보 실제 CI/UI 비교 확인 후 보드 per-card lazy 및 background decode 후보 검증. 2,000개 메모+두 번째 보드 Compose 회귀; ANR 원인 미확정.
+
 - ADR-0120: 커리큘럼 후보 CI 결과 확인 후 독립 grid/detail background decode 및 catalog index 후보 검증. 기존 동일 시나리오/실제 이미지 및 Android 픽셀 동등성; ANR 원인 미확정.
 
 - ADR-0119: baseline 진단 완료 후 독립적 커리큘럼 스트림/IO 후보 CI 및 동일 startup/grid 비교. 기존 ANR 원인 미확정.

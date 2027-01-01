@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0121 레퍼런스 보드
+
+보드 전체 eager child를 개별 lazy item으로 변경한 독립 후보. 큰 보드 실제 UI 2,000개+두 번째 보드 스크롤/액션 회귀 추가, CI 대기. ADR-0119 실제 CI 5개 성공, cold TotalTime 3299/2304/1548ms (이전 3671/2112/2377ms, 별도 러너), ANR 미재현/원인 미확정.
+
 ## 2027-01-02 ADR-0120 자료실 decode 후보
 
 실제 70 JPG host parity, caller asset opens 70→0, 동시 decode 최대2, 동일30요청1회 open; 384개 catalog index 조회 818–903→17.6–32.0ms. Android/Compose 실검증 대기. 진단 baseline 신규24 scroll/12 detail 모두 통과, p95 200–300ms. 기존 ANR hold.
