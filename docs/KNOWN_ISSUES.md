@@ -261,3 +261,5 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0121: board per-card lazy 후보 CI 5개 성공 및 uncached app test task 성공(개별 XML 미확인). 전체 board JSON 로딩 및 id 중복 검사 O(n)은 남음. 실제 장시간 대형 보드/ANR 원인 및 실기기 지연 미확정.
 
 - ADR-0122: 동일 runner paired 비교 12 cold/96 scroll/48 detail 성공, grid elapsed median 81.795→76.72s, per-cycle frame p95 median 250→250ms, 높은 jank와 순서 효과. 실제 별도 targeted cold startup 최대 6406ms. ANR 이후 원래 Monkey 96K 성공은 원인 해결 증거 아님. 임시 CI job 제거, 기존 release gate 복원 후 재검증. 병합 보류 및 물리 S Pen 미확인.
+
+- ADR-0123: manifest/홈 및 lesson thumbnail candidate host parity 성공, Android native/실제 화면 대기. Async completion까지 기존 fallback, 다른 sync callers 남음. 108K 이후에도 ANR 원인 미확정. 물리 S Pen 미검증.

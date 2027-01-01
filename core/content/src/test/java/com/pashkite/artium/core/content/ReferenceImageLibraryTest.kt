@@ -3,6 +3,7 @@ package com.pashkite.artium.core.content
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.pashkite.artium.core.model.ArtiumJson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -27,6 +28,25 @@ class ReferenceImageLibraryTest {
         assertThat(library.all()).isSameInstanceAs(all)
         assertThat(library.forUse("library", false))
             .containsExactlyElementsIn(all.filter { "library" in it.uses && !it.adultNudity }).inOrder()
+    }
+
+    @Test
+    fun backgroundCatalogPreservesFullLegacyManifestAndPublishesOneIdentity() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expected = context.assets.open(ReferenceImageLibrary.MANIFEST).bufferedReader().use {
+            ArtiumJson.decodeFromString<List<ReferenceImage>>(it.readText())
+        }
+        assertThat(expected).isNotEmpty()
+        val library = ReferenceImageLibrary(context)
+        assertThat(library.cachedAll()).isNull()
+        val results = (1..24).map { async { library.allInBackground() } }.awaitAll()
+        assertThat(results.first()).containsExactlyElementsIn(expected).inOrder()
+        results.forEach { assertThat(it).isSameInstanceAs(results.first()) }
+        assertThat(library.cachedAll()).isSameInstanceAs(results.first())
+        assertThat(library.all()).isSameInstanceAs(results.first())
+        assertThat(library.allInBackground()).isSameInstanceAs(results.first())
+        assertThat(library.forUse("croquis", false))
+            .containsExactlyElementsIn(expected.filter { "croquis" in it.uses && !it.adultNudity }).inOrder()
     }
 
     @Test

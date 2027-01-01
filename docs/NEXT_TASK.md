@@ -1,5 +1,7 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- ADR-0123: 홈 catalog cold parse/cover decode 분리 후보 native regression 및 실제 tablet warmup cover, 원래 Monkey 및 target UI CI 확인. 기존 ANR 원인 미확정/병합 보류. 다른 레슨 카드/연습 timer 준비성 별도 검토.
+
 - ADR-0122: 동일 에뮬레이터 A-B-B-A 성공, grid 81.795→76.72s/p95 중앙값 250→250ms. 임시 CI job 제거 후 전체 CI 재검증. 참고 decode 후보 유지, frame 개선/ANR 해결 미확인. 다음은 cold startup 6.4s와 main thread blocking 원인 구체화(필요시 격리 runner의 startup/thread trace 짧게 수집), 실제 Home/lesson/reference/croquis load 구분. 시간제 croquis timer는 이미지 준비 전 시작하지 않도록 기존 동작 보존.
 
 - ADR-0121: 보드 per-card lazy 및 background decode 후보 전체 CI 성공. 2,000개 메모+두 번째 보드 Compose 회귀 포함, app test task 실행 성공; ANR 원인 미확정.

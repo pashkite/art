@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0123 홈 참고 이미지
+
+ADR-0122 cleanup CI 5개 성공, tablet cold 6054/2906/2916ms, 추가 Monkey 12K 성공(ANR 이후 108K). manifest stream/IO, 홈/레슨 thumbnail cold decode 분리 후보. 실제 384개 manifest exact, 8×24 동시 cold 요청 read1/caller0, 24 actual JPEG pairs exact(host). Android CI 및 실제 warmup cover 검증 대기.
+
 ## 2027-01-02 ADR-0122 동일 runner 비교
 
 동일 API36 tablet emulator exact APK A-B-B-A 4 arms 12 cold/96 scroll/48 detail 모두 성공 (run 53181588559 job 164688250796). A→B 6-cycle grid 경과 중앙값 81.795→76.72s, startup 1990.5→1739.5ms, frame p95 중앙값 250→250ms. 순서 효과/runner 부하 존재, 뚜렷한 frame 개선 미확인. UI thread 이미지 decode 제거와 exact parity 기준 후보 유지. 기존 CI 5개 성공, tablet Monkey 추가 12K(ANR 이후 96K 성공, 원인 미확정). 임시 paired CI job 제거, 기존 workflow 정확 복원; 재검증 대기.

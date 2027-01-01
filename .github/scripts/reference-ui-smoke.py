@@ -14,8 +14,13 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "com.pashkite.artium"
 XML = "/sdcard/artium-reference-ui.xml"
-TITLES = {r["title"] for r in json.loads(pathlib.Path(
-    "core/content/src/main/assets/references/images.json").read_text(encoding="utf-8"))}
+REFERENCES = json.loads(pathlib.Path(
+    "core/content/src/main/assets/references/images.json").read_text(encoding="utf-8"))
+TITLES = {r["title"] for r in REFERENCES}
+HOME_CROQUIS = {
+    f'{r["title"]}, {r.get("author", "")}'
+    for r in REFERENCES if "croquis" in r.get("uses", []) and not r.get("adultNudity", False)
+}
 
 
 def adb(*args):
@@ -88,6 +93,19 @@ def tap_label(name):
     tap_bound(bounds((clickable or matches)[-1]))
 
 
+def home_cover(ns):
+    if not match(ns, "워밍업"):
+        return False
+    for n in ns:
+        if n.get("content-desc") in HOME_CROQUIS and n.get("enabled") == "true":
+            try:
+                bounds(n)
+                return True
+            except ValueError:
+                continue
+    return False
+
+
 def open_grid():
     tap_label("자료")
     wait(lambda ns: match(ns,"큐레이션 자료실") and cards(ns), "bundled image grid")
@@ -153,6 +171,11 @@ def run(apk):
         launch=adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
         print(f"cycle={cycle+1} launch={launch.strip()}",flush=True)
         wait(lambda ns: match(ns,"자료"),"home navigation")
+        # On the tablet, verify the asynchronously loaded, non-nude warmup cover
+        # actually appears, not merely the temporary brush-icon fallback.
+        cover_started = time.monotonic()
+        wait(home_cover, "actual home croquis reference")
+        print(f"cycle={cycle+1} home_cover_ready_s={time.monotonic()-cover_started:.2f}",flush=True)
         startup=adb("shell","dumpsys","gfxinfo",PACKAGE,"framestats")
         pathlib.Path(f"reference-ui-frames-startup-{cycle+1}.txt").write_text(startup,encoding="utf-8")
         adb("shell","dumpsys","gfxinfo",PACKAGE,"reset")

@@ -13,6 +13,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,16 +68,18 @@ class ReferenceImageLibrary @Inject constructor(
     @Volatile
     private var cached: Catalog? = null
     private val decodeLocks = Array(16) { Mutex() }
+    private val catalogLoadLock = Mutex()
     private val bitmaps = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun catalog(): Catalog {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
             val list = runCatching {
-                context.assets.open(MANIFEST).bufferedReader().use { ArtiumJson.decodeFromString<List<ReferenceImage>>(it.readText()) }
+                context.assets.open(MANIFEST).use { ArtiumJson.decodeFromStream<List<ReferenceImage>>(it) }
             }.getOrDefault(emptyList())
             // Preserve the original firstOrNull behaviour even for duplicate ids.
             val index = LinkedHashMap<String, ReferenceImage>(list.size)
@@ -85,6 +89,17 @@ class ReferenceImageLibrary @Inject constructor(
     }
 
     fun all(): List<ReferenceImage> = catalog().images
+
+    /** Memory-only access: null means the manifest has not been loaded, not an empty catalog. */
+    fun cachedAll(): List<ReferenceImage>? = cached?.images
+
+    /** Coalesce cold asynchronous requests without blocking their caller or consuming IO threads waiting. */
+    suspend fun allInBackground(): List<ReferenceImage> {
+        cachedAll()?.let { return it }
+        return catalogLoadLock.withLock {
+            cachedAll() ?: withContext(Dispatchers.IO) { all() }
+        }
+    }
 
     fun byId(id: String): ReferenceImage? = catalog().byId[id]
 
