@@ -8,7 +8,18 @@ import sys
 
 def extract(directory):
     text = (directory / "reference-ui-result.txt").read_text(encoding="utf-8")
-    starts = [int(v) for v in re.findall(r"^TotalTime:\s*(\d+)\s*$", text, re.M)]
+    # Each measured launch is followed by its cycle-specific UI markers.
+    # The separate rapid-navigation launch must not become a fourth metric.
+    launches = list(re.finditer(r"^cycle=(\d+) launch=[^\n]*", text, re.M))
+    starts = []
+    for launch in launches:
+        remainder = text[launch.end():]
+        boundary = re.search(r"^(?:cycle=|rapid_navigation_launch=)", remainder, re.M)
+        block = remainder[:boundary.start()] if boundary else remainder
+        values = re.findall(r"^TotalTime:[ \t]*(\d+)[ \t]*$", block, re.M)
+        if int(launch[1]) != len(starts) + 1 or len(values) != 1:
+            raise ValueError(f"{directory.name}: invalid numbered startup observation")
+        starts.append(int(values[0]))
     rows = re.findall(
         r"^cycle=(\d+) unique_visible=(\d+) opened=(\d+) elapsed_s=([\d.]+).*?"
         r"Total frames rendered:\s*(\d+); Janky frames:\s*(\d+).*?"

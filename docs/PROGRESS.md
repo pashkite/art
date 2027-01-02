@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0122 paired summary review repair
+
+#111 review reproduced an obsolete unscoped startup parser after adding rapid navigation. Numbered launch blocks only, fourth rapid launch excluded; seven host unittest checks and actual 164865077105 result replay exact startup [3651,2438,2755] ms, excluded 2908 ms. Original script/Monkey/frame gate unchanged. Full CI and review revalidation pending.
+
 ## 2027-01-02 개발용 통합 결정 및 ADR-0125 검증
 
 #111 후보 3759119a9fe2723ea48ce383e0b0e0eeaed17173의 PR Android (53210743283), Device (53210743277), Release (53210743263), UI screenshots (53210743286), push Android (53210736587) 모두 성공. 실제 태블릿 에뮬레이터 Home 3회, 자료실 신규 24회 스크롤/12회 상세, cold rapid 14개 카드, 강좌 목록/크로키 미리보기/모작 참조 확인. 기존 12K Monkey 추가 통과로 두 번째 ANR 이후 누적 144K 입력 무재발. ANR 원인 및 실기기 S Pen p95 10ms 미검증. 2027-01-02 소유자가 잔여 위험 기록 및 엄격한 검증 후 개발용 main 순차 병합 승인. 정식 배포 승인 아님. ADR-0118의 기존 병합 보류는 이 조건부 결정으로 갱신하되 ANR 원인 미확정 상태는 유지. 이후 head마다 CI/리뷰, main 병합 후 CI 확인, 신규 실패는 중단·진단.

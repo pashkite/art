@@ -21,3 +21,7 @@ PR #111 head 06dd8aaae4344773405eef35fb80cd448f6d47b4, release run 53181588559 /
 | A/B median (6 cycles each) | 1990.5 → 1739.5 | 81.795 → 76.72 | 250 → 250 |
 
 판정: 실제 grid 경과 중앙값 약 6.2% 감소, frame p95 중앙값 동일. 첫 A1 cold가 느리고 A2가 빨라지는 순서/시스템 warm-up 영향, 표본 적음, 양쪽 jank 98–100% 수준. 유의한 frame 개선이나 ANR 원인 해결이라고 주장하지 않는다. 실제 파일 동등성과 UI thread decode 제거 및 중복 작업 억제 근거로 B를 후보에 유지한다. 이 결과는 물리 펜 지연과 무관하다. 임시 hard-coded paired job 제거, 공통 진단 helper 및 측정 기록 보존. 기존 release workflow를 board parent 7d0adbfc03ce11ae387a18798a1558305686cc29의 정확한 blob으로 복원하고 CI 재검증. #111 이후 기존 ANR 보류 유지.
+
+### 2027-01-02 paired parser review repair
+
+A later separate rapid-navigation launch adds another `TotalTime` line. Extract only the three explicitly numbered `cycle=N launch=` blocks, reject missing/duplicate startup or cycle and preserve the existing frame, detail and success-marker checks. Seven host unittest cases pass (legacy, rapid launch, missing/duplicate time, duplicate cycle, incomplete detail, missing success marker). Replay actual targeted job 164865077105 log body excluding runner timestamp prefixes: measured 3651/2438/2755 ms, excluded 2908 ms rapid navigation. Original UI sampling unchanged. No fresh paired emulator performance claim.
