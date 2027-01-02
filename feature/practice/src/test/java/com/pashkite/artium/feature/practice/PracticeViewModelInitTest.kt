@@ -1,6 +1,12 @@
 package com.pashkite.artium.feature.practice
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pashkite.artium.core.model.PracticeSession
@@ -38,10 +44,21 @@ class PracticeViewModelInitTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun constructing_withSettingsAlreadyLoaded_doesNotCrash() {
+    fun constructing_withSettingsAlreadyLoaded_doesNotCrash() = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
         val vm = PracticeViewModel(FakePracticeRepository(), context, LoadedSettings())
-        assertThat(vm.uiState.value).isNotNull()
+        try {
+            assertThat(vm.uiState.value).isNotNull()
+            val loaded = withTimeout(20_000) { vm.uiState.first { it.referenceCatalogReady } }
+            val nude = UserSettings().showAdultNudeReferences
+            val expected = vm.images.forUse("copy", nude)
+            assertThat(loaded.copyOriginals).containsExactlyElementsIn(expected).inOrder()
+            assertThat(loaded.copyOriginalId).isEqualTo(expected.firstOrNull()?.id)
+            assertThat(loaded.croquisPreview).containsExactlyElementsIn(vm.images.forUse("croquis", nude).take(12)).inOrder()
+            assertThat(loaded.croquisRunning).isFalse()
+        } finally {
+            vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+        }
     }
 
     private class LoadedSettings : SettingsRepository {

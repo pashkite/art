@@ -55,6 +55,7 @@ data class PracticeUiState(
     val croquisPreset: CroquisPreset = CroquisPreset.STAGED_15,
     /** A few of the bundled croquis images, shown before a session starts (follows the nude setting). */
     val croquisPreview: List<com.pashkite.artium.core.content.ReferenceImage> = emptyList(),
+    val referenceCatalogReady: Boolean = false,
     val currentCroquisIndex: Int = 0,
     val croquisRemainingSeconds: Int = 30,
     val croquisPaused: Boolean = true,
@@ -101,8 +102,11 @@ class PracticeViewModel @Inject constructor(
         refreshPaperSketches()
         viewModelScope.launch {
             val nude = runCatching { settingsRepository.settings.first().showAdultNudeReferences }.getOrDefault(true)
+            // The first manifest read cannot block the UI when Practice is opened immediately.
+            images.allInBackground()
             val originals = images.forUse("copy", nude)
             _uiState.value = _uiState.value.copy(
+                referenceCatalogReady = true,
                 croquisPreview = images.forUse("croquis", nude).take(12),
                 copyOriginals = originals,
                 copyOriginalId = originals.firstOrNull()?.id,

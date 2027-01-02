@@ -23,3 +23,7 @@ frames exact: p50 1739.036→1666.137ms; p95 2566.748→2567.935ms
 (effectively unchanged); cumulative allocations 1,956,616,384→1,887,037,408.
 Cold dense rendering is still very far above 10ms. Retain for reduced
 allocation, not a universal latency claim. Android test added.
+
+## 브러시 v3 통합 (검증 대기)
+
+v3 연필·질감의 결 타일은 stamp RNG를 사용하지 않는다. private opt-in에서만 해당 RNG를 생략하며, v1/v2 연필·질감과 지우개는 기존 RNG를 유지한다. bounds-only는 결 타일을 생성하거나 그리지 않는다. v1–3 canonical viewport 및 래스터/alpha-lock/지우개 동등성 회귀를 추가하였다. 통합된 수치와 실제 S Pen 지연은 별도 검증 전에는 주장하지 않는다.
