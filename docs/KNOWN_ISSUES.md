@@ -255,3 +255,31 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0103: 선택형 derived snapshot v2는 요청 tile만 읽고 검증한다. 기존 v1은 원본 artwork 변경 없이 재생성된다. 미캐시 영역, 물리 S펜은 별도이며 32 tile 한도는 변하지 않는다.
 
 - ADR-0104: 영속 derived tile 보존은 같은 열린 source session에서 갱신 전 receipt 검증 및 bounded dirty proof가 있을 때만 가능. 오래된 receipt로 직접 다시 열거나 proof 만료 시 cold fallback. 일반 Studio 미적용.
+
+- ADR-0118: release 태블릿 Monkey seed9090 및 seed4242에서 별도 input-dispatch ANR 발생. 첫 재실행은 통과했지만 원인 미확정. 반복 증상에 대한 앱 스택 진단을 먼저 수행하고 회귀 검증 전 #111 이후 병합 보류.
+
+- ADR-0118 후속: 진단 head의 동일 tablet Monkey 총 24,000회 통과는 재현하지 못한 결과이며 원인 수정이 아님. 자료실 cold 이미지 decode의 UI thread 실행에 대한 독립 측정 대기.
+
+- ADR-0118 고정 UI 첫 실행은 스크롤 검증 실패(ANR/FATAL 없음); cold startup 프레임 지연 관측, 원인 미확정. 별도 재현 계속.
+
+- ADR-0119: stream/IO 후보 host exact parity와 할당 감소 확인, 최초 JIT parse 시간 증가 가능. Android startup 및 ANR 근본 원인/실기기 측정 미완료.
+
+- ADR-0120: grid/detail cold decode background 후보 host parity 및 Android CI/고정 UI 성공. 동일 runner 비교 frame p95 중앙값 불변. 다른 화면 동기 decode 남음. 기존 ANR 원인과 물리 S Pen 목표 미확정.
+
+- ADR-0121: board per-card lazy 후보 CI 5개 성공 및 uncached app test task 성공(개별 XML 미확인). 전체 board JSON 로딩 및 id 중복 검사 O(n)은 남음. 실제 장시간 대형 보드/ANR 원인 및 실기기 지연 미확정.
+
+- ADR-0122: 동일 runner paired 비교 12 cold/96 scroll/48 detail 성공, grid elapsed median 81.795→76.72s, per-cycle frame p95 median 250→250ms, 높은 jank와 순서 효과. 실제 별도 targeted cold startup 최대 6406ms. ANR 이후 원래 Monkey 96K 성공은 원인 해결 증거 아님. 임시 CI job 제거, 기존 release gate 복원 후 재검증. 병합 보류 및 물리 S Pen 미확인.
+
+- ADR-0123: manifest/홈 및 lesson thumbnail candidate host parity 성공, Android native/실제 화면 대기. Async completion까지 기존 fallback, 다른 sync callers 남음. 108K 이후에도 ANR 원인 미확정. 물리 S Pen 미검증.
+
+- ADR-0124: cold 자료실 진입 및 레슨 reference IO 분리 후보 CI 대기. 다른 동기 Course/Practice load 남음. 120K 원래 Monkey 성공 후에도 ANR 원인 미확정, 실제 펜 별도.
+
+- ADR-0125: 강좌/비시간제 연습 후보 host course exact 확인, Android CI/실제 화면 대기. 시간제 croquis active pose 동기 decode 및 타이머 준비성 남음. 132K 기존 Monkey 통과 후에도 ANR 원인 미확정, 물리 S Pen 미검증.
+
+- ADR-0125 verified 2027-01-02: actual Android/Device/Release/screenshots and untimed UI passed; 144K original tablet Monkey events after ANR without recurrence are not proof of root-cause repair. Physical S Pen and dense frame performance unresolved.
+
+## 2027-01-02 잔여 ANR 위험 / 개발용 main 한정 통합 결정
+
+두 실제 tablet input-dispatch ANR (seed9090, seed4242)의 근본 원인은 미확정이다. 최신 #111 3759119a9fe2723ea48ce383e0b0e0eeaed17173에서 Android/Device/Release/UI/push CI 5개 모두 성공, 기존 tablet Monkey 누적 144K 무재발은 해결 증거가 아니다. 실제 target UI frame p95 300ms, GPU 측정 제한과 높은 에뮬레이터 jank; 물리 S Pen 10ms 미확정. 소유자는 이 잔여 위험 기록 후 검증된 개발용 main 단계별 병합만 승인했다. 정식 배포 금지, 신규 ANR/회귀 시 중단 및 진단, 기존 테스트/추적 유지. 기존 문서의 병합 보류 문구는 위 조건부 결정으로 대체하나 문제 해결 표시는 하지 않는다.
+
+- ADR-0122 review repair: paired summary previously counted the separate rapid launch. Numbered startup extraction fix tested against actual successful diagnostic output and malformed fixtures. No new paired emulator run; ANR cause and physical latency unresolved.

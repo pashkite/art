@@ -67,5 +67,10 @@ if grep -A 2 "FATAL EXCEPTION" smoke-logcat.txt | grep -q "Process: $PKG" || gre
   grep -A 40 -E "FATAL EXCEPTION|ANR in $PKG" smoke-logcat.txt | head -120 | sed -E 's#^.*AndroidRuntime: ##' | retrace_section
   FAIL=1
 fi
+# Diagnostic capture is deliberately after the pass/fail decision. It cannot
+# turn a failed run into a pass or alter the monkey seeds, event count or timing.
+if [ "$FAIL" -ne 0 ] && { grep -qF "NOT RESPONDING: $PKG" smoke-monkey.txt || grep -qF "ANR in $PKG" smoke-logcat.txt; }; then
+  bash .github/scripts/capture-smoke-anr.sh "$MAPPING" || true
+fi
 [ "$FAIL" -eq 0 ] && echo "Smoke test passed: launch + monkey seeds ($SEEDS) x $EVENTS events without crash or ANR."
 exit "$FAIL"

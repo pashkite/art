@@ -176,7 +176,7 @@ class SparseTileBrushTest {
         open(a).use { old->open(b).use { next->
             val slow=SparseTileBrushEngine(old,boundsOnlyDiscovery=false)
             val fast=SparseTileBrushEngine(next,boundsOnlyDiscovery=true)
-            for(version in 1..2) for((i,type) in types.withIndex()) {
+            for(version in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION) for((i,type) in types.withIndex()) {
                 val x=if(i%3==0) 247f else if(i%3==1) 39_918f else 45f
                 val y=x
                 val original=stroke(type,x,y,"bounds-$version-$i")
@@ -198,13 +198,40 @@ class SparseTileBrushTest {
         } }
         val target=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
         try {
-            val row=stroke(BrushType.PENCIL,20f,20f).let { it.copy(style=it.style.copy(sizePx=30f)) }
-            val actual=mutableListOf<Triple<Float,Float,Float>>();val only=mutableListOf<Triple<Float,Float,Float>>()
-            StrokeRasterizer.renderStroke(target,row,onStampBounds={ x,y,r->actual+=Triple(x,y,r) })
-            target.eraseColor(0)
-            StrokeRasterizer.renderStroke(target,row,boundsOnly=true,onStampBounds={x,y,r->only+=Triple(x,y,r)})
-            assertEquals(actual,only);assertTrue(actual.isNotEmpty())
-            val pixels=IntArray(128*128);target.getPixels(pixels,0,128,0,0,128,128);assertTrue(pixels.all { it==0 })
+            for(version in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION) for(type in listOf(BrushType.PENCIL,BrushType.TEXTURE)) {
+                val row=stroke(type,20f,20f).let { it.copy(style=it.style.copy(sizePx=30f,brushVersion=version)) }
+                for(lock in listOf(false,true)) {
+                    val actual=mutableListOf<Triple<Float,Float,Float>>();val only=mutableListOf<Triple<Float,Float,Float>>()
+                    target.eraseColor(0x80334455.toInt())
+                    StrokeRasterizer.renderStroke(target,row,alphaLock=lock,onStampBounds={ x,y,r->actual+=Triple(x,y,r) })
+                    target.eraseColor(0x80334455.toInt())
+                    val before=IntArray(128*128);target.getPixels(before,0,128,0,0,128,128)
+                    StrokeRasterizer.renderStroke(target,row,alphaLock=lock,boundsOnly=true,onStampBounds={x,y,r->only+=Triple(x,y,r)})
+                    assertEquals(actual,only);assertTrue(actual.isNotEmpty())
+                    val pixels=IntArray(128*128);target.getPixels(pixels,0,128,0,0,128,128);assertArrayEquals(before,pixels)
+                }
+            }
         } finally { target.recycle() }
     }
+    @Test @org.robolectric.annotation.Config(sdk=[35])
+    fun skippingUnusedRngPreservesPencilTextureAndEraserPixelsAcrossVersions() {
+        val a=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+        val b=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+        try {
+            for(version in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION)
+                for(type in listOf(BrushType.PENCIL,BrushType.TEXTURE))
+                    for(eraser in listOf(false,true)) for(lock in listOf(false,true)) {
+                        val row=stroke(type,20f,20f).let {
+                            it.copy(style=it.style.copy(sizePx=30f,brushVersion=version,isEraser=eraser))
+                        }
+                        a.eraseColor(0x80334455.toInt());b.eraseColor(0x80334455.toInt())
+                        StrokeRasterizer.renderStroke(a,row,alphaLock=lock,skipUnusedStampRng=false)
+                        StrokeRasterizer.renderStroke(b,row,alphaLock=lock,skipUnusedStampRng=true)
+                        val p=IntArray(128*128);val q=IntArray(p.size)
+                        a.getPixels(p,0,128,0,0,128,128);b.getPixels(q,0,128,0,0,128,128)
+                        assertArrayEquals(p,q)
+                    }
+        } finally { a.recycle();b.recycle() }
+    }
+
 }
