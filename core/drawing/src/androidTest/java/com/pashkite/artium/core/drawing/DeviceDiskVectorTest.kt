@@ -420,6 +420,15 @@ class DeviceDiskVectorTest {
             assertTrue(runCatching { DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true,boundIdentity=wrong).close() }.isFailure)
             assertTrue(runCatching { DiskVectorStrokeStore.open(vector,lineartOnly=true,historyEnabled=true).close() }.isFailure)
             assertArrayEquals(rawRaster,raster.readBytes());assertArrayEquals(rawVector,vector.readBytes())
+            // Keep the SQLite magic intact but damage the first B-tree page type.
+            val damagedVector=rawVector.copyOf().apply { this[100]=0x7f.toByte() }
+            val corruptVector=File(dir,"corrupt.avdb").apply { writeBytes(damagedVector) }
+            assertTrue(runCatching { DiskVectorStrokeStore.inspectBoundIdentity(corruptVector) }.isFailure)
+            assertTrue(corruptVector.isFile)
+            assertArrayEquals(damagedVector,corruptVector.readBytes())
+            assertTrue(runCatching { DiskVectorStrokeStore.open(corruptVector,lineartOnly=true,historyEnabled=true,boundIdentity=vId).close() }.isFailure)
+            assertTrue(corruptVector.isFile)
+            assertArrayEquals(damagedVector,corruptVector.readBytes())
             SparseTileJournal.open(raster,40_000,40_000,premultiplied=true,boundIdentity=rId).use {
                 val actual=IntArray(SparseTileJournal.PIXELS)
                 it.readRegion(layer,0,0,256,256,actual);assertArrayEquals(payload,actual)
@@ -1013,7 +1022,7 @@ class DeviceDiskVectorTest {
             open(a).use { old->open(b).use { next->
                 val slow=SparseTileBrushEngine(old,boundsOnlyDiscovery=false)
                 val fast=SparseTileBrushEngine(next,boundsOnlyDiscovery=true)
-                for(version in 1..2) for((i,type) in types.withIndex()) {
+                for(version in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION) for((i,type) in types.withIndex()) {
                     val x=if(i%2==0) 247f else 39_918f;val y=x
                     val pts=listOf(Vec2(x,y),Vec2(x+24,y+12))
                     val row=record().copy(strokeId="bounds-$version-$i",layerId="0",rawPoints=pts.mapIndexed { index,p ->
@@ -1159,7 +1168,7 @@ class DeviceDiskVectorTest {
         try {
             val base=record()
             val types=listOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER)
-            val rows=(1..2).flatMap { version->types.mapIndexed { i,type->
+            val rows=(1..StrokeRasterizer.CURRENT_BRUSH_VERSION).flatMap { version->types.mapIndexed { i,type->
                 val pts=base.renderedPoints.map { Vec2(it.x+i*14,it.y+i*5) }
                 base.copy(strokeId="rng-$version-$i",layerId="rng",
                     rawPoints=pts.mapIndexed {j,p->RawStylusPoint(p.x,p.y,j*10L,.5f,.3f,.6f,StylusToolType.STYLUS)},

@@ -21,3 +21,11 @@ Cumulative thread allocations 266409752→255317344,
 266458344→255287216, 266393368→255308640 bytes, ~11MB less each.
 Android instrumentation parity added; CI pending. Actual pen-display
 latency and dense cold composition remain separate unverified goals.
+
+2027-01-01 integration with ADR-0117: preserve version 1/2 and version 3
+rendering; return after bounds emission before grain stamping and avoid
+allocating the version-3 GrainStamper during discovery. Expand the existing
+native and instrumentation journal comparisons to versions 1–3; add
+pencil/texture bounds-only alpha-lock and canonical version-3 vector crop,
+history and reopen regressions. The earlier benchmark above used the
+pre-integration renderer; new integration tests are pending.

@@ -95,9 +95,15 @@ fun HomeDashboardScreen(
     val recommended = remember(ui.isLoaded, progress) { viewModel.getDailyRecommendedLessons() }
 
     val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(androidx.compose.ui.platform.LocalContext.current)
+    val catalog = rememberLearningReferenceCatalog(images)
     val next = recommended.firstOrNull()
-    val nextImage = remember(next?.id) { next?.let { images.forLesson(it.id, showAdultNude = false).firstOrNull() } }
-    val warmupImage = remember { images.forUse("croquis", showAdultNude = false).randomOrNull() }
+    val nextImage = remember(images, catalog, next?.id) {
+        next?.let { lesson -> catalog?.firstOrNull { lesson.id in it.lessonIds && !it.adultNudity } }
+    }
+    // Pick once when the catalog arrives, independently of the current recommended lesson.
+    val warmupImage = remember(images, catalog) {
+        catalog?.filter { "croquis" in it.uses && !it.adultNudity }?.randomOrNull()
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -201,7 +207,7 @@ private fun HomeImageCard(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val bmp = remember(image?.id) { image?.let { images.bitmap(it, 720) } }
+    val bmp = rememberLearningReferenceBitmap(images, image, 720)
     Column(
         modifier
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
@@ -522,8 +528,11 @@ internal fun LessonThumbnail(
             // Small thumbnails need heavier lines than the full-size diagram to stay readable.
             DiagramCanvas(diagram, Modifier.fillMaxSize().padding(4.dp), strokeScale = 2.4f)
         } else {
-            val img = remember(lesson.id) { images.forLesson(lesson.id, showAdultNude = false).firstOrNull() }
-            val thumb = remember(lesson.id) { img?.let { images.bitmap(it, 240) } }
+            val catalog = rememberLearningReferenceCatalog(images)
+            val img = remember(images, catalog, lesson.id) {
+                catalog?.firstOrNull { lesson.id in it.lessonIds && !it.adultNudity }
+            }
+            val thumb = rememberLearningReferenceBitmap(images, img, 240)
             thumb?.let {
                 androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }

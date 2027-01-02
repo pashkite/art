@@ -59,6 +59,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -109,6 +110,27 @@ fun PracticeHubScreen(
     }
 }
 
+private data class PracticeReferenceBitmap(val bitmap: android.graphics.Bitmap?, val loading: Boolean)
+
+@Composable
+private fun rememberPracticeReferenceBitmap(
+    image: com.pashkite.artium.core.content.ReferenceImage?,
+    viewModel: PracticeViewModel,
+    maxSide: Int,
+): PracticeReferenceBitmap {
+    val library = viewModel.images
+    var result by remember(library, image, maxSide) {
+        val cached = image?.let { library.cachedBitmap(it, maxSide) }
+        mutableStateOf(PracticeReferenceBitmap(cached, image != null && cached == null))
+    }
+    LaunchedEffect(library, image, maxSide) {
+        if (image != null && result.loading) {
+            result = PracticeReferenceBitmap(library.bitmapInBackground(image, maxSide), false)
+        }
+    }
+    return result
+}
+
 @Composable
 private fun ReferenceImageView(
     image: com.pashkite.artium.core.content.ReferenceImage?,
@@ -118,8 +140,16 @@ private fun ReferenceImageView(
     flip: Boolean = false,
     alpha: Float = 1f,
     grid: Boolean = false,
+    timedPose: Boolean = false,
 ) {
-    val bmp = remember(image?.id) { image?.let { viewModel.images.bitmap(it, 1280) } }
+    // Timed croquis keeps the existing synchronous pose contract until the
+    // timer can wait for explicit image readiness at each transition.
+    val reference = if (timedPose) {
+        PracticeReferenceBitmap(remember(image?.id) { image?.let { viewModel.images.bitmap(it, 1280) } }, false)
+    } else {
+        rememberPracticeReferenceBitmap(image, viewModel, 1280)
+    }
+    val bmp = reference.bitmap
     Box(modifier = modifier.background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
         if (bmp != null) {
             Image(
@@ -135,7 +165,7 @@ private fun ReferenceImageView(
                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (flip) -1f else 1f },
             )
         } else {
-            Text("자료 이미지가 없습니다", modifier = Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodySmall)
+            Text(if (reference.loading) "자료 이미지 불러오는 중" else "자료 이미지가 없습니다", modifier = Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodySmall)
         }
         if (grid) GridOverlay(Modifier.fillMaxSize())
     }
@@ -227,8 +257,8 @@ private fun CroquisTabContent(ui: PracticeUiState, viewModel: PracticeViewModel)
                     )
                 }
             }
-            Button(onClick = { viewModel.startCroquis() }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (ui.croquisFinished) "다시 시작 (${ui.croquisPreset.labelKo})" else "시작 (${ui.croquisPreset.labelKo})")
+            Button(onClick = { viewModel.startCroquis() }, enabled = ui.referenceCatalogReady, modifier = Modifier.fillMaxWidth()) {
+                Text(if (!ui.referenceCatalogReady) "자료 목록 불러오는 중" else if (ui.croquisFinished) "다시 시작 (${ui.croquisPreset.labelKo})" else "시작 (${ui.croquisPreset.labelKo})")
             }
             if (ui.croquisFinished) {
                 Text("수고했어요. 방금 그린 그림은 아래에서 원본과 비교해 볼 수 있습니다.", style = MaterialTheme.typography.bodyMedium)
@@ -237,7 +267,7 @@ private fun CroquisTabContent(ui: PracticeUiState, viewModel: PracticeViewModel)
                 Text("이런 자료가 나옵니다", style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(preview, key = { it.id }) { img ->
-                        val thumb = remember(img.id) { viewModel.images.bitmap(img, 240) }
+                        val thumb = rememberPracticeReferenceBitmap(img, viewModel, 240).bitmap
                         Box(Modifier.size(width = 84.dp, height = 112.dp).background(androidx.compose.ui.graphics.Color(0xFFF4EFE8))) {
                             thumb?.let { Image(it.asImageBitmap(), contentDescription = img.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
@@ -261,7 +291,7 @@ private fun CroquisTabContent(ui: PracticeUiState, viewModel: PracticeViewModel)
                 val wide = maxWidth > maxHeight
                 val ref: @Composable (Modifier) -> Unit = { m ->
                     Box(m) {
-                        ReferenceImageView(image, viewModel, Modifier.fillMaxSize())
+                        ReferenceImageView(image, viewModel, Modifier.fillMaxSize(), timedPose = true)
                         if (ui.croquisRunning) {
                             Surface(
                                 color = androidx.compose.ui.graphics.Color(0xCC1E1F22),
@@ -304,7 +334,7 @@ private fun CopyStudyTabContent(ui: PracticeUiState, viewModel: PracticeViewMode
         Text("모작 원본 고르기 · ${ui.copyOriginals.size}점", style = MaterialTheme.typography.titleSmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(ui.copyOriginals, key = { it.id }) { img ->
-                val thumb = remember(img.id) { viewModel.images.bitmap(img, 240) }
+                val thumb = rememberPracticeReferenceBitmap(img, viewModel, 240).bitmap
                 val selected = img.id == ui.copyOriginalId
                 Box(
                     Modifier
