@@ -1,5 +1,7 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- 2027-01-02 개발용 main 통합: ADR-0125 실제 강좌/크로키 preview/모작 reference, Android/Device/Release/UI 및 기존 Monkey 성공. 소유자 잔여 ANR 위험 기록 조건부 승인에 따라 #111부터 #112–124 순차 검증·리뷰·병합. 이전 보류 지시를 이 조건으로 갱신. 신규 ANR/회귀 발생 시 원인 진단 및 중단; 테스트 완화 금지. 정식 배포와 normal Studio 용량 확대 금지, S Pen 실측 10ms 미완. 다음 stage에도 진단/실제 UI 최적화 및 위험 기록 보존.
+
 - ADR-0125: 강좌·크로키 preview·모작 full/thumbnail 및 기존 3+1 cold/24 scroll/12 detail 실검증, Practice initial state 및 Course native CI. 이후 ANR 재현 및 원인 증거 우선, timed pose 준비성 없이 변경하지 않음.
 
 - ADR-0124: 실제 Compose 레슨 참고 이미지 key 전환/원본 URL과 네 번째 cold 자료실 진입, 기존 CI/Monkey 확인. ANR 근본 원인 미확정.

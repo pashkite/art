@@ -267,3 +267,7 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0124: cold 자료실 진입 및 레슨 reference IO 분리 후보 CI 대기. 다른 동기 Course/Practice load 남음. 120K 원래 Monkey 성공 후에도 ANR 원인 미확정, 실제 펜 별도.
 
 - ADR-0125: 강좌/비시간제 연습 후보 host course exact 확인, Android CI/실제 화면 대기. 시간제 croquis active pose 동기 decode 및 타이머 준비성 남음. 132K 기존 Monkey 통과 후에도 ANR 원인 미확정, 물리 S Pen 미검증.
+
+## 2027-01-02 잔여 ANR 위험 / 개발용 main 한정 통합 결정
+
+두 실제 tablet input-dispatch ANR (seed9090, seed4242)의 근본 원인은 미확정이다. 최신 #111 3759119a9fe2723ea48ce383e0b0e0eeaed17173에서 Android/Device/Release/UI/push CI 5개 모두 성공, 기존 tablet Monkey 누적 144K 무재발은 해결 증거가 아니다. 실제 target UI frame p95 300ms, GPU 측정 제한과 높은 에뮬레이터 jank; 물리 S Pen 10ms 미확정. 소유자는 이 잔여 위험 기록 후 검증된 개발용 main 단계별 병합만 승인했다. 정식 배포 금지, 신규 ANR/회귀 시 중단 및 진단, 기존 테스트/추적 유지. 기존 문서의 병합 보류 문구는 위 조건부 결정으로 대체하나 문제 해결 표시는 하지 않는다.

@@ -1,5 +1,9 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 개발용 통합 결정 및 ADR-0125 검증
+
+#111 후보 3759119a9fe2723ea48ce383e0b0e0eeaed17173의 PR Android (53210743283), Device (53210743277), Release (53210743263), UI screenshots (53210743286), push Android (53210736587) 모두 성공. 실제 태블릿 에뮬레이터 Home 3회, 자료실 신규 24회 스크롤/12회 상세, cold rapid 14개 카드, 강좌 목록/크로키 미리보기/모작 참조 확인. 기존 12K Monkey 추가 통과로 두 번째 ANR 이후 누적 144K 입력 무재발. ANR 원인 및 실기기 S Pen p95 10ms 미검증. 2027-01-02 소유자가 잔여 위험 기록 및 엄격한 검증 후 개발용 main 순차 병합 승인. 정식 배포 승인 아님. ADR-0118의 기존 병합 보류는 이 조건부 결정으로 갱신하되 ANR 원인 미확정 상태는 유지. 이후 head마다 CI/리뷰, main 병합 후 CI 확인, 신규 실패는 중단·진단.
+
 ## 2027-01-02 ADR-0125 강좌/비시간제 연습
 
 ADR-0124 Android CI 5개 및 actual rapid cold 자료실 진입 14 cards, 3 Home/24 scroll/12 detail 성공, 원래 tablet 12K 추가 통과(ANR 이후 132K). CourseCatalog stream/IO와 Practice catalog/untimed preview/copy bitmap 후보, 실제 398 complete records/20 track filters exact, 8×24 concurrent read1/caller0. Native/타겟 UI 검증 대기. Croquis active timed 렌더/타이머 불변.
