@@ -851,3 +851,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 - 선택형 bound UUID·durable receipt·renderer ABI/SDK·SHA256, 최대32 canonical tile, stale/foreign/corrupt 거부, healthy close 저장. Native108 PASS; AndroidTest compile PASS.
 - 실제 100K 24pt/10K hotspot previously rendered 4 views(16 tiles) 3회 reopen, exact pixels, full baseline 4.46–4.80s→29.89–30.25ms. 첫 복원 21–26ms, 나머지 .56–6.96ms, save47.77ms/4.19MB. 물리 pen/미표시 영역 cold 아님.
 - 이전 #112 reverse 100K p95 2.54→1.53/2.73→1.35s 확인, 10K p95 first-order bias 명시. Adjacent union p95 inconsistent, full revert.
+
+## 2026-12-29 lazy exact derived vector tile snapshot (ADR-0103)
+- 선택형 v2 작은 체크섬 index + tile별 SHA256, 요청 영역만 읽기, payload 손상 tile만 재렌더, 미방문 tile 보존 및 새 sidecar index 갱신. Native API35 111 PASS; 실기기 미검증.
+- 최종 실제 100K 24pt/10K hotspot 3회 reopen: 첫 7.58/9.04/8.67ms, 총 24.43/29.87/29.47ms (cold 4.70/5.38/5.07s), 12개 view 모두 exact. 앞선 동시 compile run 첫 14.39/8.06/12.02ms였으므로 항상 10ms 미만이라고 주장하지 않음. 저장22.54ms/4,195,272B, AndroidTest 직접 compile PASS.

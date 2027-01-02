@@ -41,4 +41,19 @@ class VectorTileSnapshotTest {
         assertArrayEquals(byteArrayOf(1,2,3),foreign.readBytes())
         assertThrows(java.util.concurrent.CancellationException::class.java){VectorTileSnapshot.load(path,stamp.copy(sequence=8)){false}}
     }
+
+    @Test fun lazyIndexChecksOnlyRequestedPayloadAndCorruptTileCannotPoisonOtherTile() {
+        val stamp=VectorTileSnapshot.Stamp(UUID.randomUUID(),1,UUID.randomUUID(),ByteArray(32){7})
+        val a=VectorTileSnapshot.Entry(VectorTileSnapshot.Key("v",0,0,512,512),IntArray(256*256){-1})
+        val b=VectorTileSnapshot.Entry(VectorTileSnapshot.Key("v",1,0,512,512),IntArray(256*256){0xff334455.toInt()})
+        val file=File(folder.root,"lazy.vtc")
+        VectorTileSnapshot.save(file,stamp,listOf(a,b))
+        java.io.RandomAccessFile(file,"rw").use { r->
+            r.seek(r.length()-100);val v=r.readByte();r.seek(r.length()-100);r.writeByte(v.toInt() xor 1)
+        }
+        val index=VectorTileSnapshot.readIndex(file,stamp)
+        assertArrayEquals(a.pixels,index.read(a.key){true}!!.pixels)
+        assertThrows(IllegalArgumentException::class.java){index.read(b.key){true}}
+        assertArrayEquals(a.pixels,index.read(a.key){true}!!.pixels)
+    }
 }

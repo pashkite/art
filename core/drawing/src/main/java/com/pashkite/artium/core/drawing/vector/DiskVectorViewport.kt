@@ -175,6 +175,10 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         }
     }
     private var snapshotAttempted=false
+    private var snapshotRevision=-1L
+    private var snapshotIndex:VectorTileSnapshot.Index?=null
+    private var snapshotDirty=false
+    private val rejectedSnapshotKeys=HashSet<VectorTileSnapshot.Key>()
     internal var lastRestoredSnapshotTiles=0
         private set
     private fun snapshotStamp():VectorTileSnapshot.Stamp? {
@@ -186,39 +190,70 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         return VectorTileSnapshot.Stamp(id,receipt.sequence,receipt.nonce,abi)
     }
 
-    private fun restoreSnapshot(revision:Long,state:Long,isCurrent:()->Boolean) {
-        if(snapshotAttempted) return
+    private fun restoreSnapshot(revision:Long,state:Long,layer:String,left:Int,top:Int,width:Int,height:Int,
+                                docW:Int,docH:Int,isCurrent:()->Boolean) {
         val path=snapshotFile ?: return
         if(cacheTiles==0) return
-        val stamp=snapshotStamp() ?: return
-        snapshotAttempted=true
-        val entries=try { VectorTileSnapshot.load(path,stamp,isCurrent) }
-        catch(cancel:java.util.concurrent.CancellationException) { snapshotAttempted=false;throw cancel }
-        catch(_:Exception) { return }
-        ensureCurrent(isCurrent)
-        for(entry in entries.takeLast(minOf(cacheTiles,VectorTileSnapshot.MAX_TILES))) {
-            val k=entry.key
-            val key=Key(k.layer,k.col,k.row,k.docW,k.docH)
-            val content=TilePixels(entry.pixels,entry.pixels.all { it==0 },compactCache)
-            publish(key,Tile(content,revision,state),cache[key])
-            lastRestoredSnapshotTiles++
+        if(!snapshotAttempted) {
+            val stamp=snapshotStamp() ?: return
+            snapshotAttempted=true;snapshotRevision=revision
+            snapshotIndex=try { VectorTileSnapshot.readIndex(path,stamp) } catch(_:Exception) { null }
+        }
+        // An edit/undo/redo invalidates all saved tiles, even if the local
+        // history state would otherwise permit runtime tile reuse.
+        if(snapshotRevision!=revision) { snapshotIndex=null;rejectedSnapshotKeys.clear();return }
+        val index=snapshotIndex ?: return
+        for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
+            ensureCurrent(isCurrent)
+            val key=Key(layer,col,row,docW,docH)
+            if(cache.containsKey(key)) continue
+            // Unknown layer IDs are not staged on disk; use normal rendering.
+            val diskKey=try {VectorTileSnapshot.Key(layer,col,row,docW,docH)} catch(_:IllegalArgumentException){continue}
+            if(!index.contains(diskKey) || diskKey in rejectedSnapshotKeys) continue
+            val entry=try { index.read(diskKey,isCurrent) }
+            catch(cancel:java.util.concurrent.CancellationException) { throw cancel }
+            catch(_:Exception) { rejectedSnapshotKeys+=diskKey;continue }
+            if(entry!=null) {
+                val content=TilePixels(entry.pixels,entry.pixels.all { it==0 },compactCache)
+                publish(key,Tile(content,revision,state),null)
+                lastRestoredSnapshotTiles++
+            }
         }
     }
 
-    /** Worker-owned derived snapshot. Never serialize stale revision tiles or
-     * overwrite source data. Failure of this optional cache cannot fail close. */
+    /** Worker-owned derived snapshot. If this session only read an existing
+     * valid snapshot, preserve its unvisited tiles without rewriting it. */
     internal fun persistCurrentTiles():Boolean=synchronized(store) {
         val path=snapshotFile ?: return@synchronized false
         val stamp=snapshotStamp() ?: return@synchronized false
         val revision=store.currentRevision();val state=store.currentRenderState()
+        if(!snapshotDirty && snapshotRevision==revision && snapshotIndex!=null) return@synchronized true
         val eligible=cache.entries.filter { (_,tile)->tile.revision==revision && tile.state==state }
             .takeLast(minOf(cacheTiles,VectorTileSnapshot.MAX_TILES))
         if(eligible.isEmpty()) return@synchronized false
         try {
-            val entries=eligible.map { (key,tile)->
+            val newest=eligible.map { (key,tile)->
                 VectorTileSnapshot.Entry(VectorTileSnapshot.Key(key.layer,key.col,key.row,key.docW,key.docH),tile.content.fullPixels())
             }
-            VectorTileSnapshot.save(path,stamp,entries)
+            // Retain valid unvisited snapshot tiles from the same receipt,
+            // behind the current MRU tiles, within the same 32-tile disk cap.
+            val prior=ArrayList<VectorTileSnapshot.Entry>()
+            val index=snapshotIndex
+            if(index!=null && snapshotRevision==revision) {
+                val newestKeys=newest.mapTo(HashSet()) { it.key }
+                val budget=minOf(cacheTiles,VectorTileSnapshot.MAX_TILES)-newest.size
+                if(budget>0) for(key in index.keys.toList().asReversed()) {
+                    if(key in newestKeys || key in rejectedSnapshotKeys) continue
+                    val entry=try {index.read(key){true}} catch(_:Exception){null}
+                    if(entry!=null) prior+=entry
+                    if(prior.size>=budget) break
+                }
+            }
+            VectorTileSnapshot.save(path,stamp,prior.asReversed()+newest)
+            // Publication replaces the file: discard offsets into the previous index.
+            snapshotIndex=try {VectorTileSnapshot.readIndex(path,stamp)} catch(_:Exception){null}
+            snapshotAttempted=true;snapshotRevision=revision;rejectedSnapshotKeys.clear()
+            snapshotDirty=false
             true
         } catch(_:Exception) { false }
     }
@@ -480,7 +515,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         }
         lastNativeReadBytes+=rendered.readBytes
-        return Tile(rendered.content,revision,state).also { publish(key,it,old) }
+        return Tile(rendered.content,revision,state).also { publish(key,it,old);if(snapshotFile!=null) snapshotDirty=true }
     }
 
     private data class RenderedContent(val content:TilePixels,val readBytes:Long)
@@ -693,7 +728,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheRevision=revision
             cacheState=store.currentRenderState()
         }
-        restoreSnapshot(revision,cacheState,isCurrent)
+        restoreSnapshot(revision,cacheState,layer,left,top,width,height,documentWidth,documentHeight,isCurrent)
         lastRenderedTiles=0;lastParallelTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
@@ -743,6 +778,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                         parallelAllocations+=part.allocations
                         parallelClears+=part.cleared
                         publish(pair[j],tile,null)
+                        if(snapshotFile!=null) snapshotDirty=true
                         accept(pair[j],tile)
                     }
                     lastRenderedTiles+=2;lastParallelTiles+=2;i+=2

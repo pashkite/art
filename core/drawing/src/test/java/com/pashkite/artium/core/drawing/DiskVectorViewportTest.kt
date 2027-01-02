@@ -779,4 +779,58 @@ class DiskVectorViewportTest {
             assertArrayEquals(cacheBytes,snapshot.readBytes())
         }
     }
+
+    @Test fun lazyBoundSnapshotRestoresOnlyRequestedTilesAndFallsBackOnCorruptPayload() {
+        val path=File(dir.root,"lazy-source.avdb");val snapshot=File(dir.root,"lazy.vtc");val id=java.util.UUID.randomUUID()
+        val records=List(240) {i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*35
+            stroke("lazy-$i",listOf(Vec2(x,y),Vec2(x+61,y+42)),0x90224466,BrushType.INK_PEN,12f)
+        }
+        fun read(v:DiskVectorViewport,x:Int,y:Int,w:Int,h:Int)=v.render("v",x,y,w,h,1024,1024).let {b->
+            try {IntArray(w*h).also{NativeRasterPixels.read(b,it,w)}} finally { b.recycle() }
+        }
+        lateinit var expected:IntArray
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            s.append(records)
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            expected=read(v,0,0,512,512);assertTrue(v.persistCurrentTiles())
+        }
+        val cacheBefore=snapshot.readBytes()
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            read(v,0,0,256,256);assertEquals(1,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+            assertTrue(v.persistCurrentTiles());assertArrayEquals(cacheBefore,snapshot.readBytes()) // no rewrite on merely restored view
+            assertArrayEquals(expected,read(v,0,0,512,512));assertEquals(4,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+        }
+        java.io.RandomAccessFile(snapshot,"rw").use { f->f.seek(f.length()-100);val b=f.readByte();f.seek(f.length()-100);f.writeByte(b.toInt() xor 1)}
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use { s->
+            val v=DiskVectorViewport(s,cacheTiles=32,compactCache=true,snapshotFile=snapshot)
+            assertArrayEquals(expected,read(v,0,0,512,512));assertEquals(3,v.lastRestoredSnapshotTiles);assertEquals(1,v.lastRenderedTiles)
+        }
+    }
+    @Test fun lazySnapshotRetainsUnvisitedTilesAfterNewViewAndRefreshesIndex() {
+        val path=File(dir.root,"retain.avdb");val snapshot=File(dir.root,"retain.vtc");val id=java.util.UUID.randomUUID()
+        fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,2048,1024).let {b->
+            try {IntArray(256*256).also{NativeRasterPixels.read(b,it,256)}} finally {b.recycle()}
+        }
+        lateinit var old:IntArray
+        DiskVectorStrokeStore.create(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            s.append(listOf(stroke("first",listOf(Vec2(12f,12f),Vec2(180f,180f)),0xff112233L),
+                stroke("second",listOf(Vec2(530f,12f),Vec2(730f,180f)),0xff332211L)))
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            old=read(v,0);read(v,512);assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            // Neither old tile was visited; add a new tile at the same receipt.
+            read(v,1024);assertEquals(1,v.lastRenderedTiles);assertTrue(v.persistCurrentTiles())
+            assertArrayEquals(old,read(v,0));assertEquals(0,v.lastRenderedTiles)
+        }
+        DiskVectorStrokeStore.open(path,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            assertArrayEquals(old,read(v,0));read(v,512);read(v,1024)
+            assertEquals(3,v.lastRestoredSnapshotTiles);assertEquals(0,v.lastRenderedTiles)
+        }
+    }
+
 }

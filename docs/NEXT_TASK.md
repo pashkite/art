@@ -431,3 +431,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 - Test zero-copy compressed prefix staging and exact faster bounds-only discovery separately; compare dense/seam and single tile with byte-identical journals and bounded allocation. Do not relax validation or durability.
 
 - ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.
+
+- ADR-0103: 선택형 v2 lazy snapshot Android CI 확인, 실제 100K 재개 첫 화면과 전 화면 latency 별도 측정. 미방문 cold 영역 렌더는 다음 병목.
