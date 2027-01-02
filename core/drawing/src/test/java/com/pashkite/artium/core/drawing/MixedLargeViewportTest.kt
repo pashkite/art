@@ -1052,4 +1052,19 @@ class MixedLargeViewportTest {
             try {assertArrayEquals(expected,pixels(b))} finally {b.recycle()}
         }
     }
+
+    @Test fun boundMixedDerivedVectorSnapshotIsOptInAndReopensExactComposite() {
+        val path=File(folder.root,"snapshot-mixed.mixlab")
+        lateinit var expected:IntArray
+        BoundMixedDocument.create(path,40_000,40_000,ordered=true,persistVectorTiles=true).use { d->
+            d.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){0xff998877.toInt()})))
+            val row=stroke("cached-line","lineart",0xff334455,0)
+            d.appendVector(listOf(row))
+            val b=d.render(originX,originY,w,h);try { expected=pixels(b) } finally { b.recycle() }
+        }
+        assertTrue(File(path,"vector.vtc").isFile)
+        BoundMixedDocument.open(path,persistVectorTiles=true).use { d->
+            val b=d.render(originX,originY,w,h);try {assertArrayEquals(expected,pixels(b))} finally { b.recycle() }
+        }
+    }
 }

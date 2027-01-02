@@ -39,6 +39,7 @@ internal class MixedLargeViewport(
     partialScratchClear:Boolean=true,
     reuseVectorOutputBuffers:Boolean=true,
     parallelVectorColdTiles:Boolean=false,
+    vectorSnapshotFile:java.io.File?=null,
 ) {
     sealed interface Source {
         data class Raster(val layerId: Long): Source
@@ -68,7 +69,7 @@ internal class MixedLargeViewport(
         private const val MAX_PIXELS=1024L*1024
         private const val MAX_LAYERS=4096
     }
-    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends,compactCache=compactVectorCache,cropNativeTransfer=cropNativeTransfer,tightColdTransfer=tightColdTransfer,partialScratchClear=partialScratchClear,reuseOutputBuffers=reuseVectorOutputBuffers,parallelColdTiles=parallelVectorColdTiles)
+    private val viewport=DiskVectorViewport(vector,replayAppends=replayVectorAppends,compactCache=compactVectorCache,cropNativeTransfer=cropNativeTransfer,tightColdTransfer=tightColdTransfer,partialScratchClear=partialScratchClear,reuseOutputBuffers=reuseVectorOutputBuffers,parallelColdTiles=parallelVectorColdTiles,snapshotFile=vectorSnapshotFile)
     internal val retainedVectorTileCount get()=viewport.retainedTileCount
     internal val retainedVectorTileWeight get()=viewport.retainedTileWeight
     internal var lastSourcesRendered=0
@@ -157,6 +158,8 @@ internal class MixedLargeViewport(
     }
 
     /** The caller binds the intended stores; only layout dimensions and referenced raster IDs are known here. */
+    internal fun persistVectorTiles()=viewport.persistCurrentTiles()
+
     fun render(layout:MixedLayerLayout,left:Int,top:Int,width:Int,height:Int,
                background:Int=0,isCurrent:()->Boolean={true}):Bitmap {
         val frozen=layout.detached()

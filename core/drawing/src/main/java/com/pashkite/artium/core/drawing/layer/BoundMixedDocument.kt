@@ -24,11 +24,12 @@ internal class BoundMixedDocument private constructor(
     binding:Binding,
     private val actionLog:MixedActionIntentLog?,
     parallelVectorColdTiles:Boolean=false,
+    vectorSnapshotFile:File?=null,
 ):Closeable {
     private val owner=Thread.currentThread()
     private var closed=false
     private var poisoned=false
-    private val viewport=CachedMixedViewport(raster,vector,verifiedStoreIds=binding.rasterId to binding.vectorId,parallelVectorColdTiles=parallelVectorColdTiles)
+    private val viewport=CachedMixedViewport(raster,vector,verifiedStoreIds=binding.rasterId to binding.vectorId,parallelVectorColdTiles=parallelVectorColdTiles,vectorSnapshotFile=vectorSnapshotFile)
     private val brush=SparseTileBrushEngine(raster)
     // Worker-owned private pair: only this wrapper mutates either store. Cache
     // the verified receipts and inspect precisely the store that committed.
@@ -119,8 +120,11 @@ internal class BoundMixedDocument private constructor(
     }
     override fun close() {
         check(!closed && Thread.currentThread()===owner);closed=true
-        if(poisoned) raster.abandonRecoveryIndexWrite()
-        try { actionLog?.close() } finally { try { vector.close() } finally { try { raster.close() } finally { layout.close() } } }
+        try {
+            if(poisoned) raster.abandonRecoveryIndexWrite() else viewport.persistVectorTiles()
+        } finally {
+            try { actionLog?.close() } finally { try { vector.close() } finally { try { raster.close() } finally { layout.close() } } }
+        }
     }
 
     private data class Binding(val documentId:UUID,val rasterId:UUID,val vectorId:UUID,val width:Int,val height:Int,val format:Int) {
@@ -174,7 +178,7 @@ internal class BoundMixedDocument private constructor(
         }
 
         /** Only a new caller-owned directory; binding published last. */
-        fun create(path:File,width:Int,height:Int,coordinated:Boolean=true,ordered:Boolean=false,parallelVectorColdTiles:Boolean=false):BoundMixedDocument {
+        fun create(path:File,width:Int,height:Int,coordinated:Boolean=true,ordered:Boolean=false,parallelVectorColdTiles:Boolean=false,persistVectorTiles:Boolean=false):BoundMixedDocument {
             require(path.extension=="mixlab" && !path.exists() && !Files.isSymbolicLink(path.toPath()))
             require(path.absoluteFile.parentFile?.isDirectory==true)
             val binding=Binding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),width,height,if(ordered) 4 else if(coordinated) 3 else 2)
@@ -194,7 +198,7 @@ internal class BoundMixedDocument private constructor(
                     MixedLayerLayout.Entry("line","선화",vectorId="lineart"))))
                 layout=l
                 if(binding.coordinated) actions=MixedActionIntentLog.create(fixed(path,"actions.amj"),binding.actionIdentity(),receiptState(r,v))
-                val result=BoundMixedDocument(r,v,l,binding,actions,parallelVectorColdTiles)
+                val result=BoundMixedDocument(r,v,l,binding,actions,parallelVectorColdTiles,if(persistVectorTiles) File(path,"vector.vtc") else null)
                 publishBinding(fixed(path,"binding.amb"),binding)
                 return result
             } catch(t:Throwable) {
@@ -206,7 +210,7 @@ internal class BoundMixedDocument private constructor(
 
         /** Validate both identities under the layout lock before either writable
          * store is opened; a wrong pair cannot trigger raster tail recovery. */
-        fun open(path:File,parallelVectorColdTiles:Boolean=false):BoundMixedDocument {
+        fun open(path:File,parallelVectorColdTiles:Boolean=false,persistVectorTiles:Boolean=false):BoundMixedDocument {
             directory(path)
             val bindingPath=fixed(path,"binding.amb")
             val binding=readBinding(bindingPath)
@@ -237,7 +241,7 @@ internal class BoundMixedDocument private constructor(
                     r.acceptRecoveredTail()
                 }
                 if(binding.coordinated) actions=MixedActionIntentLog.open(actionPath,binding.actionIdentity(),receiptState(r,v))
-                return BoundMixedDocument(r,v,layout,binding,actions,parallelVectorColdTiles)
+                return BoundMixedDocument(r,v,layout,binding,actions,parallelVectorColdTiles,if(persistVectorTiles) File(path,"vector.vtc") else null)
             } catch(t:Throwable) {
                 raster?.abandonRecoveryIndexWrite()
                 try { actions?.close() } finally { try { vector?.close() } finally { try { raster?.close() } finally { layout.close() } } }
