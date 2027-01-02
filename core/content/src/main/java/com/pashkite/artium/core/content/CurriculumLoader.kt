@@ -7,6 +7,10 @@ import com.pashkite.artium.core.model.Lesson
 import com.pashkite.artium.core.model.Skill
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -117,19 +121,22 @@ class CurriculumLoader @Inject constructor(
     @Volatile
     private var cached: BundledCurriculum? = null
 
+    /** Cold bundled JSON parsing must not occupy the UI thread. Cached bundles return immediately. */
+    suspend fun loadInBackground(): BundledCurriculum = cached ?: withContext(Dispatchers.IO) { load() }
+
     fun load(): BundledCurriculum {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
-            val lessons = ArtiumJson.decodeFromString<List<Lesson>>(readAsset("curriculum/lessons.json"))
-            val exercises = ArtiumJson.decodeFromString<List<Exercise>>(readAsset("curriculum/exercises.json"))
-            val skills = ArtiumJson.decodeFromString<List<Skill>>(readAsset("curriculum/skills.json"))
-            val demos = ArtiumJson.decodeFromString<List<DemoStrokeSequence>>(readAsset("curriculum/demos.json"))
-            val diagrams = ArtiumJson.decodeFromString<List<DiagramSpec>>(readAsset("curriculum/diagrams.json"))
-            val manifest = ArtiumJson.decodeFromString<List<ContentAssetManifestEntry>>(readAsset("curriculum/assets_manifest.json"))
+            val lessons = decodeAsset<List<Lesson>>("curriculum/lessons.json")
+            val exercises = decodeAsset<List<Exercise>>("curriculum/exercises.json")
+            val skills = decodeAsset<List<Skill>>("curriculum/skills.json")
+            val demos = decodeAsset<List<DemoStrokeSequence>>("curriculum/demos.json")
+            val diagrams = decodeAsset<List<DiagramSpec>>("curriculum/diagrams.json")
+            val manifest = decodeAsset<List<ContentAssetManifestEntry>>("curriculum/assets_manifest.json")
             // Optional: lessons stay fully usable offline without any reference list.
             val references = runCatching {
-                ArtiumJson.decodeFromString<List<LessonReference>>(readAsset("curriculum/references.json"))
+                decodeAsset<List<LessonReference>>("curriculum/references.json")
             }.getOrDefault(emptyList())
 
             return BundledCurriculum(
@@ -147,6 +154,7 @@ class CurriculumLoader @Inject constructor(
         }
     }
 
-    private fun readAsset(path: String): String =
-        context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    @OptIn(ExperimentalSerializationApi::class)
+    private inline fun <reified T> decodeAsset(path: String): T =
+        context.assets.open(path).use { ArtiumJson.decodeFromStream<T>(it) }
 }

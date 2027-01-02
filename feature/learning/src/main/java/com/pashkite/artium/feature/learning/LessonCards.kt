@@ -60,14 +60,15 @@ import kotlinx.coroutines.delay
 fun LessonReferencesCard(references: List<com.pashkite.artium.core.content.LessonReference>) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(androidx.compose.ui.platform.LocalContext.current)
+    val catalog = rememberLearningReferenceCatalog(images)
     Card(modifier = Modifier.fillMaxWidth().testTag("lesson_references")) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("참고 자료", style = MaterialTheme.typography.titleSmall)
             Text("공식 공개 자료에서 라이선스를 확인한 작품입니다. 그림은 앱에 들어 있어 인터넷 없이 보이고, 원본 열기만 인터넷이 필요합니다.", style = MaterialTheme.typography.labelSmall)
             references.forEach { ref ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val img = remember(ref.id) { images.byId(ref.id) }
-                    val bmp = remember(ref.id) { img?.let { images.bitmap(it, 960) } }
+                    val img = remember(images, catalog, ref.id) { catalog?.firstOrNull { it.id == ref.id } }
+                    val bmp = rememberLearningReferenceBitmap(images, img, 960)
                     if (bmp != null) {
                         androidx.compose.foundation.Image(
                             bitmap = bmp.asImageBitmap(),

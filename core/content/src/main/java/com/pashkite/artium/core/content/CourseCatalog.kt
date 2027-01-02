@@ -3,6 +3,12 @@ package com.pashkite.artium.core.content
 import android.content.Context
 import com.pashkite.artium.core.model.ArtiumJson
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One external course page (link only — nothing of the course is bundled), PRODUCT_SPEC §87.
@@ -36,12 +42,22 @@ class CourseCatalog(private val context: Context) {
     @Volatile
     private var cached: List<CourseLink>? = null
 
+    private val loadLock = Mutex()
+
+    fun cachedAll(): List<CourseLink>? = cached
+
+    suspend fun allInBackground(): List<CourseLink> {
+        cachedAll()?.let { return it }
+        return loadLock.withLock { cachedAll() ?: withContext(Dispatchers.IO) { all() } }
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
     fun all(): List<CourseLink> {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
             val list = runCatching {
-                context.assets.open(ASSET).bufferedReader().use { ArtiumJson.decodeFromString<List<CourseLink>>(it.readText()) }
+                context.assets.open(ASSET).use { ArtiumJson.decodeFromStream<List<CourseLink>>(it) }
             }.getOrDefault(emptyList())
             cached = list
             return list
