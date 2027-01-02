@@ -701,4 +701,51 @@ class DiskVectorViewportTest {
             }
         }
     }
+
+    @Test fun privateColdPairsPreserveExactTilesAndCancellation() {
+        val records=List(360) { i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*26
+            stroke("pair-$i",listOf(Vec2(x,y),Vec2(x+61,y+42),Vec2(x+75,y+58)),
+                0x90224466,listOf(BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER,BrushType.ROUND_BRUSH)[i%4],12f)
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"parallel.avdb"),lineartOnly=true).use { store->
+            store.append(records)
+            for(compact in listOf(false,true)) {
+                val base=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,compactCache=compact)
+                val fast=DiskVectorViewport(store,cacheTiles=32,prefetchColdTiles=false,compactCache=compact,parallelColdTiles=true)
+                fun read(v:DiskVectorViewport,current:()->Boolean={true}):IntArray {
+                    val b=v.render("v",0,0,512,512,1024,1024,current)
+                    return try { IntArray(512*512).also { NativeRasterPixels.read(b,it,512) } } finally { b.recycle() }
+                }
+                val owner=Thread.currentThread()
+                val expected=read(base)
+                assertArrayEquals(expected,read(fast){assertSame(owner,Thread.currentThread());true})
+                assertEquals(4,fast.lastParallelTiles)
+                assertArrayEquals(expected,read(fast));assertEquals(0,fast.lastParallelTiles);assertEquals(0,fast.lastRenderedTiles)
+                val cancelled=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=true)
+                var checks=0
+                assertThrows(java.util.concurrent.CancellationException::class.java) {
+                    read(cancelled) { assertSame(owner,Thread.currentThread());++checks<48 }
+                }
+                assertArrayEquals(expected,read(cancelled))
+            }
+        }
+    }
+
+    @Test fun parallelColdPairsAlsoMatchAdmittedPrefetchedUnion() {
+        val records=List(180) { i->
+            val x=30f+(i%15)*28;val y=30f+(i/15)*31
+            stroke("prefetch-par-$i",listOf(Vec2(x,y),Vec2(x+50,y+40)),0x80334455,BrushType.PENCIL,9f)
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"parallel-union.avdb"),lineartOnly=true).use { store->
+            store.append(records)
+            val old=DiskVectorViewport(store,cacheTiles=0,parallelColdTiles=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0,parallelColdTiles=true)
+            fun read(v:DiskVectorViewport)=v.render("v",0,0,512,512,1024,1024).let { b->
+                try { IntArray(512*512).also {NativeRasterPixels.read(b,it,512)} } finally { b.recycle() }
+            }
+            assertArrayEquals(read(old),read(fast))
+            assertEquals(180,fast.lastPrefetchedRecords);assertEquals(4,fast.lastParallelTiles)
+        }
+    }
 }

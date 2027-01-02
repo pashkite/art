@@ -1185,4 +1185,60 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","unused deterministic stamp seed skip canonical pixels identical including grain")
         } finally { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
     }
+
+    @Test fun deviceParallelColdTilesMatchSequentialPagesAndCancellation() {
+        val file=File(context.cacheDir,"cold-pair-"+UUID.randomUUID()+".avdb")
+        try {
+            val base=record()
+            val types=listOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER)
+            val rows=List(320) { i->
+                val x=15f+(i%20)*25;val y=15f+(i/20)*27
+                val pts=listOf(Vec2(x,y),Vec2(x+42,y+36),Vec2(x+67,y+45))
+                base.copy(strokeId="parallel-$i",layerId="pair",
+                    rawPoints=pts.mapIndexed {j,p->RawStylusPoint(p.x,p.y,j*10L,.5f,.3f,.6f,StylusToolType.STYLUS)},
+                    renderedPoints=pts,style=base.style.copy(brushType=types[i%4],brushVersion=if(i%3==0) 1 else 2))
+            }
+            DiskVectorStrokeStore.create(file,lineartOnly=true).use { store->
+                store.append(rows)
+                val old=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false)
+                val fast=DiskVectorViewport(store,cacheTiles=32,prefetchColdTiles=false,parallelColdTiles=true)
+                val owner=Thread.currentThread()
+                val expected=old.render("pair",0,0,512,512,1024,1024).consume()
+                val actual=fast.render("pair",0,0,512,512,1024,1024){assertSame(owner,Thread.currentThread());true}.consume()
+                assertArrayEquals(expected,actual);assertEquals(4,fast.lastParallelTiles)
+                assertArrayEquals(expected,fast.render("pair",0,0,512,512,1024,1024).consume())
+                assertEquals(0,fast.lastParallelTiles)
+                val cancelled=DiskVectorViewport(store,cacheTiles=0,prefetchColdTiles=false,parallelColdTiles=true)
+                var checks=0
+                assertTrue(runCatching { cancelled.render("pair",0,0,512,512,1024,1024){++checks<40}.recycle() }.exceptionOrNull()
+                    is java.util.concurrent.CancellationException)
+                assertArrayEquals(expected,cancelled.render("pair",0,0,512,512,1024,1024).consume())
+            }
+            Log.i("ArtiumDeviceTest","bounded parallel cold vector pages and cancellation exact canonical pixels")
+        } finally { file.delete();File(file.path+"-wal").delete();File(file.path+"-shm").delete() }
+    }
+
+    @Test fun deviceBoundMixedParallelColdOptInReopensExactComposite() {
+        val path=File(context.cacheDir,"parallel-"+UUID.randomUUID()+".mixlab")
+        try {
+            val base=record()
+            val rows=List(320) { i->
+                val x=15f+(i%20)*25;val y=15f+(i/20)*27
+                val pts=listOf(Vec2(x,y),Vec2(x+42,y+36),Vec2(x+67,y+45))
+                base.copy(strokeId="mixed-parallel-$i",layerId="lineart",
+                    rawPoints=pts.mapIndexed {j,p->RawStylusPoint(p.x,p.y,j*10L,.5f,.3f,.6f,StylusToolType.STYLUS)},
+                    renderedPoints=pts)
+            }
+            lateinit var expected:IntArray
+            BoundMixedDocument.create(path,40_000,40_000,ordered=true).use { d->
+                d.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){0xffaa9988.toInt()})))
+                d.appendVector(rows)
+                expected=d.render(0,0,512,512).consume()
+            }
+            BoundMixedDocument.open(path,parallelVectorColdTiles=true).use { d->
+                assertArrayEquals(expected,d.render(0,0,512,512).consume())
+            }
+            Log.i("ArtiumDeviceTest","bound mixed parallel cold opt-in reopened exact composite")
+        } finally { path.deleteRecursively() }
+    }
 }

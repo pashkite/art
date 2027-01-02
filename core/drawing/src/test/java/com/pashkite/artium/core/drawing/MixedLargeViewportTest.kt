@@ -1029,4 +1029,27 @@ class MixedLargeViewportTest {
         assertArrayEquals(byteArrayOf(1,2,3),File(ordered,"actions.amj").readBytes())
         assertArrayEquals(stable,rasterPath.readBytes())
     }
+
+    @Test fun boundMixedOptInParallelColdVectorReopenMatchesSequentialComposite() {
+        val path=File(folder.root,"parallel.mixlab")
+        val rows=List(320) { i->
+            val x=15f+(i%20)*25;val y=15f+(i/20)*27
+            val pts=listOf(Vec2(x,y),Vec2(x+42,y+36),Vec2(x+67,y+45))
+            StrokeRecord("pair-$i","lineart",pts.mapIndexed { j,p ->
+                RawStylusPoint(p.x,p.y,j*8L,.7f,.3f,.4f,StylusToolType.STYLUS)
+            },pts,StrokeStyle("brush_ink_gpen",BrushType.INK_PEN,brushVersion=2,colorArgb=0x80334455,sizePx=7f),
+                isVector=true,createdAtMs=i.toLong())
+        }
+        var expected=IntArray(0)
+        BoundMixedDocument.create(path,40_000,40_000,ordered=true).use { d ->
+            d.commitRaster(listOf(SparseTileJournal.Edit(SparseTileJournal.Key(0,0,0),IntArray(SparseTileJournal.PIXELS){0xffaa9988.toInt()})))
+            d.appendVector(rows)
+            val b=d.render(0,0,512,512)
+            try {expected=pixels(b)} finally {b.recycle()}
+        }
+        BoundMixedDocument.open(path,parallelVectorColdTiles=true).use { d->
+            val b=d.render(0,0,512,512)
+            try {assertArrayEquals(expected,pixels(b))} finally {b.recycle()}
+        }
+    }
 }

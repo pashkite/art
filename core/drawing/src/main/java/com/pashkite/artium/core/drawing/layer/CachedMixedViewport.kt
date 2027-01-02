@@ -26,8 +26,9 @@ internal class CachedMixedViewport(
     private val retainProvableDirtyFrames:Boolean=true,
     private val memoizeDirtyProof:Boolean=true,
     verifiedStoreIds:Pair<java.util.UUID,java.util.UUID>?=null,
+    parallelVectorColdTiles:Boolean=false,
 ) {
-    private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends,verifiedStoreIds=verifiedStoreIds)
+    private val renderer=MixedLargeViewport(raster,vector,cacheVectorAdmission=reuseOverlap,replayVectorAppends=replayVectorAppends,verifiedStoreIds=verifiedStoreIds,parallelVectorColdTiles=parallelVectorColdTiles)
     private data class Region(val x:Int,val y:Int,val w:Int,val h:Int) {
         val right get()=x+w
         val bottom get()=y+h

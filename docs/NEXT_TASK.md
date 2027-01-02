@@ -4,6 +4,8 @@
 
 - 2027-01-02 개발용 main 통합: ADR-0125 실제 강좌/크로키 preview/모작 reference, Android/Device/Release/UI 및 기존 Monkey 성공. 소유자 잔여 ANR 위험 기록 조건부 승인에 따라 #111부터 #112–124 순차 검증·리뷰·병합. 이전 보류 지시를 이 조건으로 갱신. 신규 ANR/회귀 발생 시 원인 진단 및 중단; 테스트 완화 금지. 정식 배포와 normal Studio 용량 확대 금지, S Pen 실측 10ms 미완. 다음 stage에도 진단/실제 UI 최적화 및 위험 기록 보존.
 
+- ADR-0125 Android/Device/Release/UI 정상, actual course/croquis preview/copy 검증 완료. ANR 이후 144K 재발 없음에도 원인 미확정; 병합은 검증과 사용자 결정 이후. timed pose 및 실제 S Pen 별도.
+
 - ADR-0125: 강좌·크로키 preview·모작 full/thumbnail 및 기존 3+1 cold/24 scroll/12 detail 실검증, Practice initial state 및 Course native CI. 이후 ANR 재현 및 원인 증거 우선, timed pose 준비성 없이 변경하지 않음.
 
 - ADR-0124: 실제 Compose 레슨 참고 이미지 key 전환/원본 URL과 네 번째 cold 자료실 진입, 기존 CI/Monkey 확인. ANR 근본 원인 미확정.
@@ -43,6 +45,12 @@
 
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
 - 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
+
+## 2026-12-29 최신 인계: bounded cold tile parallel
+
+- ADR-0101 2 helper private opt-in, 100K actual dense cold p95 2.68→1.37–1.45s, exact pixels. 기존 10ms 물리 목표와 별개.
+- 다음: adjacent pair union streamed once(중복 DB decode reduction), current receipt 기반 derived disk tile cache / cold revisit, global history separate. 실제 Android parity·main 순차 검증 우선.
+
 
 ## 2026-12-29 최신 인계: deterministic seed skip
 

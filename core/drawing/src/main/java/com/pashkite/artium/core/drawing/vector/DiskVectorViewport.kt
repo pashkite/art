@@ -58,7 +58,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                                   private val fastNativePixels:Boolean=true,
                                   private val prefetchColdTiles:Boolean=true,
                                   private val compactCache:Boolean=false,
-                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true) {
+                                  private val cropNativeTransfer:Boolean=true, private val tightColdTransfer:Boolean=true, private val partialScratchClear:Boolean=true,private val reuseOutputBuffers:Boolean=true,private val skipUnusedStampRng:Boolean=true,private val parallelColdTiles:Boolean=false) {
     companion object { internal const val SIDE=256 }
     private data class Key(val layer:String,val col:Int,val row:Int,val docW:Int,val docH:Int)
     private data class PixelRect(val left:Int,val top:Int,val right:Int,val bottom:Int) {
@@ -181,6 +181,8 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
     internal var lastScratchClearPixels=0L
         private set
     internal var lastNativeReadBytes=0L
+        private set
+    internal var lastParallelTiles=0
         private set
     internal var lastRenderedTiles = 0
         private set
@@ -406,17 +408,47 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         }
         lastRenderedTiles++
-        // Keep rendering origin invariant across edits (a new wide stroke must not change
-        // AA of old strokes elsewhere). Only the SQL query margin uses the layer bound.
-        val apron=VectorViewportAdmission.MARGIN
         val queryMargin=layerMargins.getOrPut(key.layer) { store.lineartMargin(key.layer) }
-        val x0=(left-apron).coerceAtLeast(0);val y0=(top-apron).coerceAtLeast(0)
-        val x1=(left+w+apron).coerceAtMost(key.docW);val y1=(top+h+apron).coerceAtMost(key.docH)
         val candidates=DiskVectorStrokeStore.Box(left-queryMargin,top-queryMargin,left+w+queryMargin,top+h+queryMargin)
-        var work:Bitmap?=null
         val cursor=if(replayAppends && old!=null) store.appendCursorSince(old.revision,key.layer,candidates) else null
         val seed=if(cursor!=null) checkNotNull(old).content.fullPixels() else null
         if(seed!=null) lastReplayedTiles++
+        val rendered=renderTileContent(key,scratch,queryMargin,seed,old?.content,isCurrent) { paint ->
+            if(prefetched!=null && seed==null) {
+                prefetched.forEach { paint(it.record,it.reach,it.bounds) }
+            } else {
+                var token: DiskVectorStrokeStore.PageToken?=cursor
+                do {
+                    ensureCurrent(isCurrent)
+                    val page=store.read(key.layer,candidates,token,memo)
+                    page.records.forEach { stroke ->
+                        ensureCurrent(isCurrent)
+                        val margin=VectorViewportAdmission.requireSupported(stroke)
+                        paint(stroke,margin,StrokeBounds.of(stroke.renderedPoints,margin.toFloat()))
+                    }
+                    token=page.next
+                } while(token!=null)
+            }
+        }
+        lastNativeReadBytes+=rendered.readBytes
+        return Tile(rendered.content,revision,state).also { publish(key,it,old) }
+    }
+
+    private data class RenderedContent(val content:TilePixels,val readBytes:Long)
+
+    /** Native render only: all database/cache work is owned by the calling worker.
+     * The optional cold-pair workers use their own scratch and immutable records. */
+    private fun renderTileContent(key:Key,scratch:Scratch,queryMargin:Int,seed:IntArray?,
+                                  previous:TilePixels?,isCurrent:()->Boolean,
+                                  feed:((StrokeRecord,Int,StrokeBounds?)->Unit)->Unit):RenderedContent {
+        val left=key.col*SIDE;val top=key.row*SIDE
+        val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
+        // Canonical origin unchanged for sequential and parallel rendering.
+        val apron=VectorViewportAdmission.MARGIN
+        val x0=(left-apron).coerceAtLeast(0);val y0=(top-apron).coerceAtLeast(0)
+        val x1=(left+w+apron).coerceAtMost(key.docW);val y1=(top+h+apron).coerceAtMost(key.docH)
+        var work:Bitmap?=null
+        var nativeReadBytes=0L
         val pixels=if(compactCache) scratch.cropBuffer(w<SIDE || h<SIDE) else IntArray(SIDE*SIDE)
         val fullSample=PixelRect(0,0,SIDE,SIDE)
         var sample=fullSample
@@ -464,24 +496,10 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     StrokeRasterizer.renderStroke(target,stroke,transform=transform,stampCenterBounds=centers,skipUnusedStampRng=skipUnusedStampRng)
                 }
             }
-            if(prefetched!=null && seed==null) {
-                prefetched.forEach { paint(it.record,it.reach,it.bounds) }
-            } else {
-                var token: DiskVectorStrokeStore.PageToken?=cursor
-                do {
-                    ensureCurrent(isCurrent)
-                    val page=store.read(key.layer,candidates,token,memo)
-                    page.records.forEach { stroke ->
-                        ensureCurrent(isCurrent)
-                        val margin=VectorViewportAdmission.requireSupported(stroke)
-                        paint(stroke,margin,StrokeBounds.of(stroke.renderedPoints,margin.toFloat()))
-                    }
-                    token=page.next
-                } while(token!=null)
-            }
+            feed(::paint)
             work?.let { bitmap ->
                 val narrow=painted?.takeIf { proof && it.width.toLong()*it.height*2L<=w.toLong()*h }
-                lastNativeReadBytes+=if(narrow!=null) {
+                nativeReadBytes+=if(narrow!=null) {
                     sample=narrow
                     scratch.readCrop(bitmap,pixels,left-x0+narrow.left,top-y0+narrow.top,narrow.width,narrow.height,fastNativePixels,bucketed=true)
                 } else if(cropNativeTransfer) scratch.readCrop(bitmap,pixels,left-x0,top-y0,w,h,fastNativePixels)
@@ -492,8 +510,97 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             }
         }
         ensureCurrent(isCurrent)
-        val content=if(work==null && seed!=null) checkNotNull(old).content else TilePixels(pixels,work==null,compactCache,borrowed=compactCache,sample=sample)
-        return Tile(content,revision,state).also { publish(key,it,old) }
+        val content=if(work==null && seed!=null) checkNotNull(previous) else TilePixels(pixels,work==null,compactCache,borrowed=compactCache,sample=sample)
+        return RenderedContent(content,nativeReadBytes)
+    }
+
+    private data class ColdResult(val content:RenderedContent,val allocations:Int,val cleared:Long)
+    private data class ColdBatchPage(val records:List<Candidate>,val done:Boolean)
+    private data class ColdPairResult(val tiles:List<ColdResult>)
+
+    private fun completelyCold(key:Key):Boolean =
+        !cache.containsKey(key) && (!historyReuse || !priorStates.containsKey(StateKey(key,cacheState)))
+
+    /** Bounded two independent cold tiles. Store owner alone reads ordered pages;
+     * each worker owns its native pixels; one queued page per tile. No writable DB
+     * connection or cache is passed to workers, and pair publication stays ordered.
+     * Caller cancellation is polled by the owner, never called on helper threads. */
+    private fun coldPair(keys:List<Key>,memo:DiskVectorStrokeStore.DecodeMemo,isCurrent:()->Boolean,
+                         prefetched:List<Candidate>?):ColdPairResult {
+        require(keys.size==2 && keys.all(::completelyCold))
+        val margins=keys.map { key->layerMargins.getOrPut(key.layer){store.lineartMargin(key.layer)} }
+        val executor=java.util.concurrent.Executors.newFixedThreadPool(2)
+        val cancelled=java.util.concurrent.atomic.AtomicBoolean(false)
+        val queues=List(2) { java.util.concurrent.ArrayBlockingQueue<ColdBatchPage>(1) }
+        val futures=ArrayList<java.util.concurrent.Future<ColdResult>>(2)
+        fun workerCurrent()=!cancelled.get() && !Thread.currentThread().isInterrupted
+        fun result(f:java.util.concurrent.Future<ColdResult>):ColdResult {
+            while(true) {
+                ensureCurrent(isCurrent)
+                try { return f.get(10,java.util.concurrent.TimeUnit.MILLISECONDS) }
+                catch(_:java.util.concurrent.TimeoutException) { }
+                catch(e:java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+            }
+        }
+        try {
+            for(i in keys.indices) futures+=executor.submit(java.util.concurrent.Callable {
+                Scratch().use { scratch ->
+                    val content=renderTileContent(keys[i],scratch,margins[i],null,null,::workerCurrent) { paint ->
+                        if(prefetched!=null) prefetched.forEach { paint(it.record,it.reach,it.bounds) }
+                        else {
+                            while(true) {
+                                ensureCurrent(::workerCurrent)
+                                val page=queues[i].poll(10,java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                                page.records.forEach { paint(it.record,it.reach,it.bounds) }
+                                if(page.done) break
+                            }
+                        }
+                    }
+                    ColdResult(content,scratch.allocations,scratch.clearedPixels)
+                }
+            })
+            if(prefetched==null) {
+                val tokens=arrayOfNulls<DiskVectorStrokeStore.PageToken>(2)
+                val done=BooleanArray(2)
+                while(done.any { !it }) {
+                    for(i in keys.indices) if(!done[i]) {
+                        ensureCurrent(isCurrent)
+                        val key=keys[i]
+                        val left=key.col*SIDE;val top=key.row*SIDE
+                        val w=minOf(SIDE,key.docW-left);val h=minOf(SIDE,key.docH-top)
+                        val m=margins[i]
+                        val box=DiskVectorStrokeStore.Box(left-m,top-m,left+w+m,top+h+m)
+                        val page=store.read(key.layer,box,tokens[i],memo,pageByteBudget=1024*1024)
+                        val batch=ColdBatchPage(page.records.map { stroke ->
+                            ensureCurrent(isCurrent)
+                            val reach=VectorViewportAdmission.requireSupported(stroke)
+                            Candidate(stroke,reach,StrokeBounds.of(stroke.renderedPoints,reach.toFloat()))
+                        },page.next==null)
+                        while(!queues[i].offer(batch,10,java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                            ensureCurrent(isCurrent)
+                            if(futures[i].isDone) { result(futures[i]);error("Cold tile worker ended early") }
+                        }
+                        tokens[i]=page.next;done[i]=batch.done
+                    }
+                }
+            }
+            val results=futures.map(::result)
+            ensureCurrent(isCurrent)
+            return ColdPairResult(results)
+        } finally {
+            cancelled.set(true)
+            futures.forEach { if(!it.isDone) it.cancel(true) }
+            executor.shutdownNow()
+            // Join before releasing ownership. Workers only see immutable pages,
+            // but their native scratch must always be released, including failures.
+            var interrupted=false
+            try {
+                while(!executor.isTerminated) {
+                    try { executor.awaitTermination(100,java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    catch(_:InterruptedException) { interrupted=true }
+                }
+            } finally { if(interrupted) Thread.currentThread().interrupt() }
+        }
     }
 
     private fun ensureCurrent(isCurrent: () -> Boolean) {
@@ -537,7 +644,7 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
             cacheRevision=revision
             cacheState=store.currentRenderState()
         }
-        lastRenderedTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
+        lastRenderedTiles=0;lastParallelTiles=0;lastReplayedTiles=0;lastHistoryTiles=0;lastNativeReadBytes=0;lastScratchClearPixels=0
         lastPrefetchedRecords=0;lastPrefetchFallback=false
         lastDecodedRecords=0;lastReusedRecords=0
         val memo=store.newDecodeMemo(decodeMemoBytes)
@@ -554,10 +661,11 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
         val scratch=shared ?: Scratch()
         val allocationsBefore=scratch.allocations
         val clearsBefore=scratch.clearedPixels
+        var parallelAllocations=0
+        var parallelClears=0L
         try {
-            for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE) {
-                ensureCurrent(isCurrent)
-                val tile=tile(Key(layer,col,row,documentWidth,documentHeight),scratch,memo,isCurrent,prefetched)
+            fun accept(key:Key,tile:Tile) {
+                val col=key.col;val row=key.row
                 if(fullPixels!=null) copyTile(tile,col,row,fullPixels,view)
                 else tile.content.ink?.let { ink ->
                     val doc=PixelRect(col*SIDE+ink.left,row*SIDE+ink.top,col*SIDE+ink.right,row*SIDE+ink.bottom)
@@ -567,9 +675,34 @@ internal class DiskVectorViewport(private val store: DiskVectorStrokeStore, priv
                     }
                 }
             }
+            val keys=ArrayList<Key>()
+            for(row in top/SIDE..(top+height-1)/SIDE) for(col in left/SIDE..(left+width-1)/SIDE)
+                keys+=Key(layer,col,row,documentWidth,documentHeight)
+            var i=0
+            while(i<keys.size) {
+                ensureCurrent(isCurrent)
+                val key=keys[i]
+                if(parallelColdTiles && i+1<keys.size && completelyCold(key) && completelyCold(keys[i+1])
+                    && (prefetched==null || prefetched.size>=128)) {
+                    val pair=listOf(key,keys[i+1])
+                    val rendered=coldPair(pair,memo,isCurrent,prefetched)
+                    for(j in 0..1) {
+                        val part=rendered.tiles[j]
+                        val tile=Tile(part.content.content,cacheRevision,cacheState)
+                        lastNativeReadBytes+=part.content.readBytes
+                        parallelAllocations+=part.allocations
+                        parallelClears+=part.cleared
+                        publish(pair[j],tile,null)
+                        accept(pair[j],tile)
+                    }
+                    lastRenderedTiles+=2;lastParallelTiles+=2;i+=2
+                } else {
+                    accept(key,tile(key,scratch,memo,isCurrent,prefetched));i++
+                }
+            }
         } finally {
-            lastScratchAllocations=scratch.allocations-allocationsBefore
-            lastScratchClearPixels=scratch.clearedPixels-clearsBefore
+            lastScratchAllocations=scratch.allocations-allocationsBefore+parallelAllocations
+            lastScratchClearPixels=scratch.clearedPixels-clearsBefore+parallelClears
             if(shared==null) scratch.close()
         }
         ensureCurrent(isCurrent)

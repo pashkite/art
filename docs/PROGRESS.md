@@ -8,6 +8,10 @@
 
 #111 후보 3759119a9fe2723ea48ce383e0b0e0eeaed17173의 PR Android (53210743283), Device (53210743277), Release (53210743263), UI screenshots (53210743286), push Android (53210736587) 모두 성공. 실제 태블릿 에뮬레이터 Home 3회, 자료실 신규 24회 스크롤/12회 상세, cold rapid 14개 카드, 강좌 목록/크로키 미리보기/모작 참조 확인. 기존 12K Monkey 추가 통과로 두 번째 ANR 이후 누적 144K 입력 무재발. ANR 원인 및 실기기 S Pen p95 10ms 미검증. 2027-01-02 소유자가 잔여 위험 기록 및 엄격한 검증 후 개발용 main 순차 병합 승인. 정식 배포 승인 아님. ADR-0118의 기존 병합 보류는 이 조건부 결정으로 갱신하되 ANR 원인 미확정 상태는 유지. 이후 head마다 CI/리뷰, main 병합 후 CI 확인, 신규 실패는 중단·진단.
 
+## 2027-01-02 ADR-0125 검증 결과
+
+Android/Device/Release/UI/push Android CI 5개 성공. 실제 course list, croquis preview, copy reference, rapid 14 cards, 3×70 visible 및 24 scroll/12 detail 확인. Tablet Monkey 총 144K 재발 없음. ANR 원인 및 실제 S Pen 미확정; 후속 엔진 stage는 별도 CI/review 필요.
+
 ## 2027-01-02 ADR-0125 강좌/비시간제 연습
 
 ADR-0124 Android CI 5개 및 actual rapid cold 자료실 진입 14 cards, 3 Home/24 scroll/12 detail 성공, 원래 tablet 12K 추가 통과(ANR 이후 132K). CourseCatalog stream/IO와 Practice catalog/untimed preview/copy bitmap 후보, 실제 398 complete records/20 track filters exact, 8×24 concurrent read1/caller0. Native/타겟 UI 검증 대기. Croquis active timed 렌더/타이머 불변.
@@ -837,3 +841,8 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 ## 2026-12-29 private deterministic stamp RNG skip (ADR-0100)
 - 기본 public render 및 Pencil/Texture grain seed exact, private vector/raster deterministic brush만 unused RNG skip. Native102 PASS.
 - 240 raster edits×3 exact journal/pixels cum allocation 11MB 감소; 10K actual 24pt/1000 hotspot cold 12 frames×3 exact p95 391–416→263–313ms, cum allocation 13MB 감소. 100K/10K hotspot 8 cold exact p50 1.739→1.666s, p95 2.567→2.568s (불변), cum allocation 69.6MB 감소. S펜·Android CI 미검증.
+
+## 2026-12-29 cold canonical vector tile 병렬 파이프라인 (ADR-0101)
+- 선택형(기본 OFF) 두 helper 독립 scratch, owner SQL 순차·raw page 1MiB·queue 1개/worker, 취소·join 및 canonical order publish. bound mixed opt-in 연결. 기존 warm/history/normal Studio 불변.
+- 실제 10K distinct 24pt/1K hotspot cold 12 frames×3 exact p95 478–547→193–223ms, 100K/10K hotspot 8 frames×2 exact p95 2683–2693→1367–1452ms. owner alloc만 측정(총 RSS 아님), 실제 S펜 10ms 미검증.
+- 최종 native API35 105 regression tests PASS, prefetch union/late cancel/warm reuse/bound mixed reopen pixel exact, AndroidTest 직접 compile PASS.

@@ -248,6 +248,8 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 
 - ADR-0100: private deterministic seed skip reduces allocation, actual 100K/10K hotspot cold p95 ~2.57s unchanged; not universal speedup or physical pen. Dense cold render remains major bottleneck.
 
+- ADR-0101: opt-in two cold vector workers reduce 100K/10K hotspot cold p95 to ~1.37–1.45s, still far above 10ms. Additional scratch and bounded pages; actual device memory/latency unverified, normal mode unchanged.
+
 - ADR-0118: release 태블릿 Monkey seed9090 및 seed4242에서 별도 input-dispatch ANR 발생. 첫 재실행은 통과했지만 원인 미확정. 반복 증상에 대한 앱 스택 진단을 먼저 수행하고 회귀 검증 전 #111 이후 병합 보류.
 
 - ADR-0118 후속: 진단 head의 동일 tablet Monkey 총 24,000회 통과는 재현하지 못한 결과이며 원인 수정이 아님. 자료실 cold 이미지 decode의 UI thread 실행에 대한 독립 측정 대기.
@@ -267,6 +269,8 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 - ADR-0124: cold 자료실 진입 및 레슨 reference IO 분리 후보 CI 대기. 다른 동기 Course/Practice load 남음. 120K 원래 Monkey 성공 후에도 ANR 원인 미확정, 실제 펜 별도.
 
 - ADR-0125: 강좌/비시간제 연습 후보 host course exact 확인, Android CI/실제 화면 대기. 시간제 croquis active pose 동기 decode 및 타이머 준비성 남음. 132K 기존 Monkey 통과 후에도 ANR 원인 미확정, 물리 S Pen 미검증.
+
+- ADR-0125 verified 2027-01-02: actual Android/Device/Release/screenshots and untimed UI passed; 144K original tablet Monkey events after ANR without recurrence are not proof of root-cause repair. Physical S Pen and dense frame performance unresolved.
 
 ## 2027-01-02 잔여 ANR 위험 / 개발용 main 한정 통합 결정
 
