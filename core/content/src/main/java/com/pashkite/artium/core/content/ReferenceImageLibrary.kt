@@ -6,7 +6,15 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.pashkite.artium.core.model.ArtiumJson
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -55,25 +63,45 @@ data class ReferenceImage(
 class ReferenceImageLibrary @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    private data class Catalog(val images: List<ReferenceImage>, val byId: Map<String, ReferenceImage>)
+
     @Volatile
-    private var cached: List<ReferenceImage>? = null
+    private var cached: Catalog? = null
+    private val decodeLocks = Array(16) { Mutex() }
+    private val catalogLoadLock = Mutex()
     private val bitmaps = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun all(): List<ReferenceImage> {
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun catalog(): Catalog {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
             val list = runCatching {
-                context.assets.open(MANIFEST).bufferedReader().use { ArtiumJson.decodeFromString<List<ReferenceImage>>(it.readText()) }
+                context.assets.open(MANIFEST).use { ArtiumJson.decodeFromStream<List<ReferenceImage>>(it) }
             }.getOrDefault(emptyList())
-            cached = list
-            return list
+            // Preserve the original firstOrNull behaviour even for duplicate ids.
+            val index = LinkedHashMap<String, ReferenceImage>(list.size)
+            list.forEach { index.putIfAbsent(it.id, it) }
+            return Catalog(list, index).also { cached = it }
         }
     }
 
-    fun byId(id: String): ReferenceImage? = all().firstOrNull { it.id == id }
+    fun all(): List<ReferenceImage> = catalog().images
+
+    /** Memory-only access: null means the manifest has not been loaded, not an empty catalog. */
+    fun cachedAll(): List<ReferenceImage>? = cached?.images
+
+    /** Coalesce cold asynchronous requests without blocking their caller or consuming IO threads waiting. */
+    suspend fun allInBackground(): List<ReferenceImage> {
+        cachedAll()?.let { return it }
+        return catalogLoadLock.withLock {
+            cachedAll() ?: withContext(Dispatchers.IO) { all() }
+        }
+    }
+
+    fun byId(id: String): ReferenceImage? = catalog().byId[id]
 
     /** Images allowed for [use], hiding adult nude works unless [showAdultNude]. */
     fun forUse(use: String, showAdultNude: Boolean): List<ReferenceImage> =
@@ -86,9 +114,31 @@ class ReferenceImageLibrary @Inject constructor(
     fun forTrack(trackId: String, showAdultNude: Boolean): List<ReferenceImage> =
         all().filter { (trackId in it.trackIds || it.lessonIds.any { l -> l.startsWith(trackId) }) && (showAdultNude || !it.adultNudity) }
 
+    private fun bitmapKey(image: ReferenceImage, maxSide: Int) = "${image.id}@$maxSide"
+
+    /** Memory-only lookup: safe to use from a composition; never opens an asset. */
+    fun cachedBitmap(image: ReferenceImage, maxSide: Int): Bitmap? =
+        bitmaps.get(bitmapKey(image, maxSide))
+
+    /** Cold decode off the caller thread. Cancelled callers do not receive a stale result. */
+    suspend fun bitmapInBackground(image: ReferenceImage, maxSide: Int): Bitmap? {
+        cachedBitmap(image, maxSide)?.let { return it }
+        val key = bitmapKey(image, maxSide)
+        // Striped locks bound lock storage; a matching request rechecks the cache
+        // rather than repeating the decode. Semaphore bounds work across instances.
+        val lock = decodeLocks[(key.hashCode() and Int.MAX_VALUE) % decodeLocks.size]
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                cachedBitmap(image, maxSide) ?: decodePermits.withPermit {
+                    bitmap(image, maxSide)
+                }
+            }
+        }
+    }
+
     /** Decodes the image (downsampled to about [maxSide] px), cached in memory. Null if missing. */
     fun bitmap(image: ReferenceImage, maxSide: Int = 960): Bitmap? {
-        val key = "${image.id}@$maxSide"
+        val key = bitmapKey(image, maxSide)
         bitmaps.get(key)?.let { return it }
         val bmp = runCatching {
             val opts = BitmapFactory.Options().apply {
@@ -102,6 +152,7 @@ class ReferenceImageLibrary @Inject constructor(
 
     companion object {
         const val MANIFEST = "references/images.json"
+        private val decodePermits = Semaphore(2)
 
         @Volatile
         private var shared: ReferenceImageLibrary? = null

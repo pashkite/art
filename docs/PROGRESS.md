@@ -1,5 +1,57 @@
 # Artium 개발 진행 현황 (`PROGRESS.md`)
 
+## 2027-01-02 ADR-0122 paired summary review repair
+
+#111 review reproduced an obsolete unscoped startup parser after adding rapid navigation. Numbered launch blocks only, fourth rapid launch excluded; seven host unittest checks and actual 164865077105 result replay exact startup [3651,2438,2755] ms, excluded 2908 ms. Original script/Monkey/frame gate unchanged. Full CI and review revalidation pending.
+
+## 2027-01-02 개발용 통합 결정 및 ADR-0125 검증
+
+#111 후보 3759119a9fe2723ea48ce383e0b0e0eeaed17173의 PR Android (53210743283), Device (53210743277), Release (53210743263), UI screenshots (53210743286), push Android (53210736587) 모두 성공. 실제 태블릿 에뮬레이터 Home 3회, 자료실 신규 24회 스크롤/12회 상세, cold rapid 14개 카드, 강좌 목록/크로키 미리보기/모작 참조 확인. 기존 12K Monkey 추가 통과로 두 번째 ANR 이후 누적 144K 입력 무재발. ANR 원인 및 실기기 S Pen p95 10ms 미검증. 2027-01-02 소유자가 잔여 위험 기록 및 엄격한 검증 후 개발용 main 순차 병합 승인. 정식 배포 승인 아님. ADR-0118의 기존 병합 보류는 이 조건부 결정으로 갱신하되 ANR 원인 미확정 상태는 유지. 이후 head마다 CI/리뷰, main 병합 후 CI 확인, 신규 실패는 중단·진단.
+
+## 2027-01-02 ADR-0125 강좌/비시간제 연습
+
+ADR-0124 Android CI 5개 및 actual rapid cold 자료실 진입 14 cards, 3 Home/24 scroll/12 detail 성공, 원래 tablet 12K 추가 통과(ANR 이후 132K). CourseCatalog stream/IO와 Practice catalog/untimed preview/copy bitmap 후보, 실제 398 complete records/20 track filters exact, 8×24 concurrent read1/caller0. Native/타겟 UI 검증 대기. Croquis active timed 렌더/타이머 불변.
+
+## 2027-01-02 ADR-0124 빠른 자료실/레슨 참고
+
+ADR-0123 CI 5개 성공, 실제 Home cover 3회/24 scroll/12 detail 및 12K tablet Monkey(ANR 이후 120K). Cold TotalTime 2980/2209/2247ms, 별도 runner 비교임. 자료실 cold manifest 완료 후 Hilt VM 생성 및 레슨 reference image background 후보, 실제 Compose/빠른 cold navigation 검증 추가. CI 대기.
+
+## 2027-01-02 ADR-0123 홈 참고 이미지
+
+ADR-0122 cleanup CI 5개 성공, tablet cold 6054/2906/2916ms, 추가 Monkey 12K 성공(ANR 이후 108K). manifest stream/IO, 홈/레슨 thumbnail cold decode 분리 후보. 실제 384개 manifest exact, 8×24 동시 cold 요청 read1/caller0, 24 actual JPEG pairs exact(host). Android CI 및 실제 warmup cover 검증 대기.
+
+## 2027-01-02 ADR-0122 동일 runner 비교
+
+동일 API36 tablet emulator exact APK A-B-B-A 4 arms 12 cold/96 scroll/48 detail 모두 성공 (run 53181588559 job 164688250796). A→B 6-cycle grid 경과 중앙값 81.795→76.72s, startup 1990.5→1739.5ms, frame p95 중앙값 250→250ms. 순서 효과/runner 부하 존재, 뚜렷한 frame 개선 미확인. UI thread 이미지 decode 제거와 exact parity 기준 후보 유지. 기존 CI 5개 성공, tablet Monkey 추가 12K(ANR 이후 96K 성공, 원인 미확정). 임시 paired CI job 제거, 기존 workflow 정확 복원; 재검증 대기.
+
+## 2027-01-02 ADR-0121 레퍼런스 보드
+
+보드 전체 eager child를 개별 lazy item으로 변경한 독립 후보. 큰 보드 2,000개+두 번째 보드 스크롤/액션 Compose 회귀 추가, CI 5개 성공(uncached :app:testDebugUnitTest, :feature:library:testDebugUnitTest 실행; 개별 XML 미확인). ADR-0119 실제 CI 5개 성공, cold TotalTime 3299/2304/1548ms (이전 3671/2112/2377ms, 별도 러너), ANR 미재현/원인 미확정.
+
+## 2027-01-02 ADR-0120 자료실 decode 후보
+
+실제 70 JPG host parity, caller asset opens 70→0, 동시 decode 최대2, 동일30요청1회 open; 384개 catalog index 조회 818–903→17.6–32.0ms. Android/Compose 실검증 대기. 진단 baseline 신규24 scroll/12 detail 모두 통과, p95 200–300ms. 기존 ANR hold.
+
+## 2027-01-01 ADR-0119 커리큘럼 cold load
+
+18.92MB JSON 파싱을 스트림 및 IO로 이동하는 후보. 실제 파일 host 6회 전체 구조 동등성, 누적 할당 약60% 감소; background API 4회 모든 asset caller 밖, cache identity 유지. Android UI·CI 비교 대기, ANR 원인 미확정/병합 보류.
+
+## 2027-01-01 ADR-0118 자료실 고정 UI 1차
+
+기존 tablet Monkey 세 번째 12,000회 통과. 고정 UI 새 그림 스크롤 검증 실패; ANR/FATAL 없음. 실제 scrollable bounds와 단계별 신규 이미지·실패 로그 보강, 실제 재실행 대기.
+
+## 2027-01-01 ADR-0118 자료실 고정 UI 진단
+
+동일 진단 head tablet Monkey 2회 24,000회 성공, 원인 미확정. 별도 release tablet grid/detail/DPAD 시나리오와 gfxinfo 및 실패 앱 스택 수집 추가; 실제 실행 대기. 기존 검사 불변.
+
+## 2027-01-01 ADR-0118 태블릿 ANR 진단
+
+#111 릴리스 태블릿 첫 seed에서 앱 응답 지연 재발. 원인 미확정, 병합 중단. 실패 이후에만 앱 전용 스택/역난독화/상태 기록을 저장하도록 테스트 보강. 모의 ADB 검증 통과, 실제 수집 대기.
+
+## 2027-01-01 ADR-0100 v3 통합
+
+private RNG 생략과 v3 결 타일을 통합하고 기존 연필·질감/지우개 경로를 보존. v1–3 canonical 및 래스터 픽셀 동등성 회귀 추가. 통합 검증 대기.
+
 ## 2027-01-01 ADR-0095와 브러시 v3 통합
 
 기존 v1/v2 렌더링을 보존하고 v3 결 타일도 bounds-only에서 생성·그리지 않도록 통합. 래스터 v1–3 journal/reopen, 연필·질감 bounds-only/alpha-lock, v3 벡터 canonical crop/Undo/Redo/reopen 회귀 테스트 추가. 통합 검증 대기.
@@ -781,3 +833,7 @@ f1dc494 기반 로컬 변경으로 래스터 획을 확정할 때 자국이 닿�
 
 ## ADR-0071 review follow-up
 - Android SQLite corruption callbacks no longer delete private vector databases, including read-only identity inspection; damaged-copy byte-preservation regression added to native and device tests. CI pending.
+
+## 2026-12-29 private deterministic stamp RNG skip (ADR-0100)
+- 기본 public render 및 Pencil/Texture grain seed exact, private vector/raster deterministic brush만 unused RNG skip. Native102 PASS.
+- 240 raster edits×3 exact journal/pixels cum allocation 11MB 감소; 10K actual 24pt/1000 hotspot cold 12 frames×3 exact p95 391–416→263–313ms, cum allocation 13MB 감소. 100K/10K hotspot 8 cold exact p50 1.739→1.666s, p95 2.567→2.568s (불변), cum allocation 69.6MB 감소. S펜·Android CI 미검증.

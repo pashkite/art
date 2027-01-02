@@ -213,4 +213,25 @@ class SparseTileBrushTest {
             }
         } finally { target.recycle() }
     }
+    @Test @org.robolectric.annotation.Config(sdk=[35])
+    fun skippingUnusedRngPreservesPencilTextureAndEraserPixelsAcrossVersions() {
+        val a=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+        val b=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
+        try {
+            for(version in 1..StrokeRasterizer.CURRENT_BRUSH_VERSION)
+                for(type in listOf(BrushType.PENCIL,BrushType.TEXTURE))
+                    for(eraser in listOf(false,true)) for(lock in listOf(false,true)) {
+                        val row=stroke(type,20f,20f).let {
+                            it.copy(style=it.style.copy(sizePx=30f,brushVersion=version,isEraser=eraser))
+                        }
+                        a.eraseColor(0x80334455.toInt());b.eraseColor(0x80334455.toInt())
+                        StrokeRasterizer.renderStroke(a,row,alphaLock=lock,skipUnusedStampRng=false)
+                        StrokeRasterizer.renderStroke(b,row,alphaLock=lock,skipUnusedStampRng=true)
+                        val p=IntArray(128*128);val q=IntArray(p.size)
+                        a.getPixels(p,0,128,0,0,128,128);b.getPixels(q,0,128,0,0,128,128)
+                        assertArrayEquals(p,q)
+                    }
+        } finally { a.recycle();b.recycle() }
+    }
+
 }

@@ -30,6 +30,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -245,14 +247,59 @@ class LibraryViewModel @Inject constructor(
     }
 }
 
+private data class ReferenceBitmapState(val bitmap: android.graphics.Bitmap?, val loading: Boolean)
+
+/** Key both the state and the coroutine: recycled cards cannot display the previous image. */
+@Composable
+private fun rememberReferenceBitmap(
+    library: com.pashkite.artium.core.content.ReferenceImageLibrary,
+    image: com.pashkite.artium.core.content.ReferenceImage?,
+    maxSide: Int,
+): ReferenceBitmapState {
+    var state by remember(library, image, maxSide) {
+        val cached = image?.let { library.cachedBitmap(it, maxSide) }
+        mutableStateOf(ReferenceBitmapState(cached, image != null && cached == null))
+    }
+    LaunchedEffect(library, image, maxSide) {
+        if (image != null && state.loading) {
+            state = ReferenceBitmapState(library.bitmapInBackground(image, maxSide), false)
+        }
+    }
+    return state
+}
+
 /**
  * UI11–UI13 External Reference Library & PureRef-style Multi-Reference Board (BENCHMARK B11).
  */
 @Composable
 fun LibraryScreen(
     modifier: Modifier = Modifier,
-    viewModel: LibraryViewModel = hiltViewModel(),
+    viewModel: LibraryViewModel? = null,
 ) {
+    // Home may still be loading the manifest when a user immediately opens
+    // the library. Do not construct the ViewModel (which maps catalog assets)
+    // on Main until the shared manifest has been loaded on the IO worker.
+    val images = com.pashkite.artium.core.content.ReferenceImageLibrary.of(
+        androidx.compose.ui.platform.LocalContext.current,
+    )
+    var catalogReady by remember(images) { mutableStateOf(images.cachedAll() != null) }
+    LaunchedEffect(images) {
+        if (!catalogReady) {
+            images.allInBackground()
+            catalogReady = true
+        }
+    }
+    if (viewModel == null && !catalogReady) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("자료 목록 불러오는 중", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    LibraryLoadedScreen(modifier, viewModel ?: hiltViewModel())
+}
+
+@Composable
+private fun LibraryLoadedScreen(modifier: Modifier, viewModel: LibraryViewModel) {
     val ui by viewModel.uiState.collectAsState()
     val boards by viewModel.boards.collectAsState()
 
@@ -312,7 +359,8 @@ fun LibraryScreen(
                         items(assets.size, key = { assets[it].id }) { i ->
                             val asset = assets[i]
                             val img = remember(asset.id) { viewModel.images.byId(asset.id) }
-                            val thumb = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 320) } }
+                            val thumbState = rememberReferenceBitmap(viewModel.images, img, 320)
+                            val thumb = thumbState.bitmap
                             Column(
                                 Modifier
                                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
@@ -330,6 +378,10 @@ fun LibraryScreen(
                                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
                                         )
+                                    } else if (thumbState.loading) {
+                                        // Reserve the same card bounds; expose the image title
+                                        // only when the actual thumbnail has been decoded.
+                                        Text("그림 불러오는 중", style = MaterialTheme.typography.labelSmall)
                                     } else {
                                         Text("링크 자료\n${asset.provider}", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF5A5A60), modifier = Modifier.padding(8.dp))
                                     }
@@ -342,7 +394,8 @@ fun LibraryScreen(
                 }
                 detail?.let { asset ->
                     val img = remember(asset.id) { viewModel.images.byId(asset.id) }
-                    val big = remember(asset.id) { img?.let { viewModel.images.bitmap(it, 960) } }
+                    val bigState = rememberReferenceBitmap(viewModel.images, img, 960)
+                    val big = bigState.bitmap
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { detail = null },
@@ -356,6 +409,11 @@ fun LibraryScreen(
                                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                                         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                                     )
+                                }
+                                if (bigState.loading) {
+                                    Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                                        Text("그림 불러오는 중", style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                                 Text(img?.creditKo ?: "${asset.provider} · ${asset.licenseName}", style = MaterialTheme.typography.bodySmall)
                                 img?.modificationNote?.takeIf { it.isNotBlank() }?.let { Text("수정: $it", style = MaterialTheme.typography.labelSmall) }
@@ -373,61 +431,107 @@ fun LibraryScreen(
                 }
             }
             LibraryTab.COURSES -> CourseList(viewModel, ui)
-            LibraryTab.REF_BOARD -> {
-                var noteInput by remember { mutableStateOf("") }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            LibraryTab.REF_BOARD -> ReferenceBoardsContent(
+                boards = boards,
+                images = viewModel.images,
+                onAddNote = viewModel::addNoteToBoard,
+                onToggleGrayscale = viewModel::toggleBoardItemGrayscale,
+                onRemove = viewModel::removeBoardItem,
+            )
+        }
+    }
+}
+
+/**
+ * Each board header and each card is a separate lazy item. A large board must
+ * not compose/decode all its children just because its header is on screen.
+ */
+@Composable
+fun ReferenceBoardsContent(
+    boards: List<ReferenceBoard>,
+    images: com.pashkite.artium.core.content.ReferenceImageLibrary,
+    onAddNote: (String) -> Unit,
+    onToggleGrayscale: (ReferenceBoard, String) -> Unit,
+    onRemove: (ReferenceBoard, String) -> Unit,
+) {
+    var noteInput by remember { mutableStateOf("") }
+    val duplicateIdsByBoard = remember(boards) {
+        boards.associate { board ->
+            val seen = HashSet<String>()
+            val duplicates = HashSet<String>()
+            board.items.forEach { if (!seen.add(it.itemId)) duplicates.add(it.itemId) }
+            board.id to duplicates
+        }
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("reference_board_list"),
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        item(key = "note") {
+            Text("레퍼런스 보드 (기기에만 저장)", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = noteInput,
+                onValueChange = { noteInput = it },
+                label = { Text("관찰 메모 추가") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Button(onClick = { onAddNote(noteInput); noteInput = "" }) { Text("보드에 메모 추가") }
+        }
+        boards.forEach { board ->
+            val prefix = "board:${board.id.length}:${board.id}:"
+            item(key = prefix + "header") {
+                Text(
+                    "${board.name} (${board.items.size}개 항목)",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            items(count = board.items.size, key = { index ->
+                val id = board.items[index].itemId
+                // Stable identity for ordinary cards, including after deletion.
+                // A legacy duplicate gets its own position-qualified namespace.
+                if (id in duplicateIdsByBoard.getValue(board.id)) {
+                    prefix + "duplicate:$index:$id"
+                } else {
+                    prefix + "item:$id"
+                }
+            }) { index ->
+                val item = board.items[index]
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        .testTag(prefix + "card:$index"),
                 ) {
-                    item {
-                        Text("레퍼런스 보드 (기기에만 저장)", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = noteInput,
-                            onValueChange = { noteInput = it },
-                            label = { Text("관찰 메모 추가") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Button(onClick = { viewModel.addNoteToBoard(noteInput); noteInput = "" }) {
-                            Text("보드에 메모 추가")
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val image = remember(images, item.assetId) { item.assetId?.let(images::byId) }
+                        val bitmapState = rememberReferenceBitmap(images, image, 960)
+                        bitmapState.bitmap?.let {
+                            androidx.compose.foundation.Image(
+                                bitmap = it.asImageBitmap(),
+                                contentDescription = item.text,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                colorFilter = if (item.grayscale) {
+                                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                            )
                         }
-                    }
-                    items(boards, key = { it.id }) { board ->
-                        Text("${board.name} (${board.items.size}개 항목)", style = MaterialTheme.typography.titleSmall)
-                        board.items.forEach { item ->
-                            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val boardBmp = remember(item.assetId) { item.assetId?.let { id -> viewModel.images.byId(id)?.let { viewModel.images.bitmap(it, 960) } } }
-                                    boardBmp?.let {
-                                        androidx.compose.foundation.Image(
-                                            bitmap = it.asImageBitmap(),
-                                            contentDescription = item.text,
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                            colorFilter = if (item.grayscale) {
-                                                androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
-                                            } else {
-                                                null
-                                            },
-                                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                                        )
-                                    }
-                                    Text(item.text ?: item.url ?: "이미지 항목", style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        "출처: ${item.sourceAttribution ?: "-"} · 라이선스: ${item.licenseName ?: "-"} · 흑백: ${if (item.grayscale) "켜짐" else "꺼짐"}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { viewModel.toggleBoardItemGrayscale(board, item.itemId) }) {
-                                            Text("흑백 전환")
-                                        }
-                                        TextButton(onClick = { viewModel.removeBoardItem(board, item.itemId) }) {
-                                            Text("보드에서 빼기")
-                                        }
-                                    }
-                                }
+                        if (bitmapState.loading) {
+                            Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                                Text("그림 불러오는 중", style = MaterialTheme.typography.bodySmall)
                             }
+                        }
+                        Text(item.text ?: item.url ?: "이미지 항목", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "출처: ${item.sourceAttribution ?: "-"} · 라이선스: ${item.licenseName ?: "-"} · 흑백: ${if (item.grayscale) "켜짐" else "꺼짐"}",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onToggleGrayscale(board, item.itemId) }) { Text("흑백 전환") }
+                            TextButton(onClick = { onRemove(board, item.itemId) }) { Text("보드에서 빼기") }
                         }
                     }
                 }
@@ -463,7 +567,23 @@ internal fun filterCourses(
 
 @Composable
 private fun CourseList(viewModel: LibraryViewModel, ui: LibraryUiState) {
-    val list = viewModel.filteredCourses()
+    val catalog = viewModel.courses
+    var ready by remember(catalog) { mutableStateOf(catalog.cachedAll() != null) }
+    LaunchedEffect(catalog) {
+        if (!ready) {
+            catalog.allInBackground()
+            ready = true
+        }
+    }
+    if (!ready) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("강좌 목록 불러오는 중", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    val list = remember(catalog, ui.courseQuery, ui.courseTrack, ui.freeCoursesOnly) {
+        viewModel.filteredCourses()
+    }
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val names = com.pashkite.artium.core.content.CourseCatalog.TRACK_NAMES
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

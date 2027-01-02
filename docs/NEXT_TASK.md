@@ -1,5 +1,30 @@
 # 다음 작업 (`NEXT_TASK.md`)
 
+- ADR-0122 review repair: check numbered startup summary with seven host regression tests and actual CI log replay; retain all three cycles and separate rapid navigation. Full CI/review before #111 merge, same gate for subsequent steps.
+
+- 2027-01-02 개발용 main 통합: ADR-0125 실제 강좌/크로키 preview/모작 reference, Android/Device/Release/UI 및 기존 Monkey 성공. 소유자 잔여 ANR 위험 기록 조건부 승인에 따라 #111부터 #112–124 순차 검증·리뷰·병합. 이전 보류 지시를 이 조건으로 갱신. 신규 ANR/회귀 발생 시 원인 진단 및 중단; 테스트 완화 금지. 정식 배포와 normal Studio 용량 확대 금지, S Pen 실측 10ms 미완. 다음 stage에도 진단/실제 UI 최적화 및 위험 기록 보존.
+
+- ADR-0125: 강좌·크로키 preview·모작 full/thumbnail 및 기존 3+1 cold/24 scroll/12 detail 실검증, Practice initial state 및 Course native CI. 이후 ANR 재현 및 원인 증거 우선, timed pose 준비성 없이 변경하지 않음.
+
+- ADR-0124: 실제 Compose 레슨 참고 이미지 key 전환/원본 URL과 네 번째 cold 자료실 진입, 기존 CI/Monkey 확인. ANR 근본 원인 미확정.
+
+- ADR-0123: 홈 catalog cold parse/cover decode 분리 후보 native regression 및 실제 tablet warmup cover, 원래 Monkey 및 target UI CI 확인. 기존 ANR 원인 미확정/병합 보류. 다른 레슨 카드/연습 timer 준비성 별도 검토.
+
+- ADR-0122: 동일 에뮬레이터 A-B-B-A 성공, grid 81.795→76.72s/p95 중앙값 250→250ms. 임시 CI job 제거 후 전체 CI 재검증. 참고 decode 후보 유지, frame 개선/ANR 해결 미확인. 다음은 cold startup 6.4s와 main thread blocking 원인 구체화(필요시 격리 runner의 startup/thread trace 짧게 수집), 실제 Home/lesson/reference/croquis load 구분. 시간제 croquis timer는 이미지 준비 전 시작하지 않도록 기존 동작 보존.
+
+- ADR-0121: 보드 per-card lazy 및 background decode 후보 전체 CI 성공. 2,000개 메모+두 번째 보드 Compose 회귀 포함, app test task 실행 성공; ANR 원인 미확정.
+
+- ADR-0120: 커리큘럼 후보 CI 결과 확인 후 독립 grid/detail background decode 및 catalog index 후보 검증. 기존 동일 시나리오/실제 이미지 및 Android 픽셀 동등성; ANR 원인 미확정.
+
+- ADR-0119: baseline 진단 완료 후 독립적 커리큘럼 스트림/IO 후보 CI 및 동일 startup/grid 비교. 기존 ANR 원인 미확정.
+- ADR-0118 고정 UI 1차는 새 그림 스크롤 확인 단계에서 실패(앱 ANR/FATAL 없음). 실제 scrollable bounds 및 단계별 검증/오류 로그 보강 후 재실행.
+- ADR-0118 후속: 동일 tablet Monkey 2회 성공(24,000회). 별도 release 자료실 고정 UI 재현 및 프레임 측정, ANR 원인 확인 전 병합 보류.
+- ADR-0118: 재발한 태블릿 ANR 원인 확보 전 #111 이후 병합 중단. 앱 코드/Monkey 기준 유지, ANR 전용 스택 수집 후 원인 수정·회귀 검증.
+
+## 2027-01-01 ADR-0100 v3 통합 검증
+
+- v1/v2 연필·질감 및 지우개 RNG 유지, v3 결 타일과 bounds-only 최적화 보존. v1–3 픽셀 회귀/Android 검증 후 적용.
+
 ## 2027-01-01 브러시 v3 / bounds-only 통합 검증
 
 - 기존 v1/v2와 v3 결 타일 유지. v3 래스터 journal, alpha-lock, 벡터 canonical crop/Undo/Redo/reopen 회귀 테스트 통과 후 병합. 실제 S Pen 지연 및 전체 Studio 동등성 별도.
@@ -18,6 +43,11 @@
 
 - ADR-0115 경로 미리보기 증분화, 변형 Paint/Matrix 재사용, lift 리스트 1회 생성. Host 동등성 테스트 PASS, 실기기 프레임 시간 미측정.
 - 다음: 실제 S Pen으로 긴 지우개 획과 변형 드래그의 프레임 시간 측정. 대형 캔버스 작업 순서는 아래 인계 유지.
+
+## 2026-12-29 최신 인계: deterministic seed skip
+
+- ADR-0100 Native102 tests PASS. 100K/10K hotspot cold p95 약 2.57s 여전히 큰 병목, cum alloc 70MB 감소. 다음: bounded independent cold tile render parallelism/segment endpoint proof를 실제 dense workload로 검토; 순차 병합 우선.
+
 
 ## 2026-12-29 최신 인계: checkpoint Android fail-closed
 

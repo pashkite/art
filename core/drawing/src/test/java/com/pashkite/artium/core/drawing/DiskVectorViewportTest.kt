@@ -678,4 +678,27 @@ class DiskVectorViewportTest {
             } }
         }
     }
+
+    @Test fun skippingUnusedStampRngPreservesCanonicalTilesAcrossVersions() {
+        val records=(1..StrokeRasterizer.CURRENT_BRUSH_VERSION).flatMap { version ->
+            listOf(BrushType.ROUND_BRUSH,BrushType.INK_PEN,BrushType.PENCIL,BrushType.MARKER).flatMapIndexed { i,type ->
+                List(12) { j->
+                    val x=245f+j*12+i*4;val y=240f+j*13
+                    stroke("rng-$version-$i-$j",listOf(Vec2(x,y),Vec2(x+40,y+22),Vec2(x+54,y+43)),
+                         0x90223344, type,7f+i).let { it.copy(style=it.style.copy(brushVersion=version)) }
+                }
+            }
+        }
+        DiskVectorStrokeStore.create(File(dir.root,"rng.avdb"),lineartOnly=true).use { store->
+            store.append(records)
+            val slow=DiskVectorViewport(store,cacheTiles=0,skipUnusedStampRng=false)
+            val fast=DiskVectorViewport(store,cacheTiles=0,skipUnusedStampRng=true)
+            for((x,y) in listOf(0 to 0,128 to 128,240 to 240)) {
+                fun read(v:DiskVectorViewport)=v.render("v",x,y,512,512,1024,1024).let { b->
+                    try { IntArray(512*512).also {NativeRasterPixels.read(b,it,512)} } finally { b.recycle() }
+                }
+                assertArrayEquals(read(slow),read(fast))
+            }
+        }
+    }
 }
