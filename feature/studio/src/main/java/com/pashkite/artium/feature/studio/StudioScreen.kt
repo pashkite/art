@@ -101,7 +101,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.pashkite.artium.core.model.StylusToolType
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +124,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pashkite.artium.core.drawing.codec.GalleryMediaStoreExporter
 import com.pashkite.artium.core.drawing.media.ScreentonePattern
 import com.pashkite.artium.core.model.HandMode
@@ -148,13 +148,14 @@ fun StudioScreen(
     /** Zoom and position of the drawing canvas; null = its own, fitted when the canvas opens. */
     canvasView: CanvasViewState? = null,
 ) {
-    val ui by viewModel.uiState.collectAsState()
-    val canvasState by viewModel.drawingController.state.collectAsState()
-    val animState by viewModel.animationController.state.collectAsState()
-    val activeProjects by viewModel.activeProjects.collectAsState()
-    val trashedProjects by viewModel.trashedProjects.collectAsState()
-    val lessonGuide by lessonGuideViewModel.guide.collectAsState()
-    val lessonStep by lessonGuideViewModel.step.collectAsState()
+    val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    // The chrome view: a stroke commit does not recompose the bars (ADR-0116).
+    val canvasState by viewModel.drawingController.rememberChromeState()
+    val animState by viewModel.animationController.state.collectAsStateWithLifecycle()
+    val activeProjects by viewModel.activeProjects.collectAsStateWithLifecycle()
+    val trashedProjects by viewModel.trashedProjects.collectAsStateWithLifecycle()
+    val lessonGuide by lessonGuideViewModel.guide.collectAsStateWithLifecycle()
+    val lessonStep by lessonGuideViewModel.step.collectAsStateWithLifecycle()
     LaunchedEffect(lessonId) {
         if (lessonId != null) {
             lessonGuideViewModel.load(lessonId)
@@ -308,7 +309,8 @@ private fun DrawingWorkspaceContent(
 ) {
     val canvasView = givenView ?: rememberCanvasViewState()
     val plain = ui.focusMode || ui.poseScene != null
-    val canvasState by viewModel.drawingController.state.collectAsState()
+    // Bars and palettes get the chrome view; panels that show layers read the controller themselves.
+    val canvasState by viewModel.drawingController.rememberChromeState()
     val context = LocalContext.current
     val psdPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
@@ -322,7 +324,7 @@ private fun DrawingWorkspaceContent(
         }
     }
 
-    val projects by viewModel.activeProjects.collectAsState()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
     val projectDpi = projects.firstOrNull { it.id == canvasState.projectId }?.dpi
     MaterialTheme(colorScheme = StudioDarkColors) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -459,8 +461,9 @@ private fun DrawingWorkspaceContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("작품 저장 및 내보내기", style = MaterialTheme.typography.titleMedium)
+                        val layerCount by viewModel.drawingController.rememberCanvasValue { it.layers.size }
                         Text(
-                            "현재 작품: ${canvasState.projectName} (${canvasState.widthPx}×${canvasState.heightPx} · 레이어 ${canvasState.layers.size}개)\n자동 저장: 편집 후 3.5초 및 백그라운드 전환 시 자동 저장",
+                            "현재 작품: ${canvasState.projectName} (${canvasState.widthPx}×${canvasState.heightPx} · 레이어 ${layerCount}개)\n자동 저장: 편집 후 3.5초 및 백그라운드 전환 시 자동 저장",
                             style = MaterialTheme.typography.bodySmall.tnum(),
                         )
                         OutlinedButton(
@@ -547,7 +550,9 @@ private fun DrawingWorkspaceContent(
                                 "저장 위치: 내 파일 > 다운로드 > Artium",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        val psdNotes = remember(canvasState.layers) { viewModel.psdExportNotes().notesKo }
+                        // Notes follow the layers' outline (types, masks, settings), not each stroke.
+                        val outline by viewModel.drawingController.rememberCanvasValue { it.layerOutline() }
+                        val psdNotes = remember(outline) { viewModel.psdExportNotes().notesKo }
                         psdNotes.forEach { note ->
                             Text("· $note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -655,48 +660,19 @@ private fun DrawingWorkspaceContent(
             }
 
             if (ui.showLayerPanel) {
-                Surface(
-                    tonalElevation = 6.dp,
-                    shape = RoundedCornerShape(16.dp),
+                FloatingLayerPanel(
+                    ui = ui,
+                    viewModel = viewModel,
                     modifier = Modifier
                         .align(panelAlignment)
                         .padding(12.dp)
                         .width(280.dp)
                         .fillMaxHeight(0.85f),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("레이어 (${canvasState.layers.size}/64)", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AssistChip(enabled = canvasState.layers.size < 64, onClick = { viewModel.addLayer(LayerType.RASTER) }, label = { Text("+래스터") })
-                            AssistChip(enabled = canvasState.layers.size < 64, onClick = { viewModel.addLayer(LayerType.VECTOR) }, label = { Text("+벡터") })
-                            AssistChip(enabled = canvasState.layers.size < 64, onClick = viewModel::addOneTapColoringLayer, label = { Text("채색 레이어") })
-                        }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 520.dp)) {
-                            items(canvasState.layers.reversed(), key = { it.id }) { layer ->
-                                LayerRow(
-                                    layer = layer,
-                                    isActive = canvasState.activeLayerId == layer.id,
-                                    isTop = canvasState.layers.lastOrNull()?.id == layer.id,
-                                    isBottom = canvasState.layers.firstOrNull()?.id == layer.id,
-                                    advanced = ui.studioMode == StudioMode.ADVANCED,
-                                    viewModel = viewModel,
-                                )
-                            }
-                        }
-                    }
-                }
+                )
             }
 
             if (ui.showTimelapsePanel) {
-                TimelapseSheet(
-                    ui = ui,
-                    commandCount = canvasState.commandCount,
-                    viewModel = viewModel,
-                    onDismiss = viewModel::toggleTimelapsePanel,
-                )
+                StudioTimelapseSheet(ui = ui, viewModel = viewModel)
             }
             if (ui.showEditPanel) {
                 EditPanel(
@@ -782,6 +758,57 @@ private fun DrawingWorkspaceContent(
     }
     }
     }
+}
+
+/**
+ * The floating layer list (phones, and tablets with the docked panel closed). It reads the controller
+ * itself, so a stroke recomposes this list and not the rest of the studio (ADR-0116).
+ */
+@Composable
+private fun FloatingLayerPanel(ui: StudioUiState, viewModel: StudioViewModel, modifier: Modifier) {
+    val canvasState by viewModel.drawingController.state.collectAsStateWithLifecycle()
+    Surface(
+        tonalElevation = 6.dp,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("레이어 (${canvasState.layers.size}/64)", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AssistChip(enabled = canvasState.layers.size < 64, onClick = { viewModel.addLayer(LayerType.RASTER) }, label = { Text("+래스터") })
+                AssistChip(enabled = canvasState.layers.size < 64, onClick = { viewModel.addLayer(LayerType.VECTOR) }, label = { Text("+벡터") })
+                AssistChip(enabled = canvasState.layers.size < 64, onClick = viewModel::addOneTapColoringLayer, label = { Text("채색 레이어") })
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+                // A reversed view, not a copy, on every stroke.
+                items(canvasState.layers.asReversed(), key = { it.id }) { layer ->
+                    LayerRow(
+                        layer = layer,
+                        isActive = canvasState.activeLayerId == layer.id,
+                        isTop = canvasState.layers.lastOrNull()?.id == layer.id,
+                        isBottom = canvasState.layers.firstOrNull()?.id == layer.id,
+                        advanced = ui.studioMode == StudioMode.ADVANCED,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The timelapse sheet, with the step count read here so strokes recompose only this sheet. */
+@Composable
+private fun StudioTimelapseSheet(ui: StudioUiState, viewModel: StudioViewModel) {
+    val commandCount by viewModel.drawingController.rememberCanvasValue { it.commandCount }
+    TimelapseSheet(
+        ui = ui,
+        commandCount = commandCount,
+        viewModel = viewModel,
+        onDismiss = viewModel::toggleTimelapsePanel,
+    )
 }
 
 @Composable
@@ -1161,7 +1188,7 @@ private fun AnimationWorkspaceContent(
     fps: Int,
     onionSkin: Boolean,
 ) {
-    val animState by viewModel.animationController.state.collectAsState()
+    val animState by viewModel.animationController.state.collectAsStateWithLifecycle()
     var playing by remember { mutableStateOf(false) }
     var playIndex by remember { mutableStateOf(0) }
     LaunchedEffect(playing, fps, frameCount) {

@@ -73,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -345,7 +346,8 @@ internal fun ColorAndLayerPanel(ui: StudioUiState, canvas: CanvasState, viewMode
         )
         ColorSection(ui, canvas, viewModel)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
-        LayerSection(ui, canvas, viewModel, Modifier.weight(1f))
+        // The colour section gets the chrome view; the layer list reads the controller itself (ADR-0116).
+        LayerSection(ui, viewModel, Modifier.weight(1f))
     }
 }
 
@@ -413,7 +415,8 @@ private fun HueBar(hue: Float, onHue: (Float) -> Unit) {
 }
 
 @Composable
-private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: StudioViewModel, modifier: Modifier) {
+private fun LayerSection(ui: StudioUiState, viewModel: StudioViewModel, modifier: Modifier) {
+    val canvas by viewModel.drawingController.state.collectAsStateWithLifecycle()
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("레이어 ${canvas.layers.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
@@ -426,7 +429,7 @@ private fun LayerSection(ui: StudioUiState, canvas: CanvasState, viewModel: Stud
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
         ) { Text("선화 아래 채색 레이어 추가") }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(canvas.layers.reversed(), key = { it.id }) { layer ->
+            items(canvas.layers.asReversed(), key = { it.id }) { layer ->
                 val active = canvas.activeLayerId == layer.id
                 Column(
                     Modifier

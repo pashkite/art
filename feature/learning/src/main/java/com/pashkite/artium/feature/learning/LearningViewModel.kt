@@ -108,7 +108,7 @@ class LearningViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val loaded = curriculumLoader.load()
+            val loaded = curriculumLoader.loadInBackground()
             bundle = loaded
             // Sync bundled 300 lessons & 600 exercises into Room without overwriting user progress
             curriculumRepository.upsertBundledContent(
