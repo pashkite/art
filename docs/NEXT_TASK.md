@@ -435,3 +435,8 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 - ADR-0103: 선택형 v2 lazy snapshot Android CI 확인, 실제 100K 재개 첫 화면과 전 화면 latency 별도 측정. 미방문 cold 영역 렌더는 다음 병목.
 
 - ADR-0104: same-session localized edit 후 unaffected tile 실제 Android 검증, 장시간 수천만 획 및 미방문 화면과 실제 S펜 별도.
+
+- ADR-0105: 1000만×24점 저장은 실측 200만 DB 기준 약 9.40GB 추정으로 private 기본 8GiB 이상. 정확한 lossless payload와 기기별 저장 예산 연구 우선; normal Studio cap 유지.
+
+- ADR-0106: 별도 신규 ordered bound AMB5 vector compact app-id, 기존 AMB4/source 자동 변경 금지; ordered receipt preflight 및 undo/redo/reopen 정확성, history budget 비교 후 채택. 1000만 실제 24pt 및 물리 pen 10ms 별도.
+- Compact 1000만 실측: tools/raster/DiskVectorCompactScaleProbe.kt, count=10000000, artium.compact.dbGiB=8, samples=4; 충분한 workspace test volume(java.io.tmpdir)만 사용, quota/free-space guard 유지. 결과 COUNT/quick_check/pixel exact/host RSS와 실제 S펜 구분.

@@ -1325,4 +1325,31 @@ class DeviceDiskVectorTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun deviceCompactLineartOptInReopensExactRecordsAndPixels() {
+        val dir=File(context.cacheDir,"compact-lineart-"+UUID.randomUUID()).apply {mkdirs()}
+        try {
+            val legacy=File(dir,"legacy.avdb");val compact=File(dir,"compact.avdb")
+            val base=record()
+            val rows=List(180){i->base.copy(strokeId="compact-$i",createdAtMs=i.toLong())}
+            DiskVectorStrokeStore.create(legacy,lineartOnly=true).use {it.append(rows)}
+            DiskVectorStrokeStore.create(compact,lineartOnly=true,compactPayload=true).use {it.append(rows)}
+            assertTrue(runCatching{DiskVectorStrokeStore.open(compact,lineartOnly=true).close()}.isFailure)
+            assertTrue(runCatching{DiskVectorStrokeStore.open(legacy,lineartOnly=true,compactPayload=true).close()}.isFailure)
+            DiskVectorStrokeStore.open(legacy,lineartOnly=true).use {a->
+              DiskVectorStrokeStore.open(compact,lineartOnly=true,compactPayload=true).use {b->
+                var ap:DiskVectorStrokeStore.PageToken?=null;var bp:DiskVectorStrokeStore.PageToken?=null;var count=0
+                do{
+                    val aa=a.read(base.layerId,token=ap);val bb=b.read(base.layerId,token=bp)
+                    assertEquals(aa.records,bb.records);count+=aa.records.size
+                    ap=aa.next;bp=bb.next;assertEquals(ap==null,bp==null)
+                }while(ap!=null)
+                assertEquals(rows.size,count)
+                assertArrayEquals(DiskVectorViewport(a,cacheTiles=0).render(base.layerId,0,0,512,512,1024,1024).consume(),
+                    DiskVectorViewport(b,cacheTiles=0).render(base.layerId,0,0,512,512,1024,1024).consume())
+              }
+            }
+            Log.i("ArtiumDeviceTest","compact private lineart explicit mode exact records and canonical pixels reopened")
+        }finally{dir.deleteRecursively()}
+    }
+
 }

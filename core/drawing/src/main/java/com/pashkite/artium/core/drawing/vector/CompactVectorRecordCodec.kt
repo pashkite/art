@@ -1,0 +1,171 @@
+package com.pashkite.artium.core.drawing.vector
+
+import com.pashkite.artium.core.model.RawStylusPoint
+import com.pashkite.artium.core.model.StrokeRecord
+import com.pashkite.artium.core.model.StrokeStyle
+import com.pashkite.artium.core.model.StylusToolType
+import com.pashkite.artium.core.model.Vec2
+import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.Inflater
+
+/** Optional version-2 records are confined to an explicitly created private
+ * compact lineart database. Version 1 records remain readable there and no
+ * existing store is converted. Both formats retain full raw telemetry.
+ * Stored rawBytes is a conservative decode-budget charge, not just the
+ * compact byte length; version 2 verifies that charge on every decode. */
+internal object CompactVectorRecordCodec {
+    private const val MAGIC=0x41565232 // AVR2
+    private const val LEGACY_MAGIC=0x41565231
+    private const val MAX_COUNT=8192
+    private const val MAX_RAW=VectorRecordCodec.MAX_RAW
+    private const val HEADER=VectorRecordCodec.HEADER
+    private val json=Json {ignoreUnknownKeys=false;encodeDefaults=false}
+
+    private fun utf8(s:String):ByteArray? {
+        val bytes=s.encodeToByteArray()
+        return bytes.takeIf {it.size<=MAX_RAW && it.decodeToString(throwOnInvalidSequence=true)==s}
+    }
+
+    private fun charge(rawSize:Int,rawPoints:Int,rendered:Int,widths:Int,clip:Int):Long=
+        rawSize.toLong()+192L*rawPoints+64L*rendered+16L*widths+64L*clip+512L
+
+    private fun DataOutputStream.bytes(b:ByteArray) {writeInt(b.size);write(b)}
+    private fun DataInputStream.text():String {
+        val size=readInt()
+        require(size in 0..MAX_RAW && size<=available())
+        val b=ByteArray(size).also(::readFully)
+        return Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString()
+    }
+    private fun DataInputStream.count(bytesEach:Int):Int {
+        val n=readInt()
+        require(n in 0..MAX_COUNT && n.toLong()*bytesEach<=available())
+        return n
+    }
+    private fun DataInputStream.flag():Boolean {
+        val v=readUnsignedByte();require(v in 0..1);return v==1
+    }
+    private fun DataInputStream.finite():Float=Float.fromBits(readInt()).also {require(it.isFinite())}
+    // Durable codes, deliberately independent of enum declaration order.
+    private fun toolCode(tool:StylusToolType):Int=when(tool){
+        StylusToolType.STYLUS->0;StylusToolType.ERASER->1;StylusToolType.FINGER->2
+        StylusToolType.MOUSE->3;StylusToolType.UNKNOWN->4
+    }
+    private fun toolFromCode(code:Int):StylusToolType=when(code){
+        0->StylusToolType.STYLUS;1->StylusToolType.ERASER;2->StylusToolType.FINGER
+        3->StylusToolType.MOUSE;4->StylusToolType.UNKNOWN
+        else->error("Unknown compact vector tool code")
+    }
+
+    /** Unsupported size/shape falls back to the proven legacy codec. */
+    fun tryEncode(r:StrokeRecord):VectorRecordCodec.Packed? {
+        val n=r.rawPoints.size;val m=r.renderedPoints.size;val w=r.vectorWidths.size;val c=r.clipPolygon.size
+        if(listOf(n,m,w,c).any {it>MAX_COUNT})return null
+        if(r.rawPoints.any {!it.x.isFinite()||!it.y.isFinite()||!it.pressure.isFinite()||!it.tilt.isFinite()||!it.orientation.isFinite()} ||
+            r.renderedPoints.any {!it.x.isFinite()||!it.y.isFinite()} ||
+            r.vectorWidths.any {!it.isFinite()} || r.clipPolygon.any {!it.x.isFinite()||!it.y.isFinite()})return null
+        val id=utf8(r.strokeId) ?:return null;val layer=utf8(r.layerId) ?:return null
+        val style=utf8(json.encodeToString(StrokeStyle.serializer(),r.style)) ?:return null
+        val same=n==m && r.rawPoints.indices.all {i->
+            r.rawPoints[i].x.toRawBits()==r.renderedPoints[i].x.toRawBits() &&
+                r.rawPoints[i].y.toRawBits()==r.renderedPoints[i].y.toRawBits()
+        }
+        // Three string lengths, timestamp, two booleans, four count/flag
+        // fields, explicit raw columns, optional rendered columns.
+        val rawSize=12L+id.size+layer.size+style.size+8L+2+4+29L*n+1+
+            (if(same)0L else 4L+8L*m)+4L+4L*w+4L+8L*c
+        if(rawSize !in 1..MAX_RAW.toLong())return null
+        val budget=charge(rawSize.toInt(),n,m,w,c)
+        if(budget>MAX_RAW)return null
+        val sink=ByteArrayOutputStream(rawSize.toInt())
+        DataOutputStream(sink).use {out->
+            out.bytes(id);out.bytes(layer);out.bytes(style)
+            out.writeLong(r.createdAtMs);out.writeBoolean(r.isAutoCorrected);out.writeBoolean(r.isVector)
+            out.writeInt(n)
+            for(p in r.rawPoints)out.writeInt(p.x.toRawBits())
+            for(p in r.rawPoints)out.writeInt(p.y.toRawBits())
+            for(p in r.rawPoints)out.writeLong(p.t)
+            for(p in r.rawPoints)out.writeInt(p.pressure.toRawBits())
+            for(p in r.rawPoints)out.writeInt(p.tilt.toRawBits())
+            for(p in r.rawPoints)out.writeInt(p.orientation.toRawBits())
+            for(p in r.rawPoints)out.writeByte(toolCode(p.toolType) or
+                (if(p.pressureSupported)8 else 0) or (if(p.tiltSupported)16 else 0) or (if(p.orientationSupported)32 else 0))
+            out.writeBoolean(same)
+            if(!same) {
+                out.writeInt(m)
+                for(p in r.renderedPoints)out.writeInt(p.x.toRawBits())
+                for(p in r.renderedPoints)out.writeInt(p.y.toRawBits())
+            }
+            out.writeInt(w);for(v in r.vectorWidths)out.writeInt(v.toRawBits())
+            out.writeInt(c);for(p in r.clipPolygon){out.writeInt(p.x.toRawBits());out.writeInt(p.y.toRawBits())}
+        }
+        val raw=sink.toByteArray();check(raw.size==rawSize.toInt())
+        val codec=Deflater(Deflater.BEST_SPEED);val output=ByteArray(raw.size)
+        val len:Int;val compressed:Boolean
+        try {codec.setInput(raw);codec.finish();len=codec.deflate(output);compressed=codec.finished()&&len<raw.size}
+        finally {codec.end()}
+        val payload=if(compressed)output else raw
+        val payloadLength=if(compressed)len else raw.size
+        val checksum=CRC32().apply {update(raw)}.value.toInt()
+        val bytes=ByteBuffer.allocate(HEADER+payloadLength).putInt(MAGIC)
+            .put(if(compressed)1.toByte()else 0.toByte()).putInt(raw.size).putInt(checksum)
+            .put(payload,0,payloadLength).array()
+        return VectorRecordCodec.Packed(bytes,budget.toInt())
+    }
+
+    fun decode(packed:ByteArray,expectedCharge:Int):StrokeRecord {
+        require(packed.size in HEADER+1..HEADER+MAX_RAW && expectedCharge in 1..MAX_RAW)
+        val header=ByteBuffer.wrap(packed);val magic=header.int
+        if(magic==LEGACY_MAGIC)return VectorRecordCodec.decode(packed,expectedCharge)
+        require(magic==MAGIC)
+        val flag=header.get().toInt();val size=header.int;val expectedCrc=header.int
+        require(size in 1..expectedCharge)
+        val len=packed.size-HEADER
+        val raw=when(flag){
+            0->{require(len==size);packed.copyOfRange(HEADER,packed.size)}
+            1->{
+                require(len<size)
+                val decoder=Inflater()
+                try {
+                    decoder.setInput(packed,HEADER,len);val output=ByteArray(size);var offset=0
+                    while(offset<size && !decoder.finished()){
+                        val got=decoder.inflate(output,offset,size-offset);require(got>0);offset+=got
+                    }
+                    require(offset==size && decoder.finished() && decoder.remaining==0);output
+                }finally{decoder.end()}
+            }
+            else->error("Unknown compact vector compression")
+        }
+        require(CRC32().apply {update(raw)}.value.toInt()==expectedCrc) { "Compact vector checksum mismatch" }
+        val input=DataInputStream(ByteArrayInputStream(raw))
+        val id=input.text();val layer=input.text()
+        val style=json.decodeFromString(StrokeStyle.serializer(),input.text())
+        val created=input.readLong();val auto=input.flag();val vector=input.flag()
+        val n=input.count(29)
+        val xs=FloatArray(n){input.finite()};val ys=FloatArray(n){input.finite()}
+        val ts=LongArray(n){input.readLong()};val pressure=FloatArray(n){input.finite()}
+        val tilt=FloatArray(n){input.finite()};val orientation=FloatArray(n){input.finite()}
+        val points=List(n){i->
+            val flags=input.readUnsignedByte()
+            require(flags and 0xc0==0)
+            RawStylusPoint(xs[i],ys[i],ts[i],pressure[i],tilt[i],orientation[i],toolFromCode(flags and 7),
+                flags and 8!=0,flags and 16!=0,flags and 32!=0)
+        }
+        val rendered=if(input.flag())List(n){i->Vec2(xs[i],ys[i])} else {
+            val m=input.count(8);val rx=FloatArray(m){input.finite()}
+            List(m){i->Vec2(rx[i],input.finite())}
+        }
+        val widths=List(input.count(4)){input.finite()}
+        val clip=List(input.count(8)){Vec2(input.finite(),input.finite())}
+        require(input.read()==-1 && charge(size,n,rendered.size,widths.size,clip.size)==expectedCharge.toLong())
+        return StrokeRecord(id,layer,points,rendered,style,auto,vector,widths,created,clip)
+    }
+}

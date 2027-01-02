@@ -19,7 +19,7 @@ import kotlin.math.ceil
  * Use one worker and one store instance per private .avdb file.
  */
 internal class DiskVectorStrokeStore private constructor(private val db: SQLiteDatabase, internal val lineartOnly: Boolean, historyEnabled: Boolean,
-    internal val viewportIndexed:Boolean,internal val boundIdentity:UUID?,private val receiptEnabled:Boolean,private val orderedReceipts:Boolean) : Closeable {
+    internal val viewportIndexed:Boolean,internal val boundIdentity:UUID?,private val receiptEnabled:Boolean,private val orderedReceipts:Boolean,private val compactPayload:Boolean) : Closeable {
     /** Durable bound-only change receipt; runtime revision is still used by
      * render caches and must not be confused with a persisted operation ID. */
     internal data class CommitReceipt(val sequence:Long,val nonce:UUID)
@@ -48,6 +48,10 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         return checkNotNull(history).next(redo)
     }
     private val history = if(historyEnabled) DiskVectorHistory(db) else null
+    private fun encodeRecord(record:StrokeRecord):VectorRecordCodec.Packed=
+        (if(compactPayload) CompactVectorRecordCodec.tryEncode(record) else null) ?: VectorRecordCodec.encode(record)
+    private fun decodeRecord(bytes:ByteArray,raw:Int):StrokeRecord=
+        if(compactPayload) CompactVectorRecordCodec.decode(bytes,raw) else VectorRecordCodec.decode(bytes,raw)
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         init { require(left <= right && top <= bottom) }
     }
@@ -146,6 +150,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val VIEWPORT_INDEX_SQL="CREATE INDEX cells_viewport ON cells(level,x,y,layer,seq)"
         private const val VIEWPORT_ROW_CAP=16_384
         private const val LINEART_APP_ID = 0x41564c31
+        private const val COMPACT_LINEART_APP_ID = 0x41564c32
         private const val HISTORY_APP_ID = 0x41564831
         private const val BOUND_HISTORY_APP_ID = 0x41564832 // AVH2, old bound without receipt
         private const val BOUND_RECEIPT_APP_ID = 0x41564833 // AVH3, reject downgrade writers
@@ -160,7 +165,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         private const val MAX_QUERY_CELLS = 128
         private const val MAX_COORD = 131_072
         // Bounds remain integer and outward-rounded.
-        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false, viewportIndex:Boolean=lineartOnly, boundIdentity:UUID?=null,orderedReceipts:Boolean=false): DiskVectorStrokeStore {
+        fun create(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false, viewportIndex:Boolean=lineartOnly, boundIdentity:UUID?=null,orderedReceipts:Boolean=false,compactPayload:Boolean=false): DiskVectorStrokeStore {
+            require(!compactPayload || lineartOnly && !historyEnabled && boundIdentity==null && !orderedReceipts)
             require(boundIdentity==null || lineartOnly && historyEnabled)
             require(!orderedReceipts || boundIdentity!=null)
             require(!viewportIndex || lineartOnly)
@@ -180,7 +186,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     if(viewportIndex) db.execSQL(VIEWPORT_INDEX_SQL)
                     db.version=VERSION
                     if (lineartOnly) {
-                        db.execSQL("PRAGMA application_id=${if(orderedReceipts) BOUND_ORDERED_APP_ID else if(boundIdentity!=null) BOUND_RECEIPT_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
+                        db.execSQL("PRAGMA application_id=${if(compactPayload) COMPACT_LINEART_APP_ID else if(orderedReceipts) BOUND_ORDERED_APP_ID else if(boundIdentity!=null) BOUND_RECEIPT_APP_ID else if(historyEnabled) HISTORY_APP_ID else LINEART_APP_ID}")
                         db.execSQL("CREATE TABLE lineart_reach(layer TEXT PRIMARY KEY,margin INTEGER NOT NULL) WITHOUT ROWID")
                     }
                     if(historyEnabled) DiskVectorHistory.createSchema(db)
@@ -193,7 +199,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     }
                     db.setTransactionSuccessful()
                 } finally { db.endTransaction() }
-                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex,boundIdentity,boundIdentity!=null,orderedReceipts)
+                return DiskVectorStrokeStore(db, lineartOnly, historyEnabled,viewportIndex,boundIdentity,boundIdentity!=null,orderedReceipts,compactPayload)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -266,12 +272,13 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
         }
 
         fun open(path: File, diskBudget: Long = 8L shl 30, lineartOnly: Boolean = false, historyEnabled: Boolean = false,
-                 boundIdentity:UUID?=null,orderedReceipts:Boolean=false): DiskVectorStrokeStore {
+                 boundIdentity:UUID?=null,orderedReceipts:Boolean=false,compactPayload:Boolean=false): DiskVectorStrokeStore {
+            require(!compactPayload || lineartOnly && !historyEnabled && boundIdentity==null && !orderedReceipts)
             require(!orderedReceipts || boundIdentity!=null)
             require(!historyEnabled || lineartOnly) { "History mode requires a lineart store" }
             require(path.extension == "avdb" && path.isFile && path.length() <= diskBudget)
             if(boundIdentity!=null) require(lineartOnly && historyEnabled && !java.nio.file.Files.isSymbolicLink(path.toPath()))
-            val expectedMode=when { orderedReceipts -> BOUND_ORDERED_APP_ID; boundIdentity!=null -> BOUND_HISTORY_APP_ID; historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }
+            val expectedMode=when { compactPayload -> COMPACT_LINEART_APP_ID; orderedReceipts -> BOUND_ORDERED_APP_ID; boundIdentity!=null -> BOUND_HISTORY_APP_ID; historyEnabled -> HISTORY_APP_ID; lineartOnly -> LINEART_APP_ID; else -> 0 }
             fun verifyMode(candidate:SQLiteDatabase) {
                 require(candidate.version==VERSION) { "Unknown vector database version" }
                 val mode=candidate.rawQuery("PRAGMA application_id",null).use { check(it.moveToFirst());it.getInt(0) }
@@ -293,7 +300,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     "SELECT sql FROM sqlite_master WHERE type='index' AND name='cells_viewport' AND tbl_name='cells'",null
                 ).use { it.moveToFirst() && it.getString(0)==VIEWPORT_INDEX_SQL }
                 return DiskVectorStrokeStore(db,lineartOnly,historyEnabled,indexed,boundIdentity,
-                    boundIdentity!=null && readBoundReceipt(db)!=null,orderedReceipts)
+                    boundIdentity!=null && readBoundReceipt(db)!=null,orderedReceipts,compactPayload)
             } catch (t: Throwable) { db.close(); throw t }
         }
 
@@ -435,7 +442,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
                 val margin=if (lineartOnly) VectorViewportAdmission.requireSupported(record) else null
                 if (margin!=null) layerMargins[record.layerId]=maxOf(layerMargins[record.layerId] ?: 0,margin)
-                val p=VectorRecordCodec.encode(record); bytes+=p.rawBytes
+                val p=encodeRecord(record); bytes+=p.rawBytes
                 require(bytes<=PAGE_BYTES) { "Batch exceeds decoded byte budget" }
                 val box=bounds(record)
                 if (margin!=null) dirty?.add(DirtyRegion(record.layerId,inflated(box,margin)))
@@ -465,7 +472,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
     @Synchronized fun replace(record: StrokeRecord,operationId:UUID?=null,counterpart:MixedOrdering.Receipt?=null) {
         require(record.isVector && record.layerId.isNotBlank() && record.strokeId.isNotBlank())
         val margin=if(lineartOnly) VectorViewportAdmission.requireSupported(record) else null
-        val p=VectorRecordCodec.encode(record); val box=bounds(record)
+        val p=encodeRecord(record); val box=bounds(record)
         val dirty=if(lineartOnly) ArrayList<DirtyRegion>(2) else null
         var committedAction:Long?=null
         change(dirty, historyAction={ committedAction },operationId=operationId,counterpart=counterpart) {
@@ -525,12 +532,12 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 val target=if(redo) step.after else step.before
                 log.requireUnchanged(step.seq,expected)
                 if(expected!=null) {
-                    val record=VectorRecordCodec.decode(expected.bytes,expected.rawBytes)
+                    val record=decodeRecord(expected.bytes,expected.rawBytes)
                     dirty.add(oldDirty(record.strokeId))
                     check(db.delete("strokes","seq=?",arrayOf(step.seq.toString()))==1)
                 }
                 if(target!=null) {
-                    val record=VectorRecordCodec.decode(target.bytes,target.rawBytes)
+                    val record=decodeRecord(target.bytes,target.rawBytes)
                     val margin=VectorViewportAdmission.requireSupported(record)
                     val box=bounds(record)
                     val values=values(record,target,box).apply { put("seq",step.seq) }
@@ -611,7 +618,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 require(raw in 1..VectorRecordCodec.MAX_RAW)
                 decodedBytes+=raw
                 check(result.size<n && decodedBytes<=budget)
-                result+=VectorRecordCodec.decode(c.getBlob(2),raw)
+                result+=decodeRecord(c.getBlob(2),raw)
             }
             check(result.size==n && decodedBytes==bytes)
         }
@@ -671,7 +678,7 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                     current()
                     val meta=checkNotNull(found[cursor.getLong(0)])
                     check(cursor.getInt(1)==meta.raw)
-                    val stroke=VectorRecordCodec.decode(cursor.getBlob(2),meta.raw)
+                    val stroke=decodeRecord(cursor.getBlob(2),meta.raw)
                     check(stroke.layerId==meta.layer)
                     check(margins.put(meta.layer,meta.margin).let { it==null || it==meta.margin })
                     records.getOrPut(meta.layer) { ArrayList() }.add(stroke)
@@ -707,8 +714,8 @@ internal class DiskVectorStrokeStore private constructor(private val db: SQLiteD
                 require(raw in 1..VectorRecordCodec.MAX_RAW)
                 if(records.size==PAGE_LIMIT || bytes+raw>pageByteBudget) { more=true; break }
                 val seq=cursor.getLong(0)
-                records+=if(memo==null) VectorRecordCodec.decode(cursor.getBlob(2),raw)
-                    else memo.resolve(seq,raw) { VectorRecordCodec.decode(cursor.getBlob(2),raw) }
+                records+=if(memo==null) decodeRecord(cursor.getBlob(2),raw)
+                    else memo.resolve(seq,raw) { decodeRecord(cursor.getBlob(2),raw) }
                 last=seq; bytes+=raw
             }
         }
