@@ -254,6 +254,8 @@ Cloud Linux에서 Android SDK가 없고 `services.gradle.org` 이름 해석 실�
 
 - ADR-0103: 선택형 derived snapshot v2는 요청 tile만 읽고 검증한다. 기존 v1은 원본 artwork 변경 없이 재생성된다. 미캐시 영역, 물리 S펜은 별도이며 32 tile 한도는 변하지 않는다.
 
+- ADR-0104: 영속 derived tile 보존은 같은 열린 source session에서 갱신 전 receipt 검증 및 bounded dirty proof가 있을 때만 가능. 오래된 receipt로 직접 다시 열거나 proof 만료 시 cold fallback. 일반 Studio 미적용.
+
 - ADR-0118: release 태블릿 Monkey seed9090 및 seed4242에서 별도 input-dispatch ANR 발생. 첫 재실행은 통과했지만 원인 미확정. 반복 증상에 대한 앱 스택 진단을 먼저 수행하고 회귀 검증 전 #111 이후 병합 보류.
 
 - ADR-0118 후속: 진단 head의 동일 tablet Monkey 총 24,000회 통과는 재현하지 못한 결과이며 원인 수정이 아님. 자료실 cold 이미지 decode의 UI thread 실행에 대한 독립 측정 대기.

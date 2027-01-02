@@ -433,3 +433,5 @@ CI에서 새 회귀 및 기존 전체 테스트 통과 여부 확인 후 병합.
 - ADR-0094: main StudioPhase3Test dispatcher race 재실행 및 test-harness repair 검증 후에만 대형 엔진 후속 순차 병합.
 
 - ADR-0103: 선택형 v2 lazy snapshot Android CI 확인, 실제 100K 재개 첫 화면과 전 화면 latency 별도 측정. 미방문 cold 영역 렌더는 다음 병목.
+
+- ADR-0104: same-session localized edit 후 unaffected tile 실제 Android 검증, 장시간 수천만 획 및 미방문 화면과 실제 S펜 별도.

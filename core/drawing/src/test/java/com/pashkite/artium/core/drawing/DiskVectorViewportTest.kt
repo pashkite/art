@@ -833,4 +833,62 @@ class DiskVectorViewportTest {
         }
     }
 
+    @Test fun boundSnapshotRetainsProvedUnchangedTilesAcrossLocalEditAndReopen() {
+        val source=File(dir.root,"edit-retain.avdb");val snapshot=File(dir.root,"edit-retain.vtc")
+        val id=java.util.UUID.randomUUID()
+        val positions=listOf(0,4096,8192,12288)
+        fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,16384,1024).let {b->
+            try {IntArray(256*256).also{NativeRasterPixels.read(b,it,256)}} finally {b.recycle()}
+        }
+        DiskVectorStrokeStore.create(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            s.append(positions.mapIndexed {i,x->stroke("original-$i",listOf(Vec2(x+16f,20f),Vec2(x+180f,180f)),0xff112233L)})
+            val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=snapshot)
+            positions.forEach { read(v,it) };assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=snapshot)
+            read(v,0);assertEquals(1,v.lastRestoredSnapshotTiles)
+            s.append(listOf(stroke("modified",listOf(Vec2(45f,20f),Vec2(180f,130f)),0xffff5500L)))
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            assertArrayEquals(read(fresh,4096),read(v,4096));assertEquals(0,v.lastRenderedTiles)
+            assertEquals(2,v.lastRestoredSnapshotTiles)
+            // Two unvisited far tiles and one visited far tile are provably unchanged.
+            // The dirty tile 0 was not rerendered and must NOT be persisted.
+            assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=snapshot)
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            positions.drop(1).forEach { x->
+                assertArrayEquals(read(fresh,x),read(v,x));assertEquals(0,v.lastRenderedTiles)
+            }
+            assertEquals(3,v.lastRestoredSnapshotTiles)
+            assertArrayEquals(read(fresh,0),read(v,0));assertEquals(1,v.lastRenderedTiles)
+        }
+    }
+
+    @Test fun boundSnapshotDoesNotCarryTilesAcrossExpiredDirtyProof() {
+        val source=File(dir.root,"expired.avdb");val snapshot=File(dir.root,"expired.vtc")
+        val id=java.util.UUID.randomUUID()
+        fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,8192,1024).let {b->
+            try {IntArray(256*256).also{NativeRasterPixels.read(b,it,256)}} finally {b.recycle()}
+        }
+        DiskVectorStrokeStore.create(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            s.append(listOf(stroke("first",listOf(Vec2(12f,12f),Vec2(180f,180f)),0xff112233L),
+                stroke("far",listOf(Vec2(4110f,12f),Vec2(4270f,180f)),0xff332211L)))
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            read(v,0);read(v,4096);assertTrue(v.persistCurrentTiles())
+        }
+        DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+            val v=DiskVectorViewport(s,cacheTiles=4,snapshotFile=snapshot)
+            read(v,0);assertEquals(1,v.lastRestoredSnapshotTiles)
+            repeat(33){i->s.append(listOf(stroke("expire-$i",listOf(Vec2(15f,15f),Vec2(100f,100f)),0xff112233L)))}
+            // Runtime dirty-log retention is 32 edits; no proof of the far tile now.
+            assertFalse(v.persistCurrentTiles())
+            val fresh=DiskVectorViewport(s,cacheTiles=0)
+            assertArrayEquals(read(fresh,4096),read(v,4096))
+            assertEquals(1,v.lastRestoredSnapshotTiles);assertEquals(1,v.lastRenderedTiles)
+        }
+    }
+
 }

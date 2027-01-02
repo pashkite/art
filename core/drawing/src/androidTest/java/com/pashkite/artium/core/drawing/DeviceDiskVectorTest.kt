@@ -1290,4 +1290,39 @@ class DeviceDiskVectorTest {
             Log.i("ArtiumDeviceTest","bound vector derived tile snapshot exact lazy reopen, corrupt tile fallback and stale receipt rejected")
         } finally { dir.deleteRecursively() }
     }
+    @Test fun deviceBoundSnapshotCarriesOnlyProvedUnchangedTilesAfterEdit() {
+        val dir=File(context.cacheDir,"snapshot-edit-"+UUID.randomUUID()).apply { mkdirs() }
+        try {
+            val source=File(dir,"source.avdb");val cache=File(dir,"snapshot.vtc");val id=UUID.randomUUID()
+            val positions=listOf(0,4096,8192,12288);val base=record()
+            fun stroke(i:Int,x:Int):StrokeRecord {
+                val pts=listOf(Vec2(x+16f,20f),Vec2(x+180f,180f))
+                return base.copy(strokeId="snapshot-edit-$i",layerId="v",
+                    rawPoints=pts.mapIndexed {j,p->RawStylusPoint(p.x,p.y,j*10L,.5f,.3f,.6f,StylusToolType.STYLUS)},
+                    renderedPoints=pts)
+            }
+            fun read(v:DiskVectorViewport,x:Int)=v.render("v",x,0,256,256,16384,1024).consume()
+            DiskVectorStrokeStore.create(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+                s.append(positions.mapIndexed(::stroke))
+                val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=cache)
+                positions.forEach {read(v,it)};assertTrue(v.persistCurrentTiles())
+            }
+            DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+                val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=cache)
+                read(v,0);assertEquals(1,v.lastRestoredSnapshotTiles)
+                s.append(listOf(stroke(9,0)))
+                assertArrayEquals(read(DiskVectorViewport(s,cacheTiles=0),4096),read(v,4096))
+                assertEquals(0,v.lastRenderedTiles);assertTrue(v.persistCurrentTiles())
+            }
+            DiskVectorStrokeStore.open(source,lineartOnly=true,historyEnabled=true,boundIdentity=id).use {s->
+                val v=DiskVectorViewport(s,cacheTiles=8,snapshotFile=cache)
+                val fresh=DiskVectorViewport(s,cacheTiles=0)
+                positions.drop(1).forEach {x->assertArrayEquals(read(fresh,x),read(v,x));assertEquals(0,v.lastRenderedTiles)}
+                assertEquals(3,v.lastRestoredSnapshotTiles)
+                assertArrayEquals(read(fresh,0),read(v,0));assertEquals(1,v.lastRenderedTiles)
+            }
+            Log.i("ArtiumDeviceTest","bound snapshot localized edit preserves only proved unchanged tiles exact reopen")
+        } finally { dir.deleteRecursively() }
+    }
+
 }
